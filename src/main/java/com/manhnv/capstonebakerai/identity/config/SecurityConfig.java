@@ -139,7 +139,7 @@ public class SecurityConfig {
                         .requestMatchers(
                                 "/api/v1/ingredients/*/aliases",
                                 "/api/v1/ingredients/*/aliases/**"
-                        ).hasRole("STAFF")
+                        ).hasRole("BAKER_STAFF")
                         .requestMatchers(
                                 "/api/v1/recipe-suggestions",
                                 "/api/v1/recipe-suggestions/**"
