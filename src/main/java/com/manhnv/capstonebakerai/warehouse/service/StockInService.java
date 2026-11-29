@@ -12,6 +12,7 @@ import java.util.UUID;
 
 public interface StockInService {
     Page<StockInNote> list(NoteStatus status, Pageable pageable);
+    Page<StockInNote> list(NoteStatus status, String keyword, Pageable pageable);
     StockInDetailResponse get(UUID noteId);
     StockInNote create(StockInCreateRequest request);
     StockInDetailResponse update(UUID noteId, StockInUpdateRequest request);

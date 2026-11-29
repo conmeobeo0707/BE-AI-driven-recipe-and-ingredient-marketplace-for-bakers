@@ -15,6 +15,7 @@ import java.util.List;
 
 public interface StockOutService {
     Page<StockOutNote> list(NoteStatus status, StockOutType type, Pageable pageable);
+    Page<StockOutNote> list(NoteStatus status, StockOutType type, String keyword, Pageable pageable);
     StockOutDetailResponse get(UUID noteId);
     StockOutNote create(StockOutCreateRequest request);
     StockOutNote approveDisposal(UUID noteId);

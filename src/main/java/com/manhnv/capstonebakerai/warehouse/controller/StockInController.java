@@ -25,8 +25,8 @@ public class StockInController {
  @PutMapping("/{id}") public ApiResponse<StockInDetailResponse> update(@PathVariable UUID id,@Valid @RequestBody StockInUpdateRequest request){return ApiResponse.success(service.update(id,request));}
  @PostMapping("/{id}/complete") public ApiResponse<StockInNote> complete(@PathVariable UUID id){return ApiResponse.success(service.complete(id));}
  @PostMapping("/{id}/cancel") public ApiResponse<StockInNote> cancel(@PathVariable UUID id){return ApiResponse.success(service.cancel(id));}
- @GetMapping public ApiResponse<Page<StockInNote>> list(@RequestParam(required=false) NoteStatus status,
-         @PageableDefault(size=20,sort="createdAt",direction=Sort.Direction.DESC) Pageable pageable){return ApiResponse.success(service.list(status,pageable));}
+ @GetMapping public ApiResponse<Page<StockInNote>> list(@RequestParam(required=false) NoteStatus status, @RequestParam(required=false) String keyword,
+         @PageableDefault(size=20,sort="createdAt",direction=Sort.Direction.DESC) Pageable pageable){return ApiResponse.success(service.list(status,keyword,pageable));}
  @PreAuthorize("hasAnyRole('MANAGER', 'STAFF')")
  @io.swagger.v3.oas.annotations.responses.ApiResponse(
          responseCode = "200",

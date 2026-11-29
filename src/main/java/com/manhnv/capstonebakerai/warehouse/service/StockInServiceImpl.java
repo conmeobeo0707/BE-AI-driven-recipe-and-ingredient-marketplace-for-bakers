@@ -14,6 +14,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import java.math.BigDecimal;
 import java.time.*;
 import java.util.*;
@@ -40,6 +41,25 @@ public class StockInServiceImpl implements StockInService {
     }
 
     @Override @Transactional(readOnly = true)
+    public Page<StockInNote> list(NoteStatus status, String keyword, Pageable pageable) {
+        WarehouseSupport.requireWarehouseUser();
+        if (keyword == null || keyword.isBlank()) return list(status, pageable);
+        if (keyword.length() > 100) throw WarehouseSupport.error("Search cannot exceed 100 characters");
+        String pattern = "%" + keyword.trim().toLowerCase(java.util.Locale.ROOT)
+                .replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+        Pageable searchPage = pageable.isPaged()
+                ? PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
+                    pageable.getSort().and(Sort.by("noteId")))
+                : pageable;
+        Specification<StockInNote> specification =
+                (root, query, cb) -> cb.like(cb.lower(root.get("code")), pattern, '!');
+        if (status != null) {
+            specification = specification.and((root, query, cb) -> cb.equal(root.get("status"), status));
+        }
+        return notes.findAll(specification, searchPage);
+    }
+
+    @Override
     public Page<StockInNote> list(NoteStatus status, Pageable pageable) {
         Pageable stablePage = pageable;
         if (pageable.isPaged() && pageable.getSort().getOrderFor("code") == null) {

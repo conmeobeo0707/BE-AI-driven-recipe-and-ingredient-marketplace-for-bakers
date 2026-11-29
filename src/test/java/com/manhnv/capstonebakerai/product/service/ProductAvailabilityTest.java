@@ -24,6 +24,45 @@ import static org.mockito.Mockito.*;
 
 class ProductAvailabilityTest {
     @Test
+    void replacingComboComponentsCalculatesWeightsAndKeepsCustomPrices() {
+        var products = mock(ProductRepository.class);
+        var units = mock(ProductUnitRepository.class);
+        var components = mock(ChildProductRepository.class);
+        var service = new ProductServiceImpl(products, units, components,
+                mock(UnitPriceHistoryRepository.class), mock(ProductCategoryRepository.class),
+                mock(StockLotRepository.class));
+        Product combo = product(true, BigDecimal.ZERO);
+        Product ingredient = product(false, BigDecimal.ZERO);
+        var base = new ProductUnit();
+        base.setBase(true);
+        base.setConversionFactor(BigDecimal.ONE);
+        base.setSellingPrice(new BigDecimal("12345"));
+        var box = new ProductUnit();
+        box.setConversionFactor(new BigDecimal("3"));
+        box.setSellingPrice(new BigDecimal("30000"));
+        var ingredientBase = new ProductUnit();
+        ingredientBase.setWeightGram(251);
+        when(products.lockProducts(List.of(combo.getProductId()))).thenReturn(List.of(combo));
+        when(products.findById(combo.getProductId())).thenReturn(Optional.of(combo));
+        when(products.findById(ingredient.getProductId())).thenReturn(Optional.of(ingredient));
+        when(units.findByProductIdAndBaseTrueAndStatus(ingredient.getProductId(),
+                com.manhnv.capstonebakerai.product.entities.UnitStatus.ACTIVE)).thenReturn(Optional.of(ingredientBase));
+        when(units.findByProductId(combo.getProductId())).thenReturn(List.of(base, box));
+        var part = part(ingredient);
+        part.setQuantity(new BigDecimal("2.5"));
+        when(components.findByParentProductId(combo.getProductId())).thenReturn(List.of(part));
+
+        service.setComboItems(combo.getProductId(), List.of(
+                new com.manhnv.capstonebakerai.product.dtos.ComboItemRequest(
+                        ingredient.getProductId(), new BigDecimal("2.5"))));
+
+        assertEquals(628, base.getWeightGram());
+        assertEquals(1884, box.getWeightGram());
+        assertEquals(new BigDecimal("12345"), base.getSellingPrice());
+        assertEquals(new BigDecimal("30000"), box.getSellingPrice());
+    }
+
+    @Test
     void statusRequiresEnoughStockForOneEnabledSaleUnit() {
         var products = mock(ProductRepository.class);
         var units = mock(ProductUnitRepository.class);

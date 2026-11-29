@@ -13,7 +13,7 @@ public interface StocktakeService {
     record StaffAssignee(UUID userId, String fullName) { }
     java.util.List<StaffAssignee> assignees();
     StocktakeDetailResponse assign(UUID noteId, UUID staffId);
-    Page<StocktakeNote> list(StocktakeStatus status, Pageable pageable);
+    Page<StocktakeNote> list(StocktakeStatus status, String keyword, Pageable pageable);
     StocktakeDetailResponse get(UUID noteId);
     StocktakeDetailResponse create(StocktakeCreateRequest request);
     StocktakeDetailResponse count(UUID noteId, StocktakeCountRequest request);

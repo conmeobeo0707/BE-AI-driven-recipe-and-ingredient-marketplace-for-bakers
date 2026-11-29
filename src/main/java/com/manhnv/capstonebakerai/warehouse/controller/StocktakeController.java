@@ -25,6 +25,7 @@ public class StocktakeController {
  @PostMapping("/{noteId}/return") public ApiResponse<StocktakeDetailResponse> returnForCorrection(@PathVariable UUID noteId, @RequestBody ReviewReturn request){return ApiResponse.success(service.returnForCorrection(noteId, request.reason()));}
  @PostMapping("/{noteId}/cancel") public ApiResponse<StocktakeNote> cancel(@PathVariable UUID noteId){return ApiResponse.success(service.cancel(noteId));}
  @GetMapping public ApiResponse<Page<StocktakeNote>> list(@RequestParam(required=false) StocktakeStatus status,
-         @PageableDefault(size=20,sort="createdAt",direction=Sort.Direction.DESC) Pageable pageable){return ApiResponse.success(service.list(status,pageable));}
+         @RequestParam(required=false) String keyword,
+         @PageableDefault(size=20,sort="createdAt",direction=Sort.Direction.DESC) Pageable pageable){return ApiResponse.success(service.list(status,keyword,pageable));}
  @GetMapping("/{noteId}") public ApiResponse<StocktakeDetailResponse> get(@PathVariable UUID noteId){return ApiResponse.success(service.get(noteId));}
 }

@@ -59,6 +59,7 @@ public class ProductServiceImpl implements ProductService {
         Product savedProduct = products.save(product);
         synchronizeUnits(savedProduct.getProductId(), request.units());
         applyComboItems(savedProduct, request.comboItems(), savedProduct.isCombo());
+        synchronizeComboWeights(savedProduct);
         return toResponse(savedProduct);
     }
 
@@ -78,6 +79,7 @@ public class ProductServiceImpl implements ProductService {
             synchronizeUnits(productId, request.units());
         }
         applyComboItems(updatedProduct, request.comboItems(), creatingCombo);
+        synchronizeComboWeights(updatedProduct);
         return toResponse(updatedProduct);
     }
 
@@ -228,7 +230,42 @@ public class ProductServiceImpl implements ProductService {
     public List<ComboItemRequest> setComboItems(UUID productId, List<ComboItemRequest> items) {
         Product parent = lockEntity(productId);
         replaceComboItems(parent, items);
+        synchronizeComboWeights(parent);
         return List.copyOf(items);
+    }
+
+    private void synchronizeComboWeights(Product product) {
+        if (!product.isCombo()) return;
+        BigDecimal baseWeight = comboBaseWeight(product.getProductId(), new HashSet<>());
+        for (ProductUnit unit : units.findByProductId(product.getProductId())) {
+            if (unit.getStatus() != UnitStatus.ACTIVE) continue;
+            BigDecimal weight = baseWeight.multiply(unit.getConversionFactor()).setScale(0, java.math.RoundingMode.HALF_UP);
+            if (weight.signum() <= 0 || weight.compareTo(BigDecimal.valueOf(1_000_000)) > 0) {
+                throw invalid("Combo unit weight must be between 1 and 1000000 grams");
+            }
+            unit.setWeightGram(weight.intValueExact());
+        }
+    }
+
+    private BigDecimal comboBaseWeight(UUID id, Set<UUID> path) {
+        Product product = getEntity(id);
+        if (!product.isCombo()) {
+            ProductUnit base = units.findByProductIdAndBaseTrueAndStatus(id, UnitStatus.ACTIVE)
+                    .orElseThrow(() -> invalid("Component requires an active base unit"));
+            if (base.getWeightGram() == null || base.getWeightGram() <= 0) {
+                throw invalid("Component base unit requires a positive weight");
+            }
+            return BigDecimal.valueOf(base.getWeightGram());
+        }
+        if (!path.add(id)) throw invalid("Combo composition contains a cycle");
+        List<ChildProduct> parts = children.findByParentProductId(id);
+        if (parts.isEmpty()) throw invalid("Combo requires components");
+        BigDecimal total = BigDecimal.ZERO;
+        for (ChildProduct part : parts) {
+            total = total.add(comboBaseWeight(part.getChildrenProductId(), path).multiply(part.getQuantity()));
+        }
+        path.remove(id);
+        return total.setScale(0, java.math.RoundingMode.HALF_UP);
     }
 
     private void applyComboItems(Product parent, List<ComboItemRequest> items, boolean required) {
