@@ -31,8 +31,8 @@ public class StockOutController {
  public ApiResponse<List<PendingLotDisposal>> pendingExpiredLotDisposals() {
      return ApiResponse.success(service.pendingExpiredLotDisposals());
  }
- @GetMapping public ApiResponse<Page<StockOutNote>> list(@RequestParam(required=false) NoteStatus status,
+ @GetMapping public ApiResponse<Page<StockOutNote>> list(@RequestParam(required=false) NoteStatus status, @RequestParam(required=false) String keyword,
          @RequestParam(required=false) StockOutType type,
-         @PageableDefault(size=20,sort="createdAt",direction=Sort.Direction.DESC) Pageable pageable){return ApiResponse.success(service.list(status,type,pageable));}
+         @PageableDefault(size=20,sort="createdAt",direction=Sort.Direction.DESC) Pageable pageable){return ApiResponse.success(service.list(status,type,keyword,pageable));}
  @GetMapping("/{id}") public ApiResponse<StockOutDetailResponse> get(@PathVariable UUID id){return ApiResponse.success(service.get(id));}
 }

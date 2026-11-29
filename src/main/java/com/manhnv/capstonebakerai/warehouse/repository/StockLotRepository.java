@@ -4,6 +4,7 @@ import com.manhnv.capstonebakerai.warehouse.entity.StockLot;
 import com.manhnv.capstonebakerai.warehouse.enums.LotStatus;
 import com.manhnv.capstonebakerai.warehouse.enums.StockReservationStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import java.math.BigDecimal;
@@ -15,7 +16,7 @@ import java.util.UUID;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.Lock;
 
-public interface StockLotRepository extends JpaRepository<StockLot, UUID> {
+public interface StockLotRepository extends JpaRepository<StockLot, UUID>, JpaSpecificationExecutor<StockLot> {
     List<StockLot> findByLotIdIn(Collection<UUID> lotIds);
     List<StockLot> findByProductIdOrderByExpiryDateAscCreatedAtAsc(UUID productId);
     @Lock(LockModeType.PESSIMISTIC_WRITE)

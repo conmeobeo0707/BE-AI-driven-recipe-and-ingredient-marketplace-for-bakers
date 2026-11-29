@@ -13,6 +13,10 @@ import com.manhnv.capstonebakerai.warehouse.entity.*;
 import com.manhnv.capstonebakerai.warehouse.enums.*;
 import com.manhnv.capstonebakerai.warehouse.exception.WarehouseErrorCode;
 import com.manhnv.capstonebakerai.warehouse.repository.*;
+import jakarta.persistence.criteria.Predicate;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.data.domain.Page;
@@ -51,6 +55,27 @@ public class StockOutServiceImpl implements StockOutService {
     }
 
     @Override @Transactional(readOnly = true)
+    public Page<StockOutNote> list(NoteStatus status, StockOutType type, String keyword, Pageable pageable) {
+        WarehouseSupport.requireWarehouseUser();
+        if (keyword == null || keyword.isBlank()) return list(status, type, pageable);
+        if (keyword.length() > 100) throw WarehouseSupport.error("Search cannot exceed 100 characters");
+        String pattern = "%" + keyword.trim().toLowerCase(java.util.Locale.ROOT)
+                .replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+        Pageable searchPage = pageable.isPaged()
+                ? PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
+                    pageable.getSort().and(Sort.by("noteId")))
+                : pageable;
+        Specification<StockOutNote> specification = (root, query, cb) -> {
+            List<Predicate> filters = new ArrayList<>();
+            filters.add(cb.like(cb.lower(root.get("code")), pattern, '!'));
+            if (status != null) filters.add(cb.equal(root.get("status"), status));
+            if (type != null) filters.add(cb.equal(root.get("type"), type));
+            return cb.and(filters.toArray(Predicate[]::new));
+        };
+        return notes.findAll(specification, searchPage);
+    }
+
+    @Override
     public Page<StockOutNote> list(NoteStatus status, StockOutType type, Pageable pageable) {
         WarehouseSupport.requireWarehouseUser();
         if (status != null && type != null) return notes.findByStatusAndType(status, type, pageable);

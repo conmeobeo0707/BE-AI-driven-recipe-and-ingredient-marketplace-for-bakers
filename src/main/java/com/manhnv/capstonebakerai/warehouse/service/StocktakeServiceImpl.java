@@ -13,7 +13,9 @@ import com.manhnv.capstonebakerai.warehouse.repository.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import java.math.BigDecimal;
 import java.time.*;
 import java.util.*;
@@ -37,10 +39,19 @@ public class StocktakeServiceImpl implements StocktakeService {
     }
 
     @Override @Transactional(readOnly = true)
-    public Page<StocktakeNote> list(StocktakeStatus status, Pageable pageable) {
+    public Page<StocktakeNote> list(StocktakeStatus status, String keyword, Pageable pageable) {
         WarehouseSupport.requireWarehouseUser();
+        String searchTerm = keyword == null ? "" : keyword.strip().toLowerCase(Locale.ROOT);
+        if (searchTerm.length() > 100) throw WarehouseSupport.error("Search cannot exceed 100 characters");
+        String pattern = searchTerm.isEmpty() ? "%"
+                : "%" + searchTerm.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+        Pageable stablePage = pageable;
+        if (pageable.isPaged() && pageable.getSort().getOrderFor("noteId") == null) {
+            stablePage = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
+                    pageable.getSort().and(Sort.by("noteId")));
+        }
         return notes.findVisible(WarehouseSupport.hasRole("MANAGER"), SecurityUtils.getCurrentUserId(),
-                status == null ? null : status.name(), pageable);
+                status == null ? "" : status.name(), pattern, stablePage);
     }
 
     @Override @Transactional(readOnly = true)

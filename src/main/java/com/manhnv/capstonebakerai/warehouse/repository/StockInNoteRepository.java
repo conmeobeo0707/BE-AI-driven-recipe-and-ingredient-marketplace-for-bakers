@@ -1,6 +1,7 @@
 package com.manhnv.capstonebakerai.warehouse.repository;
 import com.manhnv.capstonebakerai.warehouse.entity.StockInNote;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import java.util.UUID;
 import java.util.Optional;
 import jakarta.persistence.LockModeType;
@@ -13,7 +14,7 @@ import com.manhnv.capstonebakerai.warehouse.enums.NoteStatus;
 import java.math.BigDecimal;
 import java.util.Collection;
 import java.util.List;
-public interface StockInNoteRepository extends JpaRepository<StockInNote, UUID> {
+public interface StockInNoteRepository extends JpaRepository<StockInNote, UUID>, JpaSpecificationExecutor<StockInNote> {
     java.util.Optional<StockInNote> findByCodeIgnoreCase(String code);
     boolean existsByCode(String code);
     boolean existsBySupplierId(UUID supplierId);

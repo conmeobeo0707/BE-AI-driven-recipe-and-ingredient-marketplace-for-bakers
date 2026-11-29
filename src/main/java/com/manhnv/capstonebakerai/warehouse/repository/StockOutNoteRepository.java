@@ -3,6 +3,7 @@ import com.manhnv.capstonebakerai.order.enums.OrderStatus;
 import com.manhnv.capstonebakerai.report.dto.response.MonthAmount;
 import com.manhnv.capstonebakerai.warehouse.entity.StockOutNote;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -15,7 +16,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import com.manhnv.capstonebakerai.warehouse.enums.NoteStatus;
 import com.manhnv.capstonebakerai.warehouse.enums.StockOutType;
-public interface StockOutNoteRepository extends JpaRepository<StockOutNote, UUID> {
+public interface StockOutNoteRepository extends JpaRepository<StockOutNote, UUID>, JpaSpecificationExecutor<StockOutNote> {
     Optional<StockOutNote> findByReferenceOrderIdAndType(UUID referenceOrderId, StockOutType type);
     Optional<StockOutNote> findByStocktakeNoteIdAndStatus(UUID stocktakeNoteId, NoteStatus status);
     @Query("select n.stocktakeNoteId from StockOutNote n where n.noteId = :id")
