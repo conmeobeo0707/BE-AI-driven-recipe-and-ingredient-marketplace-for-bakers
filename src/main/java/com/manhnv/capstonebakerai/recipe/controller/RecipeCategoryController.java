@@ -8,6 +8,7 @@ import com.manhnv.capstonebakerai.recipe.service.RecipeCategoryService;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -47,6 +48,7 @@ public class RecipeCategoryController {
     }
 
     @Operation(summary = "Tạo recipe category mới", description = "Request body: name bắt buộc, không được null.")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'BAKER_STAFF')")
     @PostMapping
     public ResponseEntity<ApiResponse<RecipeCategoryResponse>> create(@Valid @RequestBody RecipeCategoryRequest request) {
         RecipeCategoryResponse resp = recipeCategoryService.create(request);
@@ -54,6 +56,7 @@ public class RecipeCategoryController {
     }
 
     @Operation(summary = "Cập nhật recipe category", description = "Request body: name bắt buộc, không được null. Đây là cập nhật tên, không phải partial update.")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'BAKER_STAFF')")
     @PutMapping("/{categoryId}")
     public ResponseEntity<ApiResponse<RecipeCategoryResponse>> update(@PathVariable UUID categoryId,
                                                                       @Valid @RequestBody RecipeCategoryRequest request) {
@@ -62,6 +65,7 @@ public class RecipeCategoryController {
     }
 
     @Operation(summary = "Xóa recipe category")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'BAKER_STAFF')")
     @DeleteMapping("/{categoryId}")
     public ResponseEntity<ApiResponse<String>> delete(@PathVariable UUID categoryId) {
         recipeCategoryService.delete(categoryId);

@@ -4,12 +4,14 @@ import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.common.exception.CommonErrorCode;
 import com.manhnv.capstonebakerai.media.enums.MediaStatus;
 import com.manhnv.capstonebakerai.media.repository.MediaRepository;
+import com.manhnv.capstonebakerai.recipe.entity.Ingredient;
 import com.manhnv.capstonebakerai.recipe.entity.Recipe;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeIngredient;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeStep;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeStepIngredient;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeStepTool;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeTool;
+import com.manhnv.capstonebakerai.recipe.entity.Tool;
 import com.manhnv.capstonebakerai.recipe.enums.DifficultyEnum;
 import com.manhnv.capstonebakerai.recipe.enums.RecipeStatus;
 import com.manhnv.capstonebakerai.recipe.repository.IngredientRepository;
@@ -21,9 +23,15 @@ import com.manhnv.capstonebakerai.recipe.repository.RecipeStepRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeStepToolRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeToolRepository;
 import com.manhnv.capstonebakerai.recipe.repository.ToolRepository;
+import com.manhnv.capstonebakerai.recipe.ingredientalias.service.IngredientNormalizer;
+import com.manhnv.capstonebakerai.recipe.service.CatalogItemResolver;
+import com.manhnv.capstonebakerai.recipe.unit.entity.MeasurementUnit;
+import com.manhnv.capstonebakerai.recipe.unit.repository.MeasurementUnitRepository;
 import com.manhnv.capstonebakerai.user.entity.User;
 import com.manhnv.capstonebakerai.user.repository.UserRepository;
 import com.manhnv.capstonebakerai.videoextraction.dto.RecipeVideoExtractionResponse;
+import com.manhnv.capstonebakerai.videoextraction.entity.RecipeExtractionDiscrepancy;
+import com.manhnv.capstonebakerai.videoextraction.repository.RecipeExtractionDiscrepancyRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import lombok.RequiredArgsConstructor;
@@ -31,10 +39,12 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Component
 @RequiredArgsConstructor
@@ -52,6 +62,10 @@ public class ExtractedRecipePersister {
     private final RecipeStepRepository recipeStepRepository;
     private final RecipeStepIngredientRepository stepIngredientRepository;
     private final RecipeStepToolRepository stepToolRepository;
+    private final MeasurementUnitRepository unitRepository;
+    private final CatalogItemResolver catalogItemResolver;
+    private final IngredientNormalizer normalizer;
+    private final RecipeExtractionDiscrepancyRepository discrepancyRepository;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -83,30 +97,39 @@ public class ExtractedRecipePersister {
                 });
         Recipe saved = recipeRepository.save(recipe);
 
+        Map<String, Ingredient> aiIngredients = new HashMap<>();
+        Map<String, MeasurementUnit> aiUnits = new HashMap<>();
         Map<String, RecipeIngredient> ingredientsByKey = new LinkedHashMap<>();
         for (RecipeVideoExtractionResponse.Ingredient item : result.ingredients()) {
             ingredientsByKey.put(item.key(), RecipeIngredient.builder()
                     .recipe(saved)
-                    .ingredient(item.matched() ? ingredientRepository.getReferenceById(item.ingredientId()) : null)
-                    .rawName(item.matched() ? item.matchedName() : item.rawName())
+                    .ingredient(item.matched() ? ingredientRepository.getReferenceById(item.ingredientId())
+                            : aiIngredients.computeIfAbsent(normalizer.normalize(item.rawName()),
+                                    name -> catalogItemResolver.findOrCreateAiIngredient(item.rawName())))
                     .quantity(item.quantity())
-                    .unit(item.unit())
+                    .unit(unitOf(item, aiUnits))
                     .note(item.note())
                     .build());
         }
         recipeIngredientRepository.saveAll(ingredientsByKey.values());
 
+        Map<String, Tool> aiTools = new HashMap<>();
         Map<String, RecipeTool> toolsByKey = new LinkedHashMap<>();
         for (RecipeVideoExtractionResponse.Tool item : result.tools()) {
             toolsByKey.put(item.key(), RecipeTool.builder()
                     .recipe(saved)
-                    .tool(item.matched() ? toolRepository.getReferenceById(item.toolId()) : null)
-                    .rawName(item.matched() ? item.matchedName() : item.rawName())
+                    .tool(item.matched() ? toolRepository.getReferenceById(item.toolId())
+                            : aiTools.computeIfAbsent(normalizer.normalize(item.rawName()),
+                                    name -> catalogItemResolver.findOrCreateAiTool(item.rawName())))
                     .quantity(item.quantity())
                     .note(item.note())
                     .build());
         }
         recipeToolRepository.saveAll(toolsByKey.values());
+
+        Map<String, Long> stepCountByIngredientKey = result.steps().stream()
+                .flatMap(item -> item.ingredients().stream())
+                .collect(Collectors.groupingBy(RecipeVideoExtractionResponse.ItemRef::key, Collectors.counting()));
 
         List<RecipeStepIngredient> stepIngredients = new ArrayList<>();
         List<RecipeStepTool> stepTools = new ArrayList<>();
@@ -125,7 +148,8 @@ public class ExtractedRecipePersister {
                     stepIngredients.add(RecipeStepIngredient.builder()
                             .recipeStep(step)
                             .recipeIngredient(link)
-                            .quantity(ref.quantity() != null ? ref.quantity() : link.getQuantity())
+                            .quantity(ref.quantity() != null || stepCountByIngredientKey.get(ref.key()) > 1
+                                    ? ref.quantity() : link.getQuantity())
                             .build());
                 }
             }
@@ -143,8 +167,33 @@ public class ExtractedRecipePersister {
         stepIngredientRepository.saveAll(stepIngredients);
         stepToolRepository.saveAll(stepTools);
 
+        discrepancyRepository.saveAll(result.discrepancies().stream()
+                .map(item -> RecipeExtractionDiscrepancy.builder()
+                        .recipe(saved)
+                        .recipeIngredient(item.targetKey() == null ? null : ingredientsByKey.get(item.targetKey()))
+                        .type(item.type())
+                        .cause(item.cause())
+                        .targetKey(item.targetKey())
+                        .statedValue(item.statedValue())
+                        .computedValue(item.computedValue())
+                        .evidence(item.evidence())
+                        .message(item.message())
+                        .build())
+                .toList());
+
         entityManager.flush();
         entityManager.clear();
         return saved.getId();
+    }
+
+    private MeasurementUnit unitOf(RecipeVideoExtractionResponse.Ingredient item, Map<String, MeasurementUnit> aiUnits) {
+        if (item.unitMatched()) {
+            return unitRepository.getReferenceById(item.unitId());
+        }
+        if (item.unit() == null || item.unit().isBlank()) {
+            return null;
+        }
+        return aiUnits.computeIfAbsent(normalizer.normalize(item.unit()),
+                name -> catalogItemResolver.findOrCreateAiUnit(item.unit()));
     }
 }

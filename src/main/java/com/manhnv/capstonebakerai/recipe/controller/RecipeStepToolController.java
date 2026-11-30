@@ -7,6 +7,7 @@ import com.manhnv.capstonebakerai.recipe.service.RecipeStepToolService;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -39,12 +40,14 @@ public class RecipeStepToolController {
     }
 
     @Operation(summary = "Tạo recipe step tool", description = "Request body: recipeStepId, recipeToolId (id dòng recipe tool cùng recipe với step), quantity.")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'BAKER_STAFF')")
     @PostMapping
     public ResponseEntity<ApiResponse<RecipeStepToolResponse>> create(@Valid @RequestBody RecipeStepToolRequest request) {
         return ResponseEntity.ok(ApiResponse.success(recipeStepToolService.create(request)));
     }
 
     @Operation(summary = "Cập nhật recipe step tool", description = "Request body: recipeStepId, recipeToolId (id dòng recipe tool cùng recipe với step), quantity.")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'BAKER_STAFF')")
     @PutMapping("/{id}")
     public ResponseEntity<ApiResponse<RecipeStepToolResponse>> update(
             @PathVariable UUID id, @Valid @RequestBody RecipeStepToolRequest request) {
@@ -52,6 +55,7 @@ public class RecipeStepToolController {
     }
 
     @Operation(summary = "Xóa recipe step tool")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'BAKER_STAFF')")
     @DeleteMapping("/{id}")
     public ResponseEntity<ApiResponse<String>> delete(@PathVariable UUID id) {
         recipeStepToolService.delete(id);

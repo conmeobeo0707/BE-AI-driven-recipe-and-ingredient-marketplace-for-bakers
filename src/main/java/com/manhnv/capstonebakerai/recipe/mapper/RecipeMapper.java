@@ -2,6 +2,9 @@ package com.manhnv.capstonebakerai.recipe.mapper;
 
 import com.manhnv.capstonebakerai.recipe.dto.request.RecipeRequest;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeResponse;
+import com.manhnv.capstonebakerai.recipe.dto.response.RecipeSummaryResponse;
+import com.manhnv.capstonebakerai.recipe.entity.RecipeImage;
+import com.manhnv.capstonebakerai.user.dto.UserSummaryResponse;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeIngredientItemResponse;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeToolItemResponse;
 import com.manhnv.capstonebakerai.recipe.entity.Ingredient;
@@ -11,6 +14,7 @@ import com.manhnv.capstonebakerai.recipe.entity.RecipeTool;
 import com.manhnv.capstonebakerai.recipe.entity.Tool;
 
 import java.util.Collections;
+import java.util.List;
 import java.util.stream.Collectors;
 
 public class RecipeMapper {
@@ -54,6 +58,35 @@ public class RecipeMapper {
                 .build();
     }
 
+    public static RecipeSummaryResponse toSummary(Recipe entity, UserSummaryResponse user,
+                                                  List<RecipeImage> images, long stepCount) {
+        if (entity == null) return null;
+        return RecipeSummaryResponse.builder()
+                .id(entity.getId())
+                .userId(entity.getUser() != null ? entity.getUser().getUserId() : null)
+                .user(user)
+                .categoryId(entity.getRecipeCategory() != null ? entity.getRecipeCategory().getId() : null)
+                .title(entity.getTitle())
+                .description(entity.getDescription())
+                .videoId(entity.getMedia() != null ? entity.getMedia().getId() : null)
+                .videoUrl(entity.getMedia() != null ? entity.getMedia().getUrl() : null)
+                .imageIds(images.stream().map(image -> image.getMedia().getId()).toList())
+                .imageUrls(images.stream().map(image -> image.getMedia().getUrl()).toList())
+                .difficulty(entity.getDifficulty())
+                .prepTimeMinutes(entity.getPrepTimeMinutes())
+                .cookTimeMinutes(entity.getCookTimeMinutes())
+                .servings(entity.getServings())
+                .averageRating(entity.getAverageRating())
+                .recipeStatus(entity.getRecipeStatus())
+                .createdAt(entity.getCreatedAt())
+                .publishedAt(entity.getPublishedAt())
+                .viewCount(entity.getViewCount())
+                .bookmarkCount(entity.getBookmarkCount())
+                .ratingCount(entity.getRatingCount())
+                .stepCount(stepCount)
+                .build();
+    }
+
     public static Recipe toEntity(RecipeRequest request) {
         if (request == null) return null;
         Recipe entity = new Recipe();
@@ -71,9 +104,9 @@ public class RecipeMapper {
         Tool tool = link.getTool();
         return RecipeToolItemResponse.builder()
                 .id(link.getId())
-                .toolId(tool == null ? null : tool.getId())
-                .toolName(tool == null ? link.getRawName() : tool.getName())
-                .rawName(link.getRawName())
+                .toolId(tool.getId())
+                .toolName(tool.getName())
+                .toolStatus(tool.getStatus())
                 .note(link.getNote())
                 .quantity(link.getQuantity())
                 .build();
@@ -83,11 +116,12 @@ public class RecipeMapper {
         Ingredient ingredient = link.getIngredient();
         return RecipeIngredientItemResponse.builder()
                 .id(link.getId())
-                .ingredientId(ingredient == null ? null : ingredient.getId())
-                .ingredientName(ingredient == null ? link.getRawName() : ingredient.getName())
-                .rawName(link.getRawName())
+                .ingredientId(ingredient.getId())
+                .ingredientName(ingredient.getName())
+                .ingredientStatus(ingredient.getStatus())
                 .note(link.getNote())
-                .unit(link.getUnit())
+                .unitId(link.getUnit() == null ? null : link.getUnit().getId())
+                .unitName(link.getUnit() == null ? null : link.getUnit().getName())
                 .quantity(link.getQuantity())
                 .build();
     }

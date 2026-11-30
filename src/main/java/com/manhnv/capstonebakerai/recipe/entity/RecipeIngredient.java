@@ -1,12 +1,13 @@
 package com.manhnv.capstonebakerai.recipe.entity;
 
+import com.manhnv.capstonebakerai.recipe.unit.entity.MeasurementUnit;
 import jakarta.persistence.*;
 import lombok.*;
 import java.math.BigDecimal;
 import java.util.UUID;
 
 @Entity
-@Table(name = "recipe_ingredients", uniqueConstraints = @UniqueConstraint(columnNames = {"recipe_id", "ingredient_id"}))
+@Table(name = "recipe_ingredients")
 @Data
 @Builder
 @NoArgsConstructor
@@ -21,18 +22,16 @@ public class RecipeIngredient {
     @JoinColumn(name = "recipe_id", nullable = false)
     private Recipe recipe;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "ingredient_id")
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "ingredient_id", nullable = false)
     private Ingredient ingredient;
-
-    @Column(name = "raw_name")
-    private String rawName;
 
     @Column(name = "quantity", precision = 10, scale = 2)
     private BigDecimal quantity;
 
-    @Column(name = "unit")
-    private String unit;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "unit_id")
+    private MeasurementUnit unit;
 
     @Column(name = "note", columnDefinition = "TEXT")
     private String note;

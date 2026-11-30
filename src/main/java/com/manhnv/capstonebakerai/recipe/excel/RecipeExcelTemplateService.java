@@ -8,6 +8,9 @@ import com.manhnv.capstonebakerai.recipe.enums.RecipeStepType;
 import com.manhnv.capstonebakerai.recipe.repository.IngredientRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeCategoryRepository;
 import com.manhnv.capstonebakerai.recipe.repository.ToolRepository;
+import com.manhnv.capstonebakerai.recipe.enums.CatalogStatus;
+import com.manhnv.capstonebakerai.recipe.unit.entity.MeasurementUnit;
+import com.manhnv.capstonebakerai.recipe.unit.repository.MeasurementUnitRepository;
 import lombok.RequiredArgsConstructor;
 import org.apache.poi.ss.usermodel.BorderFormatting;
 import org.apache.poi.ss.usermodel.BorderStyle;
@@ -53,7 +56,7 @@ public class RecipeExcelTemplateService {
             "3. Một bước dùng nhiều nguyên liệu/dụng cụ: ghi tiếp ở các dòng ngay bên dưới, để trống cột 'Bước' và các cột B–E.",
             "4. Số bước phải liên tục và tăng dần: 1, 2, 3...",
             "5. Mọi nguyên liệu phải nằm trong một bước. Hệ thống tự cộng danh sách nguyên liệu tổng từ các bước.",
-            "6. Một nguyên liệu phải dùng cùng một đơn vị trong cả công thức (ví dụ luôn là 'gram').",
+            "6. Đơn vị chọn trong danh sách hoặc gõ tên gọi khác (ví dụ gram cho g), có thể để trống. Một nguyên liệu phải dùng cùng một đơn vị trong cả công thức.",
             "7. Nguyên liệu, dụng cụ bắt buộc có số lượng. Số thập phân có thể ghi 0.5 hoặc 0,5.",
             "8. Có thể gõ tên gọi khác (alias) của nguyên liệu nếu không thấy trong danh sách chọn.",
             "9. Không sửa vị trí các ô tiêu đề (THÔNG TIN, CÁC BƯỚC, dòng tiêu đề bảng) và các nhãn ở cột A.",
@@ -67,16 +70,18 @@ public class RecipeExcelTemplateService {
     private final RecipeCategoryRepository categoryRepository;
     private final IngredientRepository ingredientRepository;
     private final ToolRepository toolRepository;
+    private final MeasurementUnitRepository unitRepository;
 
     @Transactional(readOnly = true)
     public byte[] buildTemplate() {
         return build(
                 categoryRepository.findAllByOrderByNameAscIdAsc().stream().map(RecipeCategory::getName).toList(),
-                ingredientRepository.findAllByOrderByNameAscIdAsc().stream().map(Ingredient::getName).toList(),
-                toolRepository.findAllByOrderByNameAscIdAsc().stream().map(Tool::getName).toList());
+                ingredientRepository.findAllByStatusOrderByNameAscIdAsc(CatalogStatus.PUBLISHED).stream().map(Ingredient::getName).toList(),
+                toolRepository.findAllByStatusOrderByNameAscIdAsc(CatalogStatus.PUBLISHED).stream().map(Tool::getName).toList(),
+                unitRepository.findAllByStatusOrderByNameAscIdAsc(CatalogStatus.PUBLISHED).stream().map(MeasurementUnit::getName).toList());
     }
 
-    public byte[] build(List<String> categories, List<String> ingredients, List<String> tools) {
+    public byte[] build(List<String> categories, List<String> ingredients, List<String> tools, List<String> units) {
         try (XSSFWorkbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Styles styles = new Styles(workbook);
             XSSFSheet guide = workbook.createSheet(SHEET_GUIDE);
@@ -84,7 +89,7 @@ public class RecipeExcelTemplateService {
             XSSFSheet masterData = workbook.createSheet(SHEET_MASTER_DATA);
 
             buildGuide(guide, styles);
-            buildMasterData(workbook, masterData, styles, categories, ingredients, tools);
+            buildMasterData(workbook, masterData, styles, categories, ingredients, tools, units);
             buildRecipeSheet(template, styles, categories, ingredients, tools);
 
             int masterIndex = workbook.getSheetIndex(masterData);
@@ -115,7 +120,7 @@ public class RecipeExcelTemplateService {
     }
 
     private static void buildMasterData(XSSFWorkbook workbook, XSSFSheet sheet, Styles styles, List<String> categories,
-                                        List<String> ingredients, List<String> tools) {
+                                        List<String> ingredients, List<String> tools, List<String> units) {
         addMasterColumn(workbook, sheet, styles, 0, RANGE_CATEGORIES, categories);
         addMasterColumn(workbook, sheet, styles, 1, RANGE_INGREDIENTS, ingredients);
         addMasterColumn(workbook, sheet, styles, 2, RANGE_TOOLS, tools);
@@ -123,6 +128,7 @@ public class RecipeExcelTemplateService {
                 Arrays.stream(DifficultyEnum.values()).map(Enum::name).toList());
         addMasterColumn(workbook, sheet, styles, 4, RANGE_STEP_TYPE,
                 Arrays.stream(RecipeStepType.values()).map(Enum::name).toList());
+        addMasterColumn(workbook, sheet, styles, 5, RANGE_UNITS, units);
     }
 
     private static void addMasterColumn(XSSFWorkbook workbook, XSSFSheet sheet, Styles styles, int column,
@@ -220,6 +226,7 @@ public class RecipeExcelTemplateService {
 
         listValidation(sheet, RANGE_STEP_TYPE, stepColumn(COL_STEP_TYPE), true);
         listValidation(sheet, RANGE_INGREDIENTS, stepColumn(COL_INGREDIENT), false);
+        listValidation(sheet, RANGE_UNITS, stepColumn(COL_INGREDIENT_UNIT), false);
         listValidation(sheet, RANGE_TOOLS, stepColumn(COL_TOOL), true);
         numberValidation(sheet, true, DataValidationConstraint.OperatorType.GREATER_THAN, stepColumn(COL_STEP),
                 "Số bước phải là số nguyên lớn hơn 0");

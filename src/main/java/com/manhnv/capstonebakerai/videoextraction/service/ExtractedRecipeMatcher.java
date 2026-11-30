@@ -9,13 +9,15 @@ import com.manhnv.capstonebakerai.recipe.ingredientalias.service.IngredientNorma
 import com.manhnv.capstonebakerai.recipe.repository.IngredientRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeCategoryRepository;
 import com.manhnv.capstonebakerai.recipe.repository.ToolRepository;
+import com.manhnv.capstonebakerai.recipe.service.CatalogItemResolver;
+import com.manhnv.capstonebakerai.recipe.unit.entity.MeasurementUnit;
+import com.manhnv.capstonebakerai.videoextraction.dto.RecipeExtractionDiscrepancyResponse;
 import com.manhnv.capstonebakerai.videoextraction.dto.RecipeVideoExtractionResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -37,6 +39,7 @@ public class ExtractedRecipeMatcher {
     private final IngredientRepository ingredientRepository;
     private final IngredientAliasRepository aliasRepository;
     private final IngredientNormalizer normalizer;
+    private final CatalogItemResolver catalogItemResolver;
 
     public List<String> categoryNameHints() {
         return names(categoryRepository.findAll().stream().map(RecipeCategory::getName).toList(), MAX_CATEGORY_HINTS);
@@ -45,7 +48,7 @@ public class ExtractedRecipeMatcher {
     public RecipeVideoExtractionResponse match(UUID mediaId, ExtractedRecipe recipe, boolean createOtherCategory) {
         if (!recipe.isRecipe()) {
             return new RecipeVideoExtractionResponse(mediaId, false, null, null, null, null, null, null,
-                    null, List.of(), List.of(), List.of());
+                    null, List.of(), List.of(), List.of(), List.of());
         }
         return new RecipeVideoExtractionResponse(
                 mediaId,
@@ -59,7 +62,14 @@ public class ExtractedRecipeMatcher {
                 matchCategory(recipe.categoryName(), createOtherCategory),
                 matchIngredients(recipe.ingredients()),
                 matchTools(recipe.tools()),
-                recipe.steps().stream().map(ExtractedRecipeMatcher::toStep).toList());
+                recipe.steps().stream().map(ExtractedRecipeMatcher::toStep).toList(),
+                recipe.discrepancies().stream().map(ExtractedRecipeMatcher::toDiscrepancy).toList());
+    }
+
+    private static RecipeExtractionDiscrepancyResponse toDiscrepancy(ExtractedRecipe.Discrepancy discrepancy) {
+        return new RecipeExtractionDiscrepancyResponse(null, discrepancy.type(), discrepancy.cause(),
+                discrepancy.targetKey(), null, discrepancy.statedValue(), discrepancy.computedValue(),
+                discrepancy.evidence(), discrepancy.message());
     }
 
     private RecipeVideoExtractionResponse.Category matchCategory(String rawName, boolean createOther) {
@@ -89,16 +99,20 @@ public class ExtractedRecipeMatcher {
             byAlias.putIfAbsent(alias.getNormalizedAlias(), alias.getIngredient());
         }
         Map<String, Ingredient> byName = byNormalizedName(ingredientRepository.findAllByOrderByNameAscIdAsc(), Ingredient::getName);
+        Map<String, MeasurementUnit> units = catalogItemResolver.unitIndex(false);
 
-        Set<UUID> usedIds = new HashSet<>();
         return items.stream().map(item -> {
             String normalized = normalizer.normalize(item.name());
             Ingredient ingredient = byAlias.getOrDefault(normalized, byName.get(normalized));
-            boolean matched = ingredient != null && usedIds.add(ingredient.getId());
+            boolean matched = ingredient != null;
+            MeasurementUnit unit = catalogItemResolver.resolveUnit(item.unit(), units).orElse(null);
             return new RecipeVideoExtractionResponse.Ingredient(item.key(), item.name(), item.quantity(), item.unit(),
                     item.note(), matched,
                     matched ? ingredient.getId() : null,
-                    matched ? ingredient.getName() : null);
+                    matched ? ingredient.getName() : null,
+                    unit != null,
+                    unit == null ? null : unit.getId(),
+                    unit == null ? null : unit.getName());
         }).toList();
     }
 
@@ -107,10 +121,9 @@ public class ExtractedRecipeMatcher {
             return List.of();
         }
         Map<String, Tool> byName = byNormalizedName(toolRepository.findAll(), Tool::getName);
-        Set<UUID> usedIds = new HashSet<>();
         return items.stream().map(item -> {
             Tool tool = byName.get(normalizer.normalize(item.name()));
-            boolean matched = tool != null && usedIds.add(tool.getId());
+            boolean matched = tool != null;
             return new RecipeVideoExtractionResponse.Tool(item.key(), item.name(), item.quantity(), item.note(),
                     matched,
                     matched ? tool.getId() : null,

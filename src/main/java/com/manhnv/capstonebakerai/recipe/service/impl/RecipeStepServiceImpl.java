@@ -61,6 +61,8 @@ public class RecipeStepServiceImpl implements RecipeStepService {
                 .totalElements(page.getTotalElements())
                 .totalPages(page.getTotalPages())
                 .currentPage(page.getNumber())
+                .size(page.getSize())
+                .hasNext(page.hasNext())
                 .build();
     }
 
@@ -226,6 +228,8 @@ public class RecipeStepServiceImpl implements RecipeStepService {
                 .totalElements(page.getTotalElements())
                 .totalPages(page.getTotalPages())
                 .currentPage(page.getNumber())
+                .size(page.getSize())
+                .hasNext(page.hasNext())
                 .build();
     }
 

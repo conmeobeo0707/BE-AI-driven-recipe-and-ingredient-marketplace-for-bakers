@@ -11,8 +11,8 @@ public enum RecipeErrorCode implements ErrorCode {
 
     RECIPE_NOT_FOUND("Recipe not found", HttpStatus.NOT_FOUND),
     RECIPE_ACCESS_DENIED("You do not have permission to modify this recipe", HttpStatus.FORBIDDEN),
-    PERSONAL_STATUS_LOCKED("Only the owner can mark a recipe as personal", HttpStatus.FORBIDDEN),
     RECIPE_ALREADY_HIDDEN("Recipe is already hidden", HttpStatus.CONFLICT),
+    PERSONAL_STATUS_LOCKED("Only the owner can mark a recipe as personal", HttpStatus.FORBIDDEN),
     USER_NOT_FOUND("User not found", HttpStatus.NOT_FOUND),
     RECIPE_STEP_NOT_FOUND("Recipe step not found", HttpStatus.NOT_FOUND),
     RECIPE_STEP_INGREDIENT_NOT_FOUND("Recipe step ingredient not found", HttpStatus.NOT_FOUND),
@@ -24,6 +24,7 @@ public enum RecipeErrorCode implements ErrorCode {
     DUPLICATE_ITEM_IDS("The same item appears more than once", HttpStatus.BAD_REQUEST),
     STEP_QUANTITY_EXCEEDS_RECIPE("Quantity used in steps exceeds the recipe quantity", HttpStatus.BAD_REQUEST),
     STEP_QUANTITY_MISMATCH("Total quantity across steps must equal the recipe quantity", HttpStatus.BAD_REQUEST),
+    STEP_DURATION_MISMATCH("Total step duration must equal the recipe time", HttpStatus.BAD_REQUEST),
     STEP_ITEM_NOT_IN_RECIPE("Step item is not part of the recipe", HttpStatus.BAD_REQUEST),
     RECIPE_ITEM_USED_BY_STEPS("Item is still used by steps of this recipe", HttpStatus.BAD_REQUEST),
     RECIPE_QUANTITY_BELOW_STEP_USAGE("Recipe quantity is less than the quantity used by steps", HttpStatus.BAD_REQUEST);

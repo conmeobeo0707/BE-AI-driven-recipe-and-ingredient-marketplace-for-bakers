@@ -17,11 +17,12 @@ public class RecipeStepIngredientMapper {
                 .id(entity.getId())
                 .recipeStepId(entity.getRecipeStep().getId())
                 .recipeIngredientId(link.getId())
-                .ingredientId(ingredient == null ? null : ingredient.getId())
-                .ingredientName(ingredient == null ? link.getRawName() : ingredient.getName())
-                .rawName(link.getRawName())
+                .ingredientId(ingredient.getId())
+                .ingredientName(ingredient.getName())
+                .ingredientStatus(ingredient.getStatus())
                 .quantity(entity.getQuantity())
-                .unit(link.getUnit())
+                .unitId(link.getUnit() == null ? null : link.getUnit().getId())
+                .unitName(link.getUnit() == null ? null : link.getUnit().getName())
                 .note(entity.getNote())
                 .build();
     }
@@ -33,11 +34,12 @@ public class RecipeStepIngredientMapper {
         return RecipeStepIngredientItemResponse.builder()
                 .id(entity.getId())
                 .recipeIngredientId(link.getId())
-                .ingredientId(ingredient == null ? null : ingredient.getId())
-                .ingredientName(ingredient == null ? link.getRawName() : ingredient.getName())
-                .rawName(link.getRawName())
+                .ingredientId(ingredient.getId())
+                .ingredientName(ingredient.getName())
+                .ingredientStatus(ingredient.getStatus())
                 .quantity(entity.getQuantity())
-                .unit(link.getUnit())
+                .unitId(link.getUnit() == null ? null : link.getUnit().getId())
+                .unitName(link.getUnit() == null ? null : link.getUnit().getName())
                 .note(entity.getNote())
                 .build();
     }
