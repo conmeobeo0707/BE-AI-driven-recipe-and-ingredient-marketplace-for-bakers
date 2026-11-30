@@ -1,9 +1,11 @@
 package com.manhnv.capstonebakerai.recipe.exception;
 
 import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.recipe.enums.RecipeStepType;
 
 import java.math.BigDecimal;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -50,6 +52,15 @@ public final class RecipeStepErrors {
                 "Total quantity across steps (" + total.toPlainString() + ") must equal the recipe quantity ("
                         + recipeQuantity.toPlainString() + ")",
                 "ingredientId", ingredientId, "total", total, "recipeQuantity", recipeQuantity);
+    }
+
+    public static AppException durationMismatch(String field, RecipeStepType stepType, Integer recipeMinutes,
+                                                int stepsTotalMinutes, List<Integer> stepNumbers) {
+        return error(RecipeErrorCode.STEP_DURATION_MISMATCH,
+                "Total durationMinutes of " + stepType + " steps (" + stepsTotalMinutes + ") must equal "
+                        + field + " (" + recipeMinutes + ")",
+                "field", field, "stepType", stepType, "recipeMinutes", recipeMinutes,
+                "stepsTotalMinutes", stepsTotalMinutes, "stepNumbers", stepNumbers);
     }
 
     public static AppException notInRecipe(String idField, UUID id, Integer stepNumber) {

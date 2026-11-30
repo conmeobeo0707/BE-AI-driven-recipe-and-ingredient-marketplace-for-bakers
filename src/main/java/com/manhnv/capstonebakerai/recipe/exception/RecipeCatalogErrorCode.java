@@ -13,7 +13,10 @@ public enum RecipeCatalogErrorCode implements ErrorCode {
     TOOL_NAME_ALREADY_EXISTS("Tool already exists", HttpStatus.CONFLICT),
     CATEGORY_NAME_ALREADY_EXISTS("Category already exists", HttpStatus.CONFLICT),
     TOOL_NOT_FOUND("Tool not found", HttpStatus.NOT_FOUND),
-    CATEGORY_NOT_FOUND("Recipe category not found", HttpStatus.NOT_FOUND);
+    CATEGORY_NOT_FOUND("Recipe category not found", HttpStatus.NOT_FOUND),
+    ALREADY_PUBLISHED("This item is already published", HttpStatus.CONFLICT),
+    NOT_PUBLISHED("This item has not been approved yet", HttpStatus.BAD_REQUEST),
+    STATUS_FORBIDDEN("Only staff can view items that are not published", HttpStatus.FORBIDDEN);
 
     private final String message;
     private final HttpStatus httpStatus;

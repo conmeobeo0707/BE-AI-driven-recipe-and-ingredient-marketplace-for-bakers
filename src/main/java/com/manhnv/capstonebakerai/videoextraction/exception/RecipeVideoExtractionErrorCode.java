@@ -19,6 +19,11 @@ public enum RecipeVideoExtractionErrorCode implements ErrorCode {
             HttpStatus.NOT_FOUND
     ),
 
+    MEDIA_ACCESS_DENIED(
+            "Only the uploader can use this media",
+            HttpStatus.FORBIDDEN
+    ),
+
     MEDIA_NOT_VIDEO(
             "Media must be a video",
             HttpStatus.BAD_REQUEST

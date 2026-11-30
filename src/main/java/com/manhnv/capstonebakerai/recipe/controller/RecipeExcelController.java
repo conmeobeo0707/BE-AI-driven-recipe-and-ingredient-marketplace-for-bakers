@@ -22,7 +22,7 @@ import org.springframework.web.multipart.MultipartFile;
 @RestController
 @RequestMapping("/api/v1/recipes")
 @RequiredArgsConstructor
-@PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'STAFF', 'BAKER_STAFF')")
+@PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'BAKER_STAFF')")
 public class RecipeExcelController {
 
     private static final MediaType XLSX = MediaType.parseMediaType(

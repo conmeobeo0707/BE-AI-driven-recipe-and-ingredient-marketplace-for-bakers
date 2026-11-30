@@ -4,6 +4,7 @@ import com.manhnv.capstonebakerai.recipe.dto.request.RecipeStepEmbeddedRequest;
 import com.manhnv.capstonebakerai.recipe.entity.Recipe;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeStep;
 import com.manhnv.capstonebakerai.recipe.enums.RecipeStepType;
+import com.manhnv.capstonebakerai.recipe.exception.RecipeStepErrors;
 import org.springframework.stereotype.Component;
 
 import java.util.Collection;
@@ -25,13 +26,22 @@ public class RecipeStepDurationHelper {
                 RecipeStepEmbeddedRequest::getRecipeStepType, RecipeStepEmbeddedRequest::getDurationMinutes));
 
         if (zeroIfNull(prepTimeMinutes) != prepSum) {
-            throw new RuntimeException("Total durationMinutes of PREPARATION steps (" + prepSum
-                    + ") must equal prepTimeMinutes (" + prepTimeMinutes + ")");
+            throw RecipeStepErrors.durationMismatch("prepTimeMinutes", RecipeStepType.PREPARATION,
+                    prepTimeMinutes, prepSum, stepNumbers(steps, RecipeStepType.PREPARATION));
         }
         if (zeroIfNull(cookTimeMinutes) != cookSum) {
-            throw new RuntimeException("Total durationMinutes of COOKING steps (" + cookSum
-                    + ") must equal cookTimeMinutes (" + cookTimeMinutes + ")");
+            throw RecipeStepErrors.durationMismatch("cookTimeMinutes", RecipeStepType.COOKING,
+                    cookTimeMinutes, cookSum, stepNumbers(steps, RecipeStepType.COOKING));
         }
+    }
+
+    private static List<Integer> stepNumbers(Collection<RecipeStepEmbeddedRequest> steps, RecipeStepType type) {
+        return steps.stream()
+                .filter(step -> step.getRecipeStepType() == type)
+                .map(RecipeStepEmbeddedRequest::getStepNumber)
+                .filter(Objects::nonNull)
+                .sorted()
+                .toList();
     }
 
     public void syncRecipeTimes(Recipe recipe, Collection<RecipeStep> steps) {

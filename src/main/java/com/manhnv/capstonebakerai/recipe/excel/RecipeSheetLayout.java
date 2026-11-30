@@ -16,6 +16,7 @@ public final class RecipeSheetLayout {
     public static final String RANGE_TOOLS = "Tools";
     public static final String RANGE_DIFFICULTY = "Difficulty";
     public static final String RANGE_STEP_TYPE = "RecipeStepType";
+    public static final String RANGE_UNITS = "Units";
 
     public static final String INFO_TITLE = "THÔNG TIN";
     public static final String LABEL_TITLE = "Tên công thức";

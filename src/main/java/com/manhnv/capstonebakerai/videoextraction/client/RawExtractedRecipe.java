@@ -13,8 +13,12 @@ public record RawExtractedRecipe(
         String title,
         String description,
         String difficulty,
-        Integer prepTimeMinutes,
-        Integer cookTimeMinutes,
+        Integer statedPrepTimeMinutes,
+        String statedPrepTimeEvidence,
+        Integer statedCookTimeMinutes,
+        String statedCookTimeEvidence,
+        Integer statedTotalTimeMinutes,
+        String statedTotalTimeEvidence,
         Integer servings,
         List<Tool> tools,
         List<Ingredient> ingredients,
@@ -26,7 +30,8 @@ public record RawExtractedRecipe(
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record Ingredient(String key, String name, String unit, BigDecimal quantity, String note) {
+    public record Ingredient(String key, String name, String unit, BigDecimal quantity,
+                             String quantitySource, String evidence, String note) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -34,14 +39,20 @@ public record RawExtractedRecipe(
             Integer stepNumber,
             String instruction,
             Integer durationMinutes,
+            String durationSource,
+            String durationEvidence,
             String notes,
             String recipeStepType,
-            List<ItemRef> tools,
-            List<ItemRef> ingredients
+            List<ToolRef> tools,
+            List<IngredientRef> ingredients
     ) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record ItemRef(String key, BigDecimal quantity) {
+    public record ToolRef(String key, BigDecimal quantity) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record IngredientRef(String key, BigDecimal quantity, String quantitySource, String evidence) {
     }
 }

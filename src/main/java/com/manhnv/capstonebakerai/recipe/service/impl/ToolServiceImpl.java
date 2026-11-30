@@ -1,12 +1,17 @@
 package com.manhnv.capstonebakerai.recipe.service.impl;
 
 import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.recipe.dto.request.ApproveCatalogItemRequest;
 import com.manhnv.capstonebakerai.recipe.dto.request.ToolRequest;
 import com.manhnv.capstonebakerai.recipe.dto.response.PageResponse;
 import com.manhnv.capstonebakerai.recipe.dto.response.ToolResponse;
 import com.manhnv.capstonebakerai.recipe.entity.Tool;
+import com.manhnv.capstonebakerai.recipe.enums.CatalogStatus;
 import com.manhnv.capstonebakerai.recipe.exception.RecipeCatalogErrorCode;
+import com.manhnv.capstonebakerai.recipe.helper.CatalogStatusGuard;
+import com.manhnv.capstonebakerai.recipe.ingredientalias.service.IngredientNormalizer;
 import com.manhnv.capstonebakerai.recipe.mapper.ToolMapper;
+import com.manhnv.capstonebakerai.recipe.repository.RecipeToolRepository;
 import com.manhnv.capstonebakerai.recipe.repository.ToolRepository;
 import com.manhnv.capstonebakerai.recipe.service.ToolService;
 import lombok.RequiredArgsConstructor;
@@ -15,8 +20,10 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -24,9 +31,13 @@ import java.util.UUID;
 public class ToolServiceImpl implements ToolService {
 
     private final ToolRepository repository;
+    private final RecipeToolRepository recipeToolRepository;
+    private final IngredientNormalizer normalizer;
 
     @Override
-    public PageResponse<ToolResponse> getAll(String search, Pageable pageable) {
+    @Transactional(readOnly = true)
+    public PageResponse<ToolResponse> getAll(CatalogStatus requestedStatus, String search, Pageable pageable) {
+        CatalogStatus status = CatalogStatusGuard.viewableStatus(requestedStatus);
         Pageable validatedPageable = PageRequest.of(
                 pageable.getPageNumber(),
                 pageable.getPageSize(),
@@ -34,48 +45,73 @@ public class ToolServiceImpl implements ToolService {
         );
 
         Page<Tool> page = (search != null && !search.isBlank())
-                ? repository.findByNameContainingIgnoreCase(search.trim(), validatedPageable)
-                : repository.findAll(validatedPageable);
+                ? repository.findByStatusAndNameContainingIgnoreCase(status, search.trim(), validatedPageable)
+                : repository.findByStatus(status, validatedPageable);
 
-        List<ToolResponse> list = page.map(ToolMapper::toDTO).toList();
+        Map<UUID, Long> counts = CatalogStatusGuard.toCountMap(recipeToolRepository.countByToolIds(
+                page.getContent().stream().map(Tool::getId).toList()));
+        List<ToolResponse> list = page.getContent().stream()
+                .map(tool -> withUsage(tool, counts.getOrDefault(tool.getId(), 0L)))
+                .toList();
 
         return PageResponse.<ToolResponse>builder()
                 .content(list)
                 .totalElements(page.getTotalElements())
                 .totalPages(page.getTotalPages())
                 .currentPage(page.getNumber())
+                .size(page.getSize())
+                .hasNext(page.hasNext())
                 .build();
     }
 
     @Override
+    @Transactional(readOnly = true)
     public ToolResponse getById(UUID id) {
-        Tool entity = repository.findById(id)
-                .orElseThrow(() -> new AppException(RecipeCatalogErrorCode.TOOL_NOT_FOUND));
-        return ToolMapper.toDTO(entity);
+        Tool entity = find(id);
+        CatalogStatusGuard.viewableStatus(entity.getStatus());
+        return detailed(entity);
     }
 
     @Override
+    @Transactional
     public ToolResponse create(ToolRequest request) {
         String name = validName(request.getName());
-        if (repository.existsByNormalizedName(name)) {
-            throw nameTaken(name);
-        }
-        Tool entity = ToolMapper.toEntity(request);
+        String normalized = normalizer.normalize(name);
+        Tool entity = repository.findAllByOrderByNameAscIdAsc().stream()
+                .filter(existing -> normalized.equals(normalizer.normalize(existing.getName())))
+                .findFirst()
+                .map(existing -> {
+                    if (existing.getStatus() == CatalogStatus.PUBLISHED) {
+                        throw nameTaken(name);
+                    }
+                    return existing;
+                })
+                .orElseGet(() -> ToolMapper.toEntity(request));
         entity.setName(name);
-        return ToolMapper.toDTO(save(entity));
+        entity.setStatus(CatalogStatus.PUBLISHED);
+        return detailed(save(entity));
     }
 
     @Override
+    @Transactional
     public ToolResponse update(UUID id, ToolRequest request) {
-        Tool existing = repository.findById(id)
-                .orElseThrow(() -> new AppException(RecipeCatalogErrorCode.TOOL_NOT_FOUND));
+        Tool existing = find(id);
+        rename(existing, validName(request.getName()));
+        return detailed(save(existing));
+    }
 
-        String name = validName(request.getName());
-        if (repository.existsByNormalizedNameAndIdNot(name, id)) {
-            throw nameTaken(name);
+    @Override
+    @Transactional
+    public ToolResponse approve(UUID id, ApproveCatalogItemRequest request) {
+        Tool existing = find(id);
+        if (existing.getStatus() == CatalogStatus.PUBLISHED) {
+            throw new AppException(RecipeCatalogErrorCode.ALREADY_PUBLISHED);
         }
-        existing.setName(name);
-        return ToolMapper.toDTO(save(existing));
+        if (request != null && request.getName() != null && !request.getName().isBlank()) {
+            rename(existing, validName(request.getName()));
+        }
+        existing.setStatus(CatalogStatus.PUBLISHED);
+        return detailed(save(existing));
     }
 
     @Override
@@ -86,12 +122,35 @@ public class ToolServiceImpl implements ToolService {
         repository.deleteById(id);
     }
 
+    private void rename(Tool tool, String name) {
+        if (repository.existsByNormalizedNameAndIdNot(name, tool.getId())) {
+            throw nameTaken(name);
+        }
+        tool.setName(name);
+    }
+
+    private Tool find(UUID id) {
+        return repository.findById(id)
+                .orElseThrow(() -> new AppException(RecipeCatalogErrorCode.TOOL_NOT_FOUND));
+    }
+
     private Tool save(Tool tool) {
         try {
             return repository.saveAndFlush(tool);
         } catch (DataIntegrityViolationException exception) {
             throw nameTaken(tool.getName());
         }
+    }
+
+    private ToolResponse detailed(Tool tool) {
+        return withUsage(tool, CatalogStatusGuard.toCountMap(recipeToolRepository.countByToolIds(List.of(tool.getId())))
+                .getOrDefault(tool.getId(), 0L));
+    }
+
+    private static ToolResponse withUsage(Tool tool, long usageCount) {
+        ToolResponse response = ToolMapper.toDTO(tool);
+        response.setUsageCount(usageCount);
+        return response;
     }
 
     private static String validName(String name) {

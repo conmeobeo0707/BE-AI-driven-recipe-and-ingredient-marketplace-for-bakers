@@ -1,6 +1,7 @@
 package com.manhnv.capstonebakerai.recipe.service.impl;
 
 import com.manhnv.capstonebakerai.common.security.SecurityUtils;
+import com.manhnv.capstonebakerai.recipe.helper.RecipeDeletionHelper;
 import com.manhnv.capstonebakerai.recipe.helper.RecipeMediaHelper;
 import com.manhnv.capstonebakerai.recipe.helper.RecipeStepDurationHelper;
 import com.manhnv.capstonebakerai.recipe.helper.RecipeStepResourceHelper;
@@ -12,27 +13,24 @@ import com.manhnv.capstonebakerai.recipe.dto.request.RecipeStepEmbeddedRequest;
 import com.manhnv.capstonebakerai.recipe.dto.request.ToolEmbeddedRequest;
 import com.manhnv.capstonebakerai.recipe.dto.response.PageResponse;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeResponse;
-import com.manhnv.capstonebakerai.recipe.entity.Ingredient;
+import com.manhnv.capstonebakerai.recipe.dto.response.RecipeSummaryResponse;
 import com.manhnv.capstonebakerai.recipe.entity.Recipe;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeCategory;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeStep;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeImage;
 import com.manhnv.capstonebakerai.media.entity.Media;
-import com.manhnv.capstonebakerai.recipe.entity.Tool;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeIngredient;
-import com.manhnv.capstonebakerai.recipe.ingredientalias.service.IngredientAliasService;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeTool;
 import com.manhnv.capstonebakerai.recipe.enums.DifficultyEnum;
 import com.manhnv.capstonebakerai.media.enums.MediaType;
 import com.manhnv.capstonebakerai.recipe.enums.RecipeStatus;
 import com.manhnv.capstonebakerai.recipe.mapper.RecipeMapper;
-import com.manhnv.capstonebakerai.recipe.repository.IngredientRepository;
+import com.manhnv.capstonebakerai.recipe.service.CatalogItemResolver;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeCategoryRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeStepRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeImageRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeStepImageRepository;
-import com.manhnv.capstonebakerai.recipe.repository.ToolRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeIngredientRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeToolRepository;
 import com.manhnv.capstonebakerai.recipe.service.RecipeService;
@@ -40,6 +38,7 @@ import com.manhnv.capstonebakerai.user.dto.UserSummaryResponse;
 import com.manhnv.capstonebakerai.user.service.UserSummaryService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -52,6 +51,7 @@ import com.manhnv.capstonebakerai.recipe.exception.RecipeCatalogErrorCode;
 import com.manhnv.capstonebakerai.recipe.exception.RecipeErrorCode;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
 
 import java.time.LocalDateTime;
 import java.util.*;
@@ -64,9 +64,7 @@ public class RecipeServiceImpl implements RecipeService {
     private final RecipeRepository repository;
     private final UserRepository userRepository;
     private final RecipeCategoryRepository categoryRepository;
-    private final IngredientRepository ingredientRepository;
-    private final IngredientAliasService ingredientAliasService;
-    private final ToolRepository toolRepository;
+    private final CatalogItemResolver catalogItemResolver;
     private final RecipeIngredientRepository recipeIngredientRepository;
     private final RecipeToolRepository recipeToolRepository;
     private final RecipeStepRepository recipeStepRepository;
@@ -76,6 +74,7 @@ public class RecipeServiceImpl implements RecipeService {
     private final RecipeStepResourceHelper stepResourceHelper;
     private final RecipeStepDurationHelper durationHelper;
     private final UserSummaryService userSummaryService;
+    private final RecipeDeletionHelper deletionHelper;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -102,18 +101,41 @@ public class RecipeServiceImpl implements RecipeService {
             Set.of("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_STAFF", "ROLE_BAKER_STAFF");
 
     private static boolean isOwner(Recipe recipe) {
-        return recipe.getUser() != null
-                && recipe.getUser().getUserId().equals(SecurityUtils.getCurrentUserId());
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (recipe.getUser() == null || auth == null || !(auth.getPrincipal() instanceof Jwt)) {
+            return false;
+        }
+        return recipe.getUser().getUserId().equals(SecurityUtils.getCurrentUserId());
+    }
+
+    private static final Set<String> RECIPE_MANAGER_ROLES =
+            Set.of("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_BAKER_STAFF");
+
+    private static boolean hasAnyRole(Set<String> roles) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.getAuthorities().stream()
+                .anyMatch(a -> roles.contains(a.getAuthority()));
     }
 
     private static boolean isInternalStaff() {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        return auth != null && auth.getAuthorities().stream()
-                .anyMatch(a -> INTERNAL_ROLES.contains(a.getAuthority()));
+        return hasAnyRole(INTERNAL_ROLES);
+    }
+
+    private static void ensureCanDelete(Recipe recipe) {
+        if (hasAnyRole(RECIPE_MANAGER_ROLES)) {
+            return;
+        }
+        ensureCanView(recipe);
+        if (recipe.getRecipeStatus() != RecipeStatus.PERSONAL || !isOwner(recipe)) {
+            throw new AppException(RecipeErrorCode.RECIPE_ACCESS_DENIED);
+        }
     }
 
     private static void ensureCanView(Recipe recipe) {
         if (recipe.getRecipeStatus() == RecipeStatus.PERSONAL && !isOwner(recipe)) {
+            throw new AppException(RecipeErrorCode.RECIPE_NOT_FOUND);
+        }
+        if (recipe.getRecipeStatus() == RecipeStatus.HIDDEN && !hasAnyRole(RECIPE_MANAGER_ROLES)) {
             throw new AppException(RecipeErrorCode.RECIPE_NOT_FOUND);
         }
     }
@@ -338,19 +360,28 @@ public class RecipeServiceImpl implements RecipeService {
     public void delete(UUID id) {
         Recipe recipe = repository.findById(id)
                 .orElseThrow(() -> new AppException(RecipeErrorCode.RECIPE_NOT_FOUND));
-        ensureCanModify(recipe);
-
+        if (!hasAnyRole(RECIPE_MANAGER_ROLES)) {
+            throw new AppException(RecipeErrorCode.RECIPE_ACCESS_DENIED);
+        }
         if (recipe.getRecipeStatus() == RecipeStatus.HIDDEN) {
             throw new AppException(RecipeErrorCode.RECIPE_ALREADY_HIDDEN);
         }
-
         recipe.setRecipeStatus(RecipeStatus.HIDDEN);
         repository.save(recipe);
     }
 
     @Override
+    @Transactional
+    public void hardDelete(UUID id) {
+        Recipe recipe = repository.findById(id)
+                .orElseThrow(() -> new AppException(RecipeErrorCode.RECIPE_NOT_FOUND));
+        ensureCanDelete(recipe);
+        deletionHelper.hardDelete(recipe);
+    }
+
+    @Override
     @Transactional(readOnly = true)
-    public PageResponse<RecipeResponse> search(
+    public PageResponse<RecipeSummaryResponse> search(
             UUID userId,
             UUID categoryId,
             String search,
@@ -358,8 +389,13 @@ public class RecipeServiceImpl implements RecipeService {
             RecipeStatus recipeStatus,
             Pageable pageable
     ) {
+        boolean canSeeHidden = hasAnyRole(RECIPE_MANAGER_ROLES);
         Specification<Recipe> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
+
+            if (!canSeeHidden) {
+                predicates.add(cb.notEqual(root.get("recipeStatus"), RecipeStatus.HIDDEN));
+            }
 
             if (userId != null) {
                 predicates.add(cb.equal(root.get("user").get("userId"), userId));
@@ -382,60 +418,68 @@ public class RecipeServiceImpl implements RecipeService {
                 predicates.add(cb.equal(root.get("recipeStatus"), recipeStatus));
             }
 
+            if (query != null && !Long.class.equals(query.getResultType()) && !long.class.equals(query.getResultType())) {
+                root.fetch("media", JoinType.LEFT);
+            }
+
             return cb.and(predicates.toArray(new Predicate[0]));
         };
 
         Page<Recipe> page = repository.findAll(spec, pageable);
 
         List<Recipe> recipes = page.getContent();
+        List<UUID> recipeIds = recipes.stream().map(Recipe::getId).toList();
+
         Map<UUID, UserSummaryResponse> summariesByUserId = userSummaryService.getSummaries(recipes.stream()
                 .map(r -> r.getUser() != null ? r.getUser().getUserId() : null)
                 .filter(java.util.Objects::nonNull)
                 .collect(Collectors.toSet()));
 
-        List<RecipeResponse> content = recipes.stream().map(r -> {
-            RecipeResponse dto = RecipeMapper.toDTO(r);
-            dto.setUser(r.getUser() != null ? summariesByUserId.get(r.getUser().getUserId()) : null);
-            return dto;
-        }).toList();
+        Map<UUID, Long> stepCountByRecipeId = new HashMap<>();
+        Map<UUID, List<RecipeImage>> imagesByRecipeId = new HashMap<>();
+        if (!recipeIds.isEmpty()) {
+            recipeStepRepository.countByRecipeIds(recipeIds)
+                    .forEach(c -> stepCountByRecipeId.put(c.getRecipeId(), c.getTotal()));
+            recipeImageRepository.findByRecipeIdsWithMedia(recipeIds)
+                    .forEach(image -> imagesByRecipeId
+                            .computeIfAbsent(image.getRecipe().getId(), k -> new ArrayList<>())
+                            .add(image));
+        }
 
-        return PageResponse.<RecipeResponse>builder()
+        List<RecipeSummaryResponse> content = recipes.stream().map(r -> RecipeMapper.toSummary(
+                r,
+                r.getUser() != null ? summariesByUserId.get(r.getUser().getUserId()) : null,
+                imagesByRecipeId.getOrDefault(r.getId(), List.of()),
+                stepCountByRecipeId.getOrDefault(r.getId(), 0L)
+        )).toList();
+
+        return PageResponse.<RecipeSummaryResponse>builder()
                 .content(content)
                 .totalElements(page.getTotalElements())
                 .totalPages(page.getTotalPages())
                 .currentPage(page.getNumber())
+                .size(page.getSize())
+                .hasNext(page.hasNext())
                 .build();
     }
 
     private List<RecipeTool> saveRecipeTools(Recipe recipe, List<ToolEmbeddedRequest> requests) {
-        return recipeToolRepository.saveAll(requests.stream().map(r -> {
-            Tool tool = toolRepository.findById(r.getToolId()).orElseThrow(() -> new AppException(RecipeCatalogErrorCode.TOOL_NOT_FOUND));
-            return RecipeTool.builder()
-                    .recipe(recipe)
-                    .tool(tool)
-                    .rawName(tool.getName())
-                    .quantity(r.getQuantity())
-                    .note(r.getNote())
-                    .build();
-        }).toList());
+        return recipeToolRepository.saveAll(requests.stream().map(r -> RecipeTool.builder()
+                .recipe(recipe)
+                .tool(catalogItemResolver.requirePublishedTool(r.getToolId()))
+                .quantity(r.getQuantity())
+                .note(r.getNote())
+                .build()).toList());
     }
 
     private List<RecipeIngredient> saveRecipeIngredients(Recipe recipe, List<IngredientEmbeddedRequest> requests) {
-        return recipeIngredientRepository.saveAll(requests.stream().map(r -> {
-            Ingredient ingredient = ingredientRepository.findById(r.getIngredientId())
-                    .orElseThrow(() -> new AppException(com.manhnv.capstonebakerai.recipe.ingredientalias.exception.IngredientAliasErrorCode.INGREDIENT_NOT_FOUND));
-            if (r.getAliases() != null && !r.getAliases().isEmpty()) {
-                ingredientAliasService.addAll(ingredient, r.getAliases());
-            }
-            return RecipeIngredient.builder()
-                    .recipe(recipe)
-                    .ingredient(ingredient)
-                    .rawName(ingredient.getName())
-                    .quantity(r.getQuantity())
-                    .unit(requireUnit(r))
-                    .note(r.getNote())
-                    .build();
-        }).toList());
+        return recipeIngredientRepository.saveAll(requests.stream().map(r -> RecipeIngredient.builder()
+                .recipe(recipe)
+                .ingredient(catalogItemResolver.requirePublishedIngredient(r.getIngredientId()))
+                .quantity(r.getQuantity())
+                .unit(catalogItemResolver.publishedUnitOrNull(r.getUnitId()))
+                .note(r.getNote())
+                .build()).toList());
     }
 
     private static Map<UUID, RecipeTool> byToolId(List<RecipeTool> links) {
@@ -452,15 +496,6 @@ public class RecipeServiceImpl implements RecipeService {
             map.put(link.getIngredient().getId(), link);
         }
         return map;
-    }
-
-    private static String requireUnit(com.manhnv.capstonebakerai.recipe.dto.request.IngredientEmbeddedRequest request) {
-        if (request.getUnit() == null || request.getUnit().isBlank()) {
-            throw new com.manhnv.capstonebakerai.common.exception.AppException(
-                    com.manhnv.capstonebakerai.common.exception.CommonErrorCode.INVALID_REQUEST,
-                    "unit is required for every recipe ingredient");
-        }
-        return request.getUnit().trim();
     }
 
     private void saveRecipeImages(Recipe recipe, List<UUID> mediaIds, Map<UUID, Media> mediaById,

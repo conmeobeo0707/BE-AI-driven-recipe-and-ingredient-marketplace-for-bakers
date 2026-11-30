@@ -13,9 +13,9 @@ public class RecipeToolMapper {
         return RecipeToolResponse.builder()
                 .id(entity.getId())
                 .recipeId(entity.getRecipe().getId())
-                .toolId(tool == null ? null : tool.getId())
-                .toolName(tool == null ? entity.getRawName() : tool.getName())
-                .rawName(entity.getRawName())
+                .toolId(tool.getId())
+                .toolName(tool.getName())
+                .toolStatus(tool.getStatus())
                 .note(entity.getNote())
                 .quantity(entity.getQuantity())
                 .build();

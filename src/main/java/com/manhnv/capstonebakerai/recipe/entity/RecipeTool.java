@@ -6,7 +6,7 @@ import java.math.BigDecimal;
 import java.util.UUID;
 
 @Entity
-@Table(name = "recipe_tools", uniqueConstraints = @UniqueConstraint(columnNames = {"recipe_id", "tool_id"}))
+@Table(name = "recipe_tools")
 @Data
 @Builder
 @NoArgsConstructor
@@ -21,12 +21,9 @@ public class RecipeTool {
     @JoinColumn(name = "recipe_id", nullable = false)
     private Recipe recipe;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "tool_id")
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "tool_id", nullable = false)
     private Tool tool;
-
-    @Column(name = "raw_name")
-    private String rawName;
 
     @Column(name = "quantity", precision = 10, scale = 2)
     private BigDecimal quantity;

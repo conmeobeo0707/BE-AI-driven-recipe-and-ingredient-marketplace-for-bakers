@@ -1,9 +1,24 @@
 package com.manhnv.capstonebakerai.recipe.repository;
+
 import com.manhnv.capstonebakerai.recipe.entity.RecipeIngredient;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.util.Collection;
+import java.util.List;
 import java.util.UUID;
+
 public interface RecipeIngredientRepository extends JpaRepository<RecipeIngredient, UUID> {
- void deleteByRecipe_Id(UUID recipeId);
- java.util.List<RecipeIngredient> findByRecipe_Id(UUID recipeId);
- boolean existsByRecipe_IdAndIngredient_Id(UUID recipeId, UUID ingredientId);
+    void deleteByRecipe_Id(UUID recipeId);
+
+    List<RecipeIngredient> findByRecipe_Id(UUID recipeId);
+
+    boolean existsByRecipe_IdAndIngredient_Id(UUID recipeId, UUID ingredientId);
+
+    @Query("select ri.ingredient.id, count(ri) from RecipeIngredient ri where ri.ingredient.id in :ids group by ri.ingredient.id")
+    List<Object[]> countByIngredientIds(@Param("ids") Collection<UUID> ids);
+
+    @Query("select ri.unit.id, count(ri) from RecipeIngredient ri where ri.unit.id in :ids group by ri.unit.id")
+    List<Object[]> countByUnitIds(@Param("ids") Collection<UUID> ids);
 }

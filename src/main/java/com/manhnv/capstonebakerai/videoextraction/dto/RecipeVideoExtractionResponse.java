@@ -13,7 +13,8 @@ import java.util.UUID;
 
 @JsonInclude(JsonInclude.Include.ALWAYS)
 @JsonPropertyOrder({"mediaId", "isRecipe", "title", "description", "difficulty",
-        "prepTimeMinutes", "cookTimeMinutes", "servings", "category", "ingredients", "tools", "steps"})
+        "prepTimeMinutes", "cookTimeMinutes", "servings", "category", "ingredients", "tools", "steps",
+        "discrepancies"})
 public record RecipeVideoExtractionResponse(
         UUID mediaId,
         @JsonProperty("isRecipe")
@@ -28,7 +29,9 @@ public record RecipeVideoExtractionResponse(
         @Schema(nullable = true) Category category,
         List<Ingredient> ingredients,
         List<Tool> tools,
-        List<Step> steps
+        List<Step> steps,
+        @Schema(description = "Sai lệch giữa tổng (nguyên liệu, thời gian) và các bước; rỗng khi khớp")
+        List<RecipeExtractionDiscrepancyResponse> discrepancies
 ) {
 
     @JsonInclude(JsonInclude.Include.ALWAYS)
@@ -42,16 +45,20 @@ public record RecipeVideoExtractionResponse(
     }
 
     @JsonInclude(JsonInclude.Include.ALWAYS)
-    @JsonPropertyOrder({"key", "rawName", "quantity", "unit", "note", "matched", "ingredientId", "matchedName"})
+    @JsonPropertyOrder({"key", "rawName", "quantity", "unit", "note", "matched", "ingredientId", "matchedName",
+            "unitMatched", "unitId", "matchedUnitName"})
     public record Ingredient(
             @Schema(example = "i1") String key,
             @Schema(example = "bánh Oreo") String rawName,
             @Schema(nullable = true) BigDecimal quantity,
-            @Schema(nullable = true) String unit,
+            @Schema(nullable = true, description = "Đơn vị AI trả về", example = "gram") String unit,
             @Schema(nullable = true) String note,
             boolean matched,
             @Schema(nullable = true) UUID ingredientId,
-            @Schema(nullable = true) String matchedName
+            @Schema(nullable = true) String matchedName,
+            boolean unitMatched,
+            @Schema(nullable = true) UUID unitId,
+            @Schema(nullable = true, description = "Tên đơn vị trong DB ứng với unitId", example = "g") String matchedUnitName
     ) {
     }
 

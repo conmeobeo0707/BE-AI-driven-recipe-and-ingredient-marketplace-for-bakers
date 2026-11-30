@@ -3,6 +3,7 @@ package com.manhnv.capstonebakerai.recipe.ingredientalias.service;
 import com.manhnv.capstonebakerai.recipe.entity.Ingredient;
 import com.manhnv.capstonebakerai.recipe.ingredientalias.entity.IngredientAlias;
 import com.manhnv.capstonebakerai.recipe.ingredientalias.repository.IngredientAliasRepository;
+import com.manhnv.capstonebakerai.recipe.enums.CatalogStatus;
 import com.manhnv.capstonebakerai.recipe.repository.IngredientRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -25,11 +26,12 @@ public class IngredientResolver {
         if (normalized.isBlank()) {
             return Optional.empty();
         }
-        Optional<Ingredient> byAlias = aliasRepository.findByNormalizedAlias(normalized).map(IngredientAlias::getIngredient);
+        Optional<Ingredient> byAlias = aliasRepository.findByNormalizedAlias(normalized).map(IngredientAlias::getIngredient)
+                .filter(ingredient -> ingredient.getStatus() == CatalogStatus.PUBLISHED);
         if (byAlias.isPresent()) {
             return byAlias;
         }
-        return ingredientRepository.findAllByOrderByNameAscIdAsc().stream()
+        return ingredientRepository.findAllByStatusOrderByNameAscIdAsc(CatalogStatus.PUBLISHED).stream()
                 .filter(ingredient -> normalized.equals(normalizer.normalize(ingredient.getName())))
                 .findFirst();
     }

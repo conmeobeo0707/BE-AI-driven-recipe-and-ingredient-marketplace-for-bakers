@@ -3,7 +3,7 @@ package com.manhnv.capstonebakerai.recipe.dto.response;
 import com.manhnv.capstonebakerai.user.dto.UserSummaryResponse;
 import lombok.*;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.UUID;
 
 @Setter
@@ -18,6 +18,8 @@ public class RecipeCommentResponse {
     private UserSummaryResponse user;
     private String content;
     private UUID parentId;
-    private LocalDateTime createdAt;
-    private LocalDateTime updatedAt;
+    private boolean deleted;
+    private long replyCount;
+    private Instant createdAt;
+    private Instant updatedAt;
 }

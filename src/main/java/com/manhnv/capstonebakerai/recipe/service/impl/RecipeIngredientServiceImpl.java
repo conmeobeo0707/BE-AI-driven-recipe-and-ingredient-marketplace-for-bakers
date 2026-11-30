@@ -6,7 +6,7 @@ import com.manhnv.capstonebakerai.recipe.entity.RecipeIngredient;
 import com.manhnv.capstonebakerai.recipe.mapper.RecipeIngredientMapper;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeIngredientRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeRepository;
-import com.manhnv.capstonebakerai.recipe.repository.IngredientRepository;
+import com.manhnv.capstonebakerai.recipe.service.CatalogItemResolver;
 import com.manhnv.capstonebakerai.recipe.service.RecipeIngredientService;
 import com.manhnv.capstonebakerai.recipe.helper.RecipeStepResourceHelper;
 import lombok.RequiredArgsConstructor;
@@ -24,7 +24,7 @@ public class RecipeIngredientServiceImpl implements RecipeIngredientService {
 
     private final RecipeIngredientRepository repository;
     private final RecipeRepository recipeRepository;
-    private final IngredientRepository ingredientRepository;
+    private final CatalogItemResolver catalogItemResolver;
     private final RecipeStepResourceHelper stepResourceHelper;
 
     @Override
@@ -90,11 +90,9 @@ public class RecipeIngredientServiceImpl implements RecipeIngredientService {
     private void apply(RecipeIngredient entity, RecipeIngredientRequest request) {
         entity.setRecipe(recipeRepository.findById(request.getRecipeId())
                 .orElseThrow(() -> new RuntimeException("Recipe not found")));
-        entity.setIngredient(ingredientRepository.findById(request.getIngredientId())
-                .orElseThrow(() -> new RuntimeException("Ingredient not found")));
+        entity.setIngredient(catalogItemResolver.requirePublishedIngredient(request.getIngredientId()));
         entity.setQuantity(request.getQuantity());
-        entity.setUnit(request.getUnit().trim());
-        entity.setRawName(entity.getIngredient().getName());
+        entity.setUnit(catalogItemResolver.publishedUnitOrNull(request.getUnitId()));
         entity.setNote(request.getNote());
     }
 }

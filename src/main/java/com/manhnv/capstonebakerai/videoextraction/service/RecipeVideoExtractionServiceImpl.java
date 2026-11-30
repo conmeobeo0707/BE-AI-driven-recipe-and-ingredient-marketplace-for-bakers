@@ -12,18 +12,26 @@ import com.manhnv.capstonebakerai.media.enums.R2BucketType;
 import com.manhnv.capstonebakerai.media.repository.MediaRepository;
 import com.manhnv.capstonebakerai.media.service.R2StorageService;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeResponse;
+import com.manhnv.capstonebakerai.recipe.entity.Recipe;
+import com.manhnv.capstonebakerai.recipe.exception.RecipeErrorCode;
+import com.manhnv.capstonebakerai.recipe.repository.RecipeRepository;
 import com.manhnv.capstonebakerai.recipe.service.RecipeService;
 import com.manhnv.capstonebakerai.videoextraction.client.GeminiVideoClient;
 import com.manhnv.capstonebakerai.videoextraction.client.RawExtractedRecipe;
 import com.manhnv.capstonebakerai.videoextraction.client.RecipeExtractionPrompt;
 import com.manhnv.capstonebakerai.videoextraction.config.RecipeVideoExtractionProperties;
+import com.manhnv.capstonebakerai.videoextraction.dto.RecipeExtractionDiscrepancyResponse;
 import com.manhnv.capstonebakerai.videoextraction.dto.RecipeVideoExtractionResponse;
+import com.manhnv.capstonebakerai.videoextraction.dto.RecipeVideoExtractionSaveResponse;
 import com.manhnv.capstonebakerai.videoextraction.exception.RecipeVideoExtractionErrorCode;
+import com.manhnv.capstonebakerai.videoextraction.repository.RecipeExtractionDiscrepancyRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import software.amazon.awssdk.core.exception.SdkException;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -42,9 +50,11 @@ public class RecipeVideoExtractionServiceImpl implements RecipeVideoExtractionSe
     private final RecipeService recipeService;
     private final CustomerRepository customerRepository;
     private final PaidAiRunner paidAiRunner;
+    private final RecipeRepository recipeRepository;
+    private final RecipeExtractionDiscrepancyRepository discrepancyRepository;
 
     @Override
-    public RecipeResponse extractAndSave(UUID mediaId) {
+    public RecipeVideoExtractionSaveResponse extractAndSave(UUID mediaId) {
         UUID userId = SecurityUtils.getCurrentUserId();
         UUID customerId = customerRepository.findByUser_UserId(userId)
                 .orElseThrow(() -> new AppException(CustomerErrorCode.CUSTOMER_PROFILE_NOT_FOUND))
@@ -62,12 +72,39 @@ public class RecipeVideoExtractionServiceImpl implements RecipeVideoExtractionSe
                     return persister.save(mediaId, userId, extracted);
                 },
                 RecipeVideoExtractionServiceImpl::keepsPoints);
-        return recipeService.getDetail(recipeId);
+        RecipeResponse recipe = recipeService.getDetail(recipeId);
+        return new RecipeVideoExtractionSaveResponse(recipe, toResponses(recipeId));
     }
 
     @Override
     public RecipeVideoExtractionResponse preview(UUID mediaId) {
         return matcher.match(mediaId, extract(prepare(mediaId)), false);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<RecipeExtractionDiscrepancyResponse> discrepancies(UUID recipeId) {
+        Recipe recipe = recipeRepository.findById(recipeId)
+                .orElseThrow(() -> new AppException(RecipeErrorCode.RECIPE_NOT_FOUND));
+        if (recipe.getUser() == null || !SecurityUtils.getCurrentUserId().equals(recipe.getUser().getUserId())) {
+            throw new AppException(RecipeErrorCode.RECIPE_ACCESS_DENIED);
+        }
+        return toResponses(recipeId);
+    }
+
+    private List<RecipeExtractionDiscrepancyResponse> toResponses(UUID recipeId) {
+        return discrepancyRepository.findByRecipe_IdOrderByCreatedAtAscIdAsc(recipeId).stream()
+                .map(item -> new RecipeExtractionDiscrepancyResponse(
+                        item.getId(),
+                        item.getType(),
+                        item.getCause(),
+                        item.getTargetKey(),
+                        item.getRecipeIngredient() == null ? null : item.getRecipeIngredient().getId(),
+                        item.getStatedValue(),
+                        item.getComputedValue(),
+                        item.getEvidence(),
+                        item.getMessage()))
+                .toList();
     }
 
     private VideoSource prepare(UUID mediaId) {
@@ -77,6 +114,9 @@ public class RecipeVideoExtractionServiceImpl implements RecipeVideoExtractionSe
 
         Media media = mediaRepository.findById(mediaId)
                 .orElseThrow(() -> new AppException(RecipeVideoExtractionErrorCode.MEDIA_NOT_FOUND));
+        if (!SecurityUtils.getCurrentUserId().equals(media.getUploadedBy())) {
+            throw new AppException(RecipeVideoExtractionErrorCode.MEDIA_ACCESS_DENIED);
+        }
         if (media.getType() != MediaType.VIDEO) {
             throw new AppException(RecipeVideoExtractionErrorCode.MEDIA_NOT_VIDEO);
         }

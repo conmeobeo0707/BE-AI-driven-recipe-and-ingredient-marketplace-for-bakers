@@ -8,6 +8,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -21,6 +22,7 @@ public class AdminRecipeVideoExtractionController {
 
     private final RecipeVideoExtractionService extractionService;
 
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'BAKER_STAFF')")
     @PostMapping("/preview")
     @Operation(
             summary = "Tóm tắt video thành recipe (không lưu DB)",
@@ -30,6 +32,7 @@ public class AdminRecipeVideoExtractionController {
                     Kết quả có thông tin khớp category/ingredient/tool theo cùng cách API customer so khớp khi lưu
                     (categoryId là category "Khác" nếu không khớp và category đó đã tồn tại).
                     isRecipe=false khi video không phải hướng dẫn làm món: các field khác null, list rỗng.
+                    discrepancies liệt kê sai lệch giữa tổng và các bước giống API customer (id và recipeIngredientId null vì chưa lưu).
                     """
     )
     public ApiResponse<RecipeVideoExtractionResponse> preview(@Valid @RequestBody RecipeVideoExtractionRequest request) {

@@ -10,8 +10,12 @@ import com.manhnv.capstonebakerai.media.enums.R2BucketType;
 import com.manhnv.capstonebakerai.media.repository.MediaRepository;
 import com.manhnv.capstonebakerai.media.service.MediaService;
 import com.manhnv.capstonebakerai.media.service.R2StorageService;
+import com.manhnv.capstonebakerai.common.security.SecurityUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -24,6 +28,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -37,6 +42,8 @@ public class MediaServiceImpl implements MediaService {
     private static final long MAX_VIDEO_SIZE = 50L * 1024 * 1024;
 
     private static final long MAX_IMAGE_TOTAL_SIZE = 25L * 1024 * 1024;
+
+    private static final Set<String> MEDIA_MODERATOR_ROLES = Set.of("ROLE_ADMIN", "ROLE_MANAGER");
 
     private final R2StorageService storageService;
     private final MediaRepository mediaRepository;
@@ -81,6 +88,9 @@ public class MediaServiceImpl implements MediaService {
     public MediaResponse deleteMedia(UUID id) {
         Media media = mediaRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Media not found: " + id));
+        if (!canDeleteAnyMedia() && !SecurityUtils.getCurrentUserId().equals(media.getUploadedBy())) {
+            throw new AccessDeniedException("Only the uploader can delete this media");
+        }
         if (media.getStatus() == MediaStatus.ATTACHED) {
             throw new IllegalArgumentException("Cannot delete a media attached to a recipe");
         }
@@ -100,6 +110,12 @@ public class MediaServiceImpl implements MediaService {
                 .type(media.getType())
                 .status(MediaStatus.DELETING)
                 .build();
+    }
+
+    private static boolean canDeleteAnyMedia() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.getAuthorities().stream()
+                .anyMatch(a -> MEDIA_MODERATOR_ROLES.contains(a.getAuthority()));
     }
 
     private List<PreparedFile> prepareImages(List<MultipartFile> files) {
@@ -146,6 +162,7 @@ public class MediaServiceImpl implements MediaService {
     }
 
     private List<MediaResponse> uploadPreparedFiles(List<PreparedFile> files, MediaType mediaType, String directory) {
+        UUID uploaderId = SecurityUtils.getCurrentUserId();
         List<String> uploadedKeys = new ArrayList<>();
         boolean synchronizationActive =
                 TransactionSynchronizationManager.isSynchronizationActive();
@@ -169,7 +186,8 @@ public class MediaServiceImpl implements MediaService {
                         file.detected(),
                         mediaType,
                         directory,
-                        uploadedKeys
+                        uploadedKeys,
+                        uploaderId
                 ));
             }
             return responses;
@@ -181,7 +199,8 @@ public class MediaServiceImpl implements MediaService {
         }
     }
 
-    private MediaResponse upload(byte[] content, DetectedFile detected, MediaType mediaType, String directory, List<String> uploadedKeys) {
+    private MediaResponse upload(byte[] content, DetectedFile detected, MediaType mediaType, String directory,
+                                 List<String> uploadedKeys, UUID uploaderId) {
         String key = "media/" + directory + "/"
                 + UUID.randomUUID() + "."
                 + detected.extension();
@@ -199,6 +218,7 @@ public class MediaServiceImpl implements MediaService {
                         .tempSince(Instant.now())
                         .type(mediaType)
                         .url(url)
+                        .uploadedBy(uploaderId)
                         .build()
         );
         return MediaResponse.builder()

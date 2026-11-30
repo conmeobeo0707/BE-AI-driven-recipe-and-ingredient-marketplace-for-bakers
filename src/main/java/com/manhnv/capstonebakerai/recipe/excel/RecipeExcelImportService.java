@@ -28,6 +28,8 @@ import com.manhnv.capstonebakerai.recipe.repository.IngredientRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeCategoryRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeRepository;
 import com.manhnv.capstonebakerai.recipe.repository.ToolRepository;
+import com.manhnv.capstonebakerai.recipe.enums.CatalogStatus;
+import com.manhnv.capstonebakerai.recipe.service.CatalogItemResolver;
 import com.manhnv.capstonebakerai.recipe.service.RecipeService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -64,6 +66,7 @@ public class RecipeExcelImportService {
     private final IngredientAliasRepository aliasRepository;
     private final ToolRepository toolRepository;
     private final IngredientNormalizer normalizer;
+    private final CatalogItemResolver catalogItemResolver;
     private final UserSummaryService userSummaryService;
 
     @Transactional
@@ -72,7 +75,11 @@ public class RecipeExcelImportService {
         UUID userId = SecurityUtils.getCurrentUserId();
 
         RecipeImportMasterData masterData = RecipeImportMasterData.of(categoryRepository.findAll(),
-                ingredientRepository.findAll(), aliasRepository.findAll(), toolRepository.findAll(), normalizer);
+                ingredientRepository.findAllByStatusOrderByNameAscIdAsc(CatalogStatus.PUBLISHED),
+                aliasRepository.findAll().stream()
+                        .filter(alias -> alias.getIngredient().getStatus() == CatalogStatus.PUBLISHED).toList(),
+                toolRepository.findAllByStatusOrderByNameAscIdAsc(CatalogStatus.PUBLISHED),
+                catalogItemResolver.unitIndex(true), normalizer);
 
         RecipeExcelParser.ParseResult result;
         try (Workbook workbook = openWorkbook(file)) {
@@ -138,7 +145,6 @@ public class RecipeExcelImportService {
             ingredients.put(item.ingredient().getId(), RecipeIngredient.builder()
                     .recipe(recipe)
                     .ingredient(item.ingredient())
-                    .rawName(item.ingredient().getName())
                     .quantity(item.quantity())
                     .unit(item.unit())
                     .build());
@@ -148,7 +154,6 @@ public class RecipeExcelImportService {
             tools.put(item.tool().getId(), RecipeTool.builder()
                     .recipe(recipe)
                     .tool(item.tool())
-                    .rawName(item.tool().getName())
                     .quantity(item.quantity())
                     .build());
         }
@@ -239,7 +244,7 @@ public class RecipeExcelImportService {
                 .ingredients(recipe.ingredients().stream().map(item -> IngredientEmbeddedRequest.builder()
                         .ingredientId(item.ingredient().getId())
                         .quantity(item.quantity())
-                        .unit(item.unit())
+                        .unitId(item.unit() == null ? null : item.unit().getId())
                         .build()).toList())
                 .tools(recipe.tools().stream().map(item -> ToolEmbeddedRequest.builder()
                         .toolId(item.tool().getId())
@@ -259,7 +264,7 @@ public class RecipeExcelImportService {
                 .ingredients(step.ingredients().stream().map(item -> IngredientEmbeddedRequest.builder()
                         .ingredientId(item.ingredient().getId())
                         .quantity(item.quantity())
-                        .unit(item.unit())
+                        .unitId(item.unit() == null ? null : item.unit().getId())
                         .note(item.note())
                         .build()).toList())
                 .tools(step.tools().stream().map(item -> ToolEmbeddedRequest.builder()

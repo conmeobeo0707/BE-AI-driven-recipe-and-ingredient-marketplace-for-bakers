@@ -1,6 +1,7 @@
 package com.manhnv.capstonebakerai.recipe.dto.response;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import com.manhnv.capstonebakerai.recipe.enums.CatalogStatus;
 import lombok.*;
 
 import java.math.BigDecimal;
@@ -17,8 +18,9 @@ public class RecipeIngredientItemResponse {
     @Schema(description = "id nguyên liệu trong danh mục")
     private UUID ingredientId;
     private String ingredientName;
-    private String rawName;
+    private CatalogStatus ingredientStatus;
     private String note;
-    private String unit;
+    private UUID unitId;
+    private String unitName;
     private BigDecimal quantity;
 }

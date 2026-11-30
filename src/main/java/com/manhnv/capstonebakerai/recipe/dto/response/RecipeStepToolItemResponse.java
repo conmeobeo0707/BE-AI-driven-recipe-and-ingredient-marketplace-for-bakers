@@ -1,6 +1,7 @@
 package com.manhnv.capstonebakerai.recipe.dto.response;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import com.manhnv.capstonebakerai.recipe.enums.CatalogStatus;
 import lombok.*;
 
 import java.math.BigDecimal;
@@ -18,7 +19,7 @@ public class RecipeStepToolItemResponse {
     private UUID recipeToolId;
     private UUID toolId;
     private String toolName;
-    private String rawName;
+    private CatalogStatus toolStatus;
     private BigDecimal quantity;
     private String note;
 }

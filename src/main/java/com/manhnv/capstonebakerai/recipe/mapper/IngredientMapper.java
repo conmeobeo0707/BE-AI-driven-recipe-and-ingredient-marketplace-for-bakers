@@ -11,6 +11,7 @@ public class IngredientMapper {
         return IngredientResponse.builder()
                 .id(entity.getId())
                 .name(entity.getName())
+                .status(entity.getStatus())
                 .build();
     }
 
