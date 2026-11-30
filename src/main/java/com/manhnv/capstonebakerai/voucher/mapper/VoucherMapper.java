@@ -19,5 +19,7 @@ public interface VoucherMapper {
     VoucherSummaryResponse toSummary(Voucher voucher);
 
     @Mapping(source = "voucher.id", target = "voucherId")
+    @Mapping(target = "orderCode", source = "order.code")
+    @Mapping(target = "customerName", source = "customer.user.fullName")
     VoucherUsageResponse toUsageResponse(VoucherUsage usage);
 }
