@@ -31,7 +31,7 @@ public class StaffAccountMailListener {
         String plainText = """
                 Xin chào %s,
 
-                Quản trị viên đã tạo tài khoản cho bạn trên hệ thống Baker AI.
+                Quản trị viên đã tạo tài khoản cho bạn trên hệ thống CrumbTrail.
 
                 Email đăng nhập: %s
                 Vai trò: %s
@@ -57,7 +57,7 @@ public class StaffAccountMailListener {
         try {
             emailTemplateService.send(
                     event.email(),
-                    "Tài khoản Baker AI của bạn đã được tạo",
+                    "Tài khoản CrumbTrail của bạn đã được tạo",
                     "staff-account-created.html",
                     plainText,
                     Map.of(
