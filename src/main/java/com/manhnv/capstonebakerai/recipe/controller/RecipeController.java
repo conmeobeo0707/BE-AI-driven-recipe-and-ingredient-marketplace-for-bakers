@@ -2,6 +2,7 @@ package com.manhnv.capstonebakerai.recipe.controller;
 
 import com.manhnv.capstonebakerai.common.response.ApiResponse;
 import com.manhnv.capstonebakerai.recipe.dto.request.RecipeRequest;
+import com.manhnv.capstonebakerai.recipe.dto.request.UpdateRecipeStatusRequest;
 import com.manhnv.capstonebakerai.recipe.dto.response.PageResponse;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeResponse;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeSummaryResponse;
@@ -50,12 +51,12 @@ public class RecipeController {
         return ResponseEntity.ok(ApiResponse.success(recipeService.update(recipeId, request)));
     }
 
-    @Operation(summary = "Xóa mềm recipe", description = "Role ADMIN, MANAGER, BAKER_STAFF. Chuyển recipeStatus sang HIDDEN, giữ nguyên dữ liệu. Recipe HIDDEN chỉ ADMIN/MANAGER/BAKER_STAFF xem và tìm thấy. Recipe đã HIDDEN trả 409. CUSTOMER không xóa mềm được, chỉ dùng DELETE /api/v1/recipes/{recipeId}/permanent cho recipe PERSONAL của mình.")
+    @Operation(summary = "Đổi trạng thái recipe", description = "Role ADMIN, MANAGER, BAKER_STAFF. Chỉ đổi recipeStatus sang PUBLISHED, HIDDEN hoặc DRAFT (PERSONAL trả 400). Không đổi được recipe PERSONAL (403). Chuyển sang PUBLISHED sẽ cập nhật publishedAt. Recipe HIDDEN chỉ ADMIN/MANAGER/BAKER_STAFF xem và tìm thấy. CUSTOMER không dùng được API này.")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'BAKER_STAFF')")
-    @DeleteMapping("/{recipeId}")
-    public ResponseEntity<ApiResponse<String>> delete(@PathVariable UUID recipeId) {
-        recipeService.delete(recipeId);
-        return ResponseEntity.ok(ApiResponse.success("Deleted"));
+    @PatchMapping("/{recipeId}/status")
+    public ResponseEntity<ApiResponse<RecipeResponse>> updateStatus(@PathVariable UUID recipeId,
+                                                                    @Valid @RequestBody UpdateRecipeStatusRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(recipeService.updateStatus(recipeId, request.status())));
     }
 
     @Operation(summary = "Xóa vĩnh viễn recipe", description = "Xóa hẳn recipe cùng steps, ingredients, tools, ảnh/video, comment, rating, bookmark, interaction, sai lệch video extraction. ADMIN/MANAGER/BAKER_STAFF xóa được mọi recipe (kể cả HIDDEN); CUSTOMER chỉ xóa được recipe PERSONAL do chính mình tạo (qua video extraction).")

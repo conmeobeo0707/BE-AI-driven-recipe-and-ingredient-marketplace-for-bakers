@@ -85,7 +85,9 @@ public class RecipeServiceImpl implements RecipeService {
         Recipe entity = repository.findById(id)
                 .orElseThrow(() -> new AppException(RecipeErrorCode.RECIPE_NOT_FOUND));
         ensureCanView(entity);
-        repository.incrementViewCount(id);
+        if (hasAnyRole(CUSTOMER_ROLES)) {
+            repository.incrementViewCount(id);
+        }
         return enrich(RecipeMapper.toDTO(entity), entity);
     }
 
@@ -110,6 +112,8 @@ public class RecipeServiceImpl implements RecipeService {
 
     private static final Set<String> RECIPE_MANAGER_ROLES =
             Set.of("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_BAKER_STAFF");
+
+    private static final Set<String> CUSTOMER_ROLES = Set.of("ROLE_CUSTOMER");
 
     private static boolean hasAnyRole(Set<String> roles) {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
@@ -357,18 +361,30 @@ public class RecipeServiceImpl implements RecipeService {
 
     @Override
     @Transactional
-    public void delete(UUID id) {
-        Recipe recipe = repository.findById(id)
-                .orElseThrow(() -> new AppException(RecipeErrorCode.RECIPE_NOT_FOUND));
+    public RecipeResponse updateStatus(UUID id, RecipeStatus status) {
         if (!hasAnyRole(RECIPE_MANAGER_ROLES)) {
             throw new AppException(RecipeErrorCode.RECIPE_ACCESS_DENIED);
         }
-        if (recipe.getRecipeStatus() == RecipeStatus.HIDDEN) {
-            throw new AppException(RecipeErrorCode.RECIPE_ALREADY_HIDDEN);
+        if (!STAFF_SETTABLE_STATUSES.contains(status)) {
+            throw new AppException(RecipeErrorCode.INVALID_RECIPE_STATUS);
         }
-        recipe.setRecipeStatus(RecipeStatus.HIDDEN);
-        repository.save(recipe);
+        Recipe recipe = repository.findById(id)
+                .orElseThrow(() -> new AppException(RecipeErrorCode.RECIPE_NOT_FOUND));
+        if (recipe.getRecipeStatus() == RecipeStatus.PERSONAL) {
+            throw new AppException(RecipeErrorCode.RECIPE_ACCESS_DENIED);
+        }
+        if (recipe.getRecipeStatus() != status) {
+            if (status == RecipeStatus.PUBLISHED) {
+                recipe.setPublishedAt(LocalDateTime.now());
+            }
+            recipe.setRecipeStatus(status);
+            repository.save(recipe);
+        }
+        return enrich(RecipeMapper.toDTO(recipe), recipe);
     }
+
+    private static final Set<RecipeStatus> STAFF_SETTABLE_STATUSES =
+            EnumSet.of(RecipeStatus.PUBLISHED, RecipeStatus.HIDDEN, RecipeStatus.DRAFT);
 
     @Override
     @Transactional
