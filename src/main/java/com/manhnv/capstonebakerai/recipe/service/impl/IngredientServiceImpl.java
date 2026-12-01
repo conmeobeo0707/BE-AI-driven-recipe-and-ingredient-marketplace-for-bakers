@@ -126,11 +126,13 @@ public class IngredientServiceImpl implements IngredientService {
     }
 
     @Override
+    @Transactional
     public void delete(UUID id) {
-        if (!repository.existsById(id)) {
-            throw new AppException(IngredientAliasErrorCode.INGREDIENT_NOT_FOUND);
+        Ingredient ingredient = find(id);
+        if (!recipeIngredientRepository.countByIngredientIds(List.of(id)).isEmpty()) {
+            throw new AppException(IngredientAliasErrorCode.INGREDIENT_IN_USE);
         }
-        repository.deleteById(id);
+        repository.delete(ingredient);
     }
 
     private void rename(Ingredient ingredient, String name) {
