@@ -10,6 +10,7 @@ import com.manhnv.capstonebakerai.recipe.ingredientalias.service.IngredientNorma
 import com.manhnv.capstonebakerai.recipe.repository.IngredientRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeCategoryRepository;
 import com.manhnv.capstonebakerai.recipe.repository.ToolRepository;
+import com.manhnv.capstonebakerai.recipe.service.CatalogItemResolver;
 import com.manhnv.capstonebakerai.videoextraction.dto.RecipeVideoExtractionResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -33,7 +34,7 @@ class ExtractedRecipeMatcherTest {
     private final IngredientRepository ingredientRepository = mock(IngredientRepository.class);
     private final IngredientAliasRepository aliasRepository = mock(IngredientAliasRepository.class);
     private final ExtractedRecipeMatcher matcher = new ExtractedRecipeMatcher(categoryRepository, toolRepository,
-            ingredientRepository, aliasRepository, new IngredientNormalizer());
+            ingredientRepository, aliasRepository, new IngredientNormalizer(), mock(CatalogItemResolver.class));
 
     private final Ingredient oreo = Ingredient.builder().id(UUID.randomUUID()).name("Bánh Oreo").build();
     private final Ingredient butter = Ingredient.builder().id(UUID.randomUUID()).name("Bơ lạt").build();
@@ -59,13 +60,13 @@ class ExtractedRecipeMatcherTest {
 
         assertThat(result.category()).isEqualTo(new RecipeVideoExtractionResponse.Category("cake", cake.getId(), true, "Cake"));
         assertThat(result.ingredients()).extracting(RecipeVideoExtractionResponse.Ingredient::matched)
-                .containsExactly(true, true, false, false);
+                .containsExactly(true, true, false, true);
         assertThat(result.ingredients().get(0).ingredientId()).isEqualTo(oreo.getId());
         assertThat(result.ingredients().get(0).matchedName()).isEqualTo("Bánh Oreo");
         assertThat(result.ingredients().get(0).note()).isEqualTo("đập nhuyễn");
         assertThat(result.ingredients().get(1).ingredientId()).isEqualTo(butter.getId());
         assertThat(result.ingredients().get(2).ingredientId()).isNull();
-        assertThat(result.ingredients().get(3).ingredientId()).isNull();
+        assertThat(result.ingredients().get(3).ingredientId()).isEqualTo(oreo.getId());
 
         assertThat(result.tools()).extracting(RecipeVideoExtractionResponse.Tool::toolId)
                 .containsExactly(whisk.getId(), null);
@@ -108,6 +109,7 @@ class ExtractedRecipeMatcherTest {
                         new ExtractedRecipe.Ingredient("i3", "sốt chocolate", null, null, null),
                         new ExtractedRecipe.Ingredient("i4", "Bánh  OREO", null, null, null)),
                 List.of(new ExtractedRecipe.Step(1, "Đập bánh", null, null, RecipeStepType.PREPARATION,
-                        List.of(), List.of(new ExtractedRecipe.ItemRef("i1", BigDecimal.ONE)))));
+                        List.of(), List.of(new ExtractedRecipe.ItemRef("i1", BigDecimal.ONE)))),
+                List.of());
     }
 }
