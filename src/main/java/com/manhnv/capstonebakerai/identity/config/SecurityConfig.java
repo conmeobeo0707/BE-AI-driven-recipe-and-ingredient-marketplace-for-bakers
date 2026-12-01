@@ -213,7 +213,7 @@ public class SecurityConfig {
                         .hasAnyRole("ADMIN", "MANAGER", "BAKER_STAFF")
                         .requestMatchers(HttpMethod.PUT, "/api/v1/recipes/{recipeId}")
                         .hasAnyRole("ADMIN", "MANAGER", "BAKER_STAFF")
-                        .requestMatchers(HttpMethod.DELETE, "/api/v1/recipes/{recipeId}")
+                        .requestMatchers(HttpMethod.PATCH, "/api/v1/recipes/{recipeId}/status")
                         .hasAnyRole("ADMIN", "MANAGER", "BAKER_STAFF")
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/recipes/{recipeId}/permanent")
                         .hasAnyRole("ADMIN", "MANAGER", "BAKER_STAFF", "CUSTOMER")
