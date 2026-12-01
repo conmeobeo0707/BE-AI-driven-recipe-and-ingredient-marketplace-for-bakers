@@ -19,6 +19,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -37,6 +38,8 @@ public class NotificationServiceImplTest {
     NotificationRepository repository;
     @Mock
     NotificationMapper mapper;
+    @Mock
+    SimpMessagingTemplate messagingTemplate;
     @InjectMocks
     NotificationServiceImpl notificationService;
 
@@ -259,6 +262,7 @@ public class NotificationServiceImplTest {
         UUID userId = UUID.randomUUID();
         UUID refId = UUID.randomUUID();
         NotificationRefType refType = NotificationRefType.values()[0]; // thay bằng giá trị enum thật
+        when(repository.save(any(Notification.class))).thenAnswer(inv -> inv.getArgument(0));
 
         notificationService.create(userId, "Title", "Content", refType, refId);
 
@@ -276,6 +280,7 @@ public class NotificationServiceImplTest {
     @Test
     void create_nullRef_shouldSaveWithoutReference() {
         UUID userId = UUID.randomUUID();
+        when(repository.save(any(Notification.class))).thenAnswer(inv -> inv.getArgument(0));
 
         notificationService.create(userId, "Title", "Content", null, null);
 

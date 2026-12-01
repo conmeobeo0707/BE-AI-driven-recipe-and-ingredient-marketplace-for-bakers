@@ -13,11 +13,14 @@ import com.manhnv.capstonebakerai.media.enums.R2BucketType;
 import com.manhnv.capstonebakerai.media.repository.MediaRepository;
 import com.manhnv.capstonebakerai.media.service.R2StorageService;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeResponse;
+import com.manhnv.capstonebakerai.recipe.repository.RecipeRepository;
 import com.manhnv.capstonebakerai.recipe.service.RecipeService;
 import com.manhnv.capstonebakerai.videoextraction.client.GeminiVideoClient;
 import com.manhnv.capstonebakerai.videoextraction.client.RawExtractedRecipe;
 import com.manhnv.capstonebakerai.videoextraction.config.RecipeVideoExtractionProperties;
+import com.manhnv.capstonebakerai.videoextraction.dto.RecipeVideoExtractionSaveResponse;
 import com.manhnv.capstonebakerai.videoextraction.exception.RecipeVideoExtractionErrorCode;
+import com.manhnv.capstonebakerai.videoextraction.repository.RecipeExtractionDiscrepancyRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -53,7 +56,8 @@ class RecipeVideoExtractionChargeTest {
 
     private final RecipeVideoExtractionServiceImpl service = new RecipeVideoExtractionServiceImpl(
             properties, mediaRepository, storageService, geminiClient, new ExtractedRecipeSanitizer(),
-            matcher, persister, recipeService, customerRepository, new PaidAiRunner(loyaltyService));
+            matcher, persister, recipeService, customerRepository, new PaidAiRunner(loyaltyService),
+            mock(RecipeRepository.class), mock(RecipeExtractionDiscrepancyRepository.class));
 
     private final UUID userId = UUID.randomUUID();
     private final UUID customerId = UUID.randomUUID();
@@ -88,7 +92,10 @@ class RecipeVideoExtractionChargeTest {
         when(persister.save(eq(mediaId), eq(userId), any())).thenReturn(recipeId);
         when(recipeService.getDetail(recipeId)).thenReturn(detail);
 
-        assertThat(service.extractAndSave(mediaId)).isSameAs(detail);
+        RecipeVideoExtractionSaveResponse response = service.extractAndSave(mediaId);
+
+        assertThat(response.recipe()).isSameAs(detail);
+        assertThat(response.discrepancies()).isEmpty();
 
         verify(loyaltyService).chargeForAi(customerId, AiFeature.RECIPE_VIDEO);
         verify(loyaltyService, never()).refundAiError(any(), any());
@@ -138,7 +145,7 @@ class RecipeVideoExtractionChargeTest {
     }
 
     private void givenVideo(String objectKey) {
-        Media media = Media.builder().id(mediaId).type(MediaType.VIDEO).url("https://cdn/" + objectKey).build();
+        Media media = Media.builder().id(mediaId).type(MediaType.VIDEO).uploadedBy(userId).url("https://cdn/" + objectKey).build();
         when(mediaRepository.findById(mediaId)).thenReturn(Optional.of(media));
         when(storageService.publicObjectKey(media.getUrl())).thenReturn(Optional.of(objectKey));
         when(storageService.contentLength(R2BucketType.PUBLIC, objectKey)).thenReturn(1024L);
@@ -146,7 +153,7 @@ class RecipeVideoExtractionChargeTest {
     }
 
     private static RawExtractedRecipe recipe(boolean isRecipe) {
-        return new RawExtractedRecipe(isRecipe, null, "Bánh", null, null, null, null, null,
+        return new RawExtractedRecipe(isRecipe, null, "Bánh", null, null, null, null, null, null, null, null, null,
                 List.of(), List.of(), List.of());
     }
 }
