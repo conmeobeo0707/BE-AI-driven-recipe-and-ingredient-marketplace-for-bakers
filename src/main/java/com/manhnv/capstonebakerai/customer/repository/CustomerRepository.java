@@ -14,6 +14,8 @@ import java.util.UUID;
 public interface CustomerRepository extends JpaRepository<Customer, UUID>, JpaSpecificationExecutor<Customer> {
     Optional<Customer> findByUser_UserId(UUID userId);
 
+    long countByUser_CreatedAtGreaterThanEqual(java.time.LocalDateTime since);
+
     @Query("""
             select c
             from Customer c
