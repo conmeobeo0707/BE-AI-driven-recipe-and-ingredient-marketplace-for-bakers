@@ -204,6 +204,9 @@ public class SecurityConfig {
                                 HttpMethod.GET, "/api/v1/recipes/video-extractions/recipes/{recipeId}/discrepancies"
                         ).hasRole("CUSTOMER")
                         .requestMatchers(
+                                HttpMethod.GET, "/api/v1/recipes/video-extractions/jobs/{jobId}"
+                        ).hasRole("CUSTOMER")
+                        .requestMatchers(
                                 HttpMethod.GET, "/api/v1/recipes/import-template"
                         ).hasAnyRole("ADMIN", "MANAGER", "BAKER_STAFF")
                         .requestMatchers(

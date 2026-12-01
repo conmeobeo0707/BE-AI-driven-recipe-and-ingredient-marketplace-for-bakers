@@ -31,4 +31,10 @@ public class RecipeVideoExtractionProperties {
     private Duration generateTimeout = Duration.ofMinutes(4);
 
     private long maxVideoBytes = 100L * 1024 * 1024;
+
+    private int jobConcurrency = 2;
+
+    private int jobQueueCapacity = 50;
+
+    private Duration jobTimeout = Duration.ofMinutes(30);
 }
