@@ -3,7 +3,7 @@ import com.manhnv.capstonebakerai.order.enums.OrderStatus;
 import com.manhnv.capstonebakerai.report.dto.response.MonthAmount;
 import com.manhnv.capstonebakerai.warehouse.entity.StockOutNote;
 import org.springframework.data.jpa.repository.JpaRepository;
-
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -16,8 +16,12 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import com.manhnv.capstonebakerai.warehouse.enums.NoteStatus;
 import com.manhnv.capstonebakerai.warehouse.enums.StockOutType;
-public interface StockOutNoteRepository extends JpaRepository<StockOutNote, UUID> {
+public interface StockOutNoteRepository extends JpaRepository<StockOutNote, UUID>, JpaSpecificationExecutor<StockOutNote> {
     Optional<StockOutNote> findByReferenceOrderIdAndType(UUID referenceOrderId, StockOutType type);
+    Optional<StockOutNote> findByStocktakeNoteIdAndStatus(UUID stocktakeNoteId, NoteStatus status);
+    @Query("select n.stocktakeNoteId from StockOutNote n where n.noteId = :id")
+    Optional<UUID> findStocktakeNoteId(@Param("id") UUID id);
+    java.util.Optional<StockOutNote> findByCodeIgnoreCase(String code);
     boolean existsByCode(String code);
     Page<StockOutNote> findByStatus(NoteStatus status, Pageable pageable);
     Page<StockOutNote> findByType(StockOutType type, Pageable pageable);
@@ -29,6 +33,7 @@ public interface StockOutNoteRepository extends JpaRepository<StockOutNote, UUID
     @Query("select n from StockOutNote n where n.referenceOrderId = :orderId and n.type = :type")
     Optional<StockOutNote> lockByReferenceOrderIdAndType(@Param("orderId") UUID orderId,
             @Param("type") StockOutType type);
+
     // Giá vốn: tính theo tháng giao hàng của đơn
     @Query("""
     select new com.manhnv.capstonebakerai.report.dto.response.MonthAmount(

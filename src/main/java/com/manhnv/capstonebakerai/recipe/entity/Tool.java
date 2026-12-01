@@ -1,10 +1,12 @@
 package com.manhnv.capstonebakerai.recipe.entity;
 
+import com.manhnv.capstonebakerai.recipe.enums.CatalogStatus;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import org.hibernate.annotations.ColumnDefault;
 
 import java.util.UUID;
 
@@ -22,4 +24,10 @@ public class Tool {
 
     @Column(name = "name", nullable = false)
     private String name;
+
+    @Enumerated(EnumType.STRING)
+    @ColumnDefault("'PUBLISHED'")
+    @Column(name = "status", nullable = false, length = 20)
+    @Builder.Default
+    private CatalogStatus status = CatalogStatus.PUBLISHED;
 }

@@ -11,6 +11,7 @@ public class ToolMapper {
         return ToolResponse.builder()
                 .id(entity.getId())
                 .name(entity.getName())
+                .status(entity.getStatus())
                 .build();
     }
 

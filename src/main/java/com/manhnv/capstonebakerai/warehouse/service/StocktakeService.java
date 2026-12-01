@@ -10,10 +10,15 @@ import org.springframework.data.domain.Pageable;
 import java.util.UUID;
 
 public interface StocktakeService {
-    Page<StocktakeNote> list(StocktakeStatus status, Pageable pageable);
+    record StaffAssignee(UUID userId, String fullName) { }
+    java.util.List<StaffAssignee> assignees();
+    StocktakeDetailResponse assign(UUID noteId, UUID staffId);
+    Page<StocktakeNote> list(StocktakeStatus status, String keyword, Pageable pageable);
     StocktakeDetailResponse get(UUID noteId);
     StocktakeDetailResponse create(StocktakeCreateRequest request);
     StocktakeDetailResponse count(UUID noteId, StocktakeCountRequest request);
-    StocktakeDetailResponse complete(UUID noteId);
+    StocktakeDetailResponse complete(UUID noteId, StocktakeCountRequest request);
+    StocktakeDetailResponse approve(UUID noteId);
+    StocktakeDetailResponse returnForCorrection(UUID noteId, String reason);
     StocktakeNote cancel(UUID noteId);
 }

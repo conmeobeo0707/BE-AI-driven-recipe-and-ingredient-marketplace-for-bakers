@@ -1,24 +1,38 @@
 package com.manhnv.capstonebakerai.recipe.repository;
 
 import com.manhnv.capstonebakerai.recipe.entity.Ingredient;
+import com.manhnv.capstonebakerai.recipe.enums.CatalogStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
-import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface IngredientRepository extends JpaRepository<Ingredient, UUID> {
 
-    Page<Ingredient> findByNameContainingIgnoreCase(String name, Pageable pageable);
+    Page<Ingredient> findByStatus(CatalogStatus status, Pageable pageable);
 
-    // Shared ingredients only: rows still holding the old recipe_id belong to one old recipe and are not picked from.
-    @Query(value = "SELECT * FROM ingredients WHERE recipe_id IS NULL ORDER BY name, id", nativeQuery = true)
-    List<Ingredient> findAllShared();
+    Page<Ingredient> findByStatusAndNameContainingIgnoreCase(CatalogStatus status, String name, Pageable pageable);
 
-    @Query(value = "SELECT * FROM ingredients WHERE recipe_id IS NULL AND id IN (:ids)", nativeQuery = true)
-    List<Ingredient> findAllSharedByIdIn(@Param("ids") Collection<UUID> ids);
+    List<Ingredient> findAllByOrderByNameAscIdAsc();
+
+    List<Ingredient> findAllByStatusOrderByNameAscIdAsc(CatalogStatus status);
+
+    @Query(value = "SELECT * FROM ingredients WHERE lower(btrim(name)) = lower(btrim(:name)) LIMIT 1",
+            nativeQuery = true)
+    Optional<Ingredient> findByNormalizedName(@Param("name") String name);
+
+    @Query(value = "SELECT EXISTS (SELECT 1 FROM ingredients WHERE lower(btrim(name)) = lower(btrim(:name)) AND id <> :id)",
+            nativeQuery = true)
+    boolean existsByNormalizedNameAndIdNot(@Param("name") String name, @Param("id") UUID id);
+
+    @Modifying(flushAutomatically = true)
+    @Query(value = "INSERT INTO ingredients (id, name, status) VALUES (gen_random_uuid(), btrim(:name), 'AI_GENERATED') "
+            + "ON CONFLICT DO NOTHING", nativeQuery = true)
+    int insertAiGeneratedIfAbsent(@Param("name") String name);
 }

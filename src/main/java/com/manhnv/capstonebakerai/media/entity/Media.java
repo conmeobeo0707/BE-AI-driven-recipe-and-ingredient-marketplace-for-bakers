@@ -39,4 +39,7 @@ public class Media {
 
     @Column(name = "temp_since")
     private Instant tempSince;
+
+    @Column(name = "uploaded_by")
+    private UUID uploadedBy;
 }

@@ -12,11 +12,14 @@ import org.mapstruct.Mapping;
 public interface VoucherMapper {
     @Mapping(target = "displayStatus", expression = "java(voucher.displayStatus(java.time.LocalDateTime.now()))")
     @Mapping(target = "remainingQuantity", expression = "java(voucher.remainingQuantity())")
+    @Mapping(target = "createdBy", ignore = true)
     VoucherResponse toResponse(Voucher voucher);
 
     @Mapping(target = "remainingQuantity", expression = "java(voucher.remainingQuantity())")
     VoucherSummaryResponse toSummary(Voucher voucher);
 
     @Mapping(source = "voucher.id", target = "voucherId")
+    @Mapping(target = "orderCode", source = "order.code")
+    @Mapping(target = "customerName", source = "customer.user.fullName")
     VoucherUsageResponse toUsageResponse(VoucherUsage usage);
 }

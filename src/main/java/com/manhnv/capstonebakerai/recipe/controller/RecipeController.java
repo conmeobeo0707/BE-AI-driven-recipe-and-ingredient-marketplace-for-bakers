@@ -4,12 +4,14 @@ import com.manhnv.capstonebakerai.common.response.ApiResponse;
 import com.manhnv.capstonebakerai.recipe.dto.request.RecipeRequest;
 import com.manhnv.capstonebakerai.recipe.dto.response.PageResponse;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeResponse;
+import com.manhnv.capstonebakerai.recipe.dto.response.RecipeSummaryResponse;
 import com.manhnv.capstonebakerai.recipe.enums.DifficultyEnum;
 import com.manhnv.capstonebakerai.recipe.enums.RecipeStatus;
 import com.manhnv.capstonebakerai.recipe.service.RecipeService;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -33,28 +35,40 @@ public class RecipeController {
         return ResponseEntity.ok(ApiResponse.success(recipeService.getById(recipeId)));
     }
 
-    @Operation(summary = "Tạo recipe mới", description = "Request body: title, difficulty, prepTimeMinutes, cookTimeMinutes, servings và recipeStatus bắt buộc. tools nhận danh sách toolId và quantity; ingredients nhận ingredientId và quantity; steps là các bước hướng dẫn; mỗi step nhận ingredients [{ingredientId, quantity}] và tools [{toolId, quantity}]. Người tạo lấy từ tài khoản đăng nhập.")
+    @Operation(summary = "Tạo recipe mới", description = "Request body: title, difficulty và recipeStatus bắt buộc; prepTimeMinutes, cookTimeMinutes, servings có thể bỏ trống. tools nhận danh sách toolId và quantity; ingredients nhận ingredientId, quantity và unit (tùy chọn, tối đa 50 ký tự); steps là các bước hướng dẫn; mỗi step nhận ingredients [{ingredientId, quantity}] và tools [{toolId, quantity}]. Người tạo lấy từ tài khoản đăng nhập.")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'BAKER_STAFF')")
     @PostMapping
     public ResponseEntity<ApiResponse<RecipeResponse>> create(@Valid @RequestBody RecipeRequest request) {
         return ResponseEntity.ok(ApiResponse.success(recipeService.create(request)));
     }
 
-    @Operation(summary = "Cập nhật recipe", description = "Request body cập nhật toàn bộ recipe. tools nhận danh sách toolId và quantity; ingredients nhận ingredientId và quantity. Mỗi step nhận ingredients [{ingredientId, quantity}] và tools [{toolId, quantity}]. Cập nhật thay thế toàn bộ danh sách; null/không gửi hoặc [] sẽ xóa danh sách tương ứng.")
+    @Operation(summary = "Cập nhật recipe", description = "Request body cập nhật toàn bộ recipe. tools nhận danh sách toolId và quantity; ingredients nhận ingredientId, quantity và unit (tùy chọn). Mỗi step nhận ingredients [{ingredientId, quantity}] và tools [{toolId, quantity}]. Cập nhật thay thế toàn bộ danh sách; null/không gửi hoặc [] sẽ xóa danh sách tương ứng.")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'BAKER_STAFF')")
     @PutMapping("/{recipeId}")
     public ResponseEntity<ApiResponse<RecipeResponse>> update(@PathVariable UUID recipeId,
                                                               @Valid @RequestBody RecipeRequest request) {
         return ResponseEntity.ok(ApiResponse.success(recipeService.update(recipeId, request)));
     }
 
-    @Operation(summary = "Xóa recipe")
+    @Operation(summary = "Xóa mềm recipe", description = "Role ADMIN, MANAGER, BAKER_STAFF. Chuyển recipeStatus sang HIDDEN, giữ nguyên dữ liệu. Recipe HIDDEN chỉ ADMIN/MANAGER/BAKER_STAFF xem và tìm thấy. Recipe đã HIDDEN trả 409. CUSTOMER không xóa mềm được, chỉ dùng DELETE /api/v1/recipes/{recipeId}/permanent cho recipe PERSONAL của mình.")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'BAKER_STAFF')")
     @DeleteMapping("/{recipeId}")
     public ResponseEntity<ApiResponse<String>> delete(@PathVariable UUID recipeId) {
         recipeService.delete(recipeId);
         return ResponseEntity.ok(ApiResponse.success("Deleted"));
     }
 
+    @Operation(summary = "Xóa vĩnh viễn recipe", description = "Xóa hẳn recipe cùng steps, ingredients, tools, ảnh/video, comment, rating, bookmark, interaction, sai lệch video extraction. ADMIN/MANAGER/BAKER_STAFF xóa được mọi recipe (kể cả HIDDEN); CUSTOMER chỉ xóa được recipe PERSONAL do chính mình tạo (qua video extraction).")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'BAKER_STAFF', 'CUSTOMER')")
+    @DeleteMapping("/{recipeId}/permanent")
+    public ResponseEntity<ApiResponse<String>> hardDelete(@PathVariable UUID recipeId) {
+        recipeService.hardDelete(recipeId);
+        return ResponseEntity.ok(ApiResponse.success("Deleted"));
+    }
+
+    @Operation(summary = "Tìm kiếm recipe", description = "Trả về danh sách recipe rút gọn (không có tools, ingredients, steps), kèm stepCount.")
     @GetMapping("/search")
-    public ResponseEntity<ApiResponse<PageResponse<RecipeResponse>>> search(
+    public ResponseEntity<ApiResponse<PageResponse<RecipeSummaryResponse>>> search(
             @RequestParam(required = false) UUID userId,
             @RequestParam(required = false) UUID categoryId,
             @RequestParam(required = false) String search,
@@ -66,7 +80,7 @@ public class RecipeController {
                     @SortDefault(sort = "createdAt", direction = Sort.Direction.DESC)
             }) Pageable pageable) {
 
-        PageResponse<RecipeResponse> result = recipeService.search(
+        PageResponse<RecipeSummaryResponse> result = recipeService.search(
                 userId,
                 categoryId,
                 search,

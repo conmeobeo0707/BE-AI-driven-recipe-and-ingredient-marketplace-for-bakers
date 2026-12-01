@@ -8,6 +8,7 @@ import com.manhnv.capstonebakerai.recipe.service.RecipeRatingService;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -76,12 +77,14 @@ public class RecipeRatingController {
     }
 
     @Operation(summary = "Tạo recipe rating mới", description = "Request body: recipeId bắt buộc và phải trỏ tới recipe hiện có; score bắt buộc, nhận giá trị từ 1 đến 5. recommId tùy chọn, có thể null hoặc bỏ qua; chỉ gửi nếu rating được tạo từ một recipe trong danh sách recommendation. Customer được xác định từ tài khoản đăng nhập, không truyền trong body.")
+    @PreAuthorize("hasRole('CUSTOMER')")
     @PostMapping
     public ResponseEntity<ApiResponse<RecipeRatingResponse>> create(@Valid @RequestBody RecipeRatingRequest request) {
         return ResponseEntity.ok(ApiResponse.success(recipeRatingService.create(request)));
     }
 
     @Operation(summary = "Cập nhật recipe rating", description = "Request body: recipeId bắt buộc và phải trỏ tới recipe hiện có; score bắt buộc, nhận giá trị từ 1 đến 5. recommId tùy chọn, có thể null hoặc bỏ qua; chỉ gửi nếu rating được tạo từ một recipe trong danh sách recommendation. Customer được xác định từ tài khoản đăng nhập, không truyền trong body.")
+    @PreAuthorize("hasRole('CUSTOMER')")
     @PutMapping("/{ratingId}")
     public ResponseEntity<ApiResponse<RecipeRatingResponse>> update(@PathVariable UUID ratingId,
                                                                     @Valid @RequestBody RecipeRatingRequest request) {
@@ -89,6 +92,7 @@ public class RecipeRatingController {
     }
 
     @Operation(summary = "Xóa recipe rating")
+    @PreAuthorize("hasRole('CUSTOMER')")
     @DeleteMapping("/{ratingId}")
     public ResponseEntity<ApiResponse<String>> delete(@PathVariable UUID ratingId) {
         recipeRatingService.delete(ratingId);

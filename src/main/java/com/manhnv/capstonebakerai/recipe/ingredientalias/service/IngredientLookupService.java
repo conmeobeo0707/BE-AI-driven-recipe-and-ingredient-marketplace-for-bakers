@@ -5,6 +5,7 @@ import com.manhnv.capstonebakerai.recipe.ingredientalias.dto.IngredientCandidate
 import com.manhnv.capstonebakerai.recipe.ingredientalias.dto.IngredientCandidate.MatchType;
 import com.manhnv.capstonebakerai.recipe.ingredientalias.exception.IngredientAliasErrorCode;
 import com.manhnv.capstonebakerai.recipe.ingredientalias.repository.IngredientAliasRepository;
+import com.manhnv.capstonebakerai.recipe.enums.CatalogStatus;
 import com.manhnv.capstonebakerai.recipe.repository.IngredientRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -39,7 +40,7 @@ public class IngredientLookupService {
             throw new AppException(IngredientAliasErrorCode.INVALID_SEARCH);
         }
         if (query.isEmpty()) {
-            return ingredientRepository.findAllShared().stream()
+            return ingredientRepository.findAllByStatusOrderByNameAscIdAsc(CatalogStatus.PUBLISHED).stream()
                     .limit(limit)
                     .map(i -> new IngredientCandidate(i.getId(), i.getName(), i.getName(), 0, null))
                     .toList();
@@ -65,11 +66,14 @@ public class IngredientLookupService {
 
     private List<Term> terms() {
         List<Term> terms = new ArrayList<>();
-        for (var ingredient : ingredientRepository.findAllShared()) {
+        for (var ingredient : ingredientRepository.findAllByStatusOrderByNameAscIdAsc(CatalogStatus.PUBLISHED)) {
             terms.add(new Term(ingredient.getId(), ingredient.getName(),
                     ingredient.getName(), normalizer.normalize(ingredient.getName())));
         }
         for (var alias : aliasRepository.findAll()) {
+            if (alias.getIngredient().getStatus() != CatalogStatus.PUBLISHED) {
+                continue;
+            }
             terms.add(new Term(alias.getIngredient().getId(), alias.getIngredient().getName(),
                     alias.getAlias(), alias.getNormalizedAlias()));
         }
@@ -88,7 +92,6 @@ public class IngredientLookupService {
                     || (term.normalized().length() >= 4
                     && (" " + query + " ").contains(" " + term.normalized() + " ")))) {
                 type = MatchType.PARTIAL;
-                // score = length of the shorter string / length of the longer string
                 score = (double) Math.min(query.length(), term.normalized().length())
                         / Math.max(query.length(), term.normalized().length());
             } else {
@@ -96,7 +99,6 @@ public class IngredientLookupService {
                     continue;
                 }
                 int maxLength = Math.max(query.length(), term.normalized().length());
-                // if the length difference is too large, skip fuzzy matching
                 if (Math.abs(query.length() - term.normalized().length()) > maxLength * (1 - MIN_SIMILARITY)) {
                     continue;
                 }
@@ -113,7 +115,6 @@ public class IngredientLookupService {
         return best.values().stream().sorted(ORDER).limit(limit).toList();
     }
 
-    //levenshtein distance similarity
     private double similarity(String first, String second) {
         int[] previous = new int[second.length() + 1];
         int[] current = new int[second.length() + 1];

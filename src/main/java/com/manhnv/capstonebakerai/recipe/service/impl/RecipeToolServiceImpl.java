@@ -6,7 +6,7 @@ import com.manhnv.capstonebakerai.recipe.entity.RecipeTool;
 import com.manhnv.capstonebakerai.recipe.mapper.RecipeToolMapper;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeToolRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeRepository;
-import com.manhnv.capstonebakerai.recipe.repository.ToolRepository;
+import com.manhnv.capstonebakerai.recipe.service.CatalogItemResolver;
 import com.manhnv.capstonebakerai.recipe.service.RecipeToolService;
 import com.manhnv.capstonebakerai.recipe.helper.RecipeStepResourceHelper;
 import lombok.RequiredArgsConstructor;
@@ -24,7 +24,7 @@ public class RecipeToolServiceImpl implements RecipeToolService {
 
     private final RecipeToolRepository repository;
     private final RecipeRepository recipeRepository;
-    private final ToolRepository toolRepository;
+    private final CatalogItemResolver catalogItemResolver;
     private final RecipeStepResourceHelper stepResourceHelper;
 
     @Override
@@ -60,18 +60,16 @@ public class RecipeToolServiceImpl implements RecipeToolService {
     @Transactional
     public RecipeToolResponse update(UUID id, RecipeToolRequest request) {
         RecipeTool entity = find(id);
-        UUID oldRecipeId = entity.getRecipe().getId();
-        UUID oldToolId = entity.getTool().getId();
-        boolean pairChanged = !oldRecipeId.equals(request.getRecipeId())
-                || !oldToolId.equals(request.getToolId());
-        if (pairChanged) {
-            stepResourceHelper.requireToolUnusedBySteps(oldRecipeId, oldToolId);
-            if (repository.existsByRecipe_IdAndTool_Id(request.getRecipeId(), request.getToolId())) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tool already exists in recipe");
-            }
+        boolean recipeChanged = !entity.getRecipe().getId().equals(request.getRecipeId());
+        UUID oldToolId = entity.getTool() == null ? null : entity.getTool().getId();
+        if (recipeChanged) {
+            stepResourceHelper.requireRecipeToolUnusedBySteps(entity.getId());
         }
-        stepResourceHelper.requireToolQuantityCoversSteps(
-                request.getRecipeId(), request.getToolId(), request.getQuantity());
+        if ((recipeChanged || !request.getToolId().equals(oldToolId))
+                && repository.existsByRecipe_IdAndTool_Id(request.getRecipeId(), request.getToolId())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tool already exists in recipe");
+        }
+        stepResourceHelper.requireRecipeToolQuantityCoversSteps(entity.getId(), request.getQuantity());
         apply(entity, request);
         return RecipeToolMapper.toDTO(repository.save(entity));
     }
@@ -80,7 +78,7 @@ public class RecipeToolServiceImpl implements RecipeToolService {
     @Transactional
     public void delete(UUID id) {
         RecipeTool entity = find(id);
-        stepResourceHelper.requireToolUnusedBySteps(entity.getRecipe().getId(), entity.getTool().getId());
+        stepResourceHelper.requireRecipeToolUnusedBySteps(entity.getId());
         repository.delete(entity);
     }
 
@@ -92,8 +90,8 @@ public class RecipeToolServiceImpl implements RecipeToolService {
     private void apply(RecipeTool entity, RecipeToolRequest request) {
         entity.setRecipe(recipeRepository.findById(request.getRecipeId())
                 .orElseThrow(() -> new RuntimeException("Recipe not found")));
-        entity.setTool(toolRepository.findById(request.getToolId())
-                .orElseThrow(() -> new RuntimeException("Tool not found")));
+        entity.setTool(catalogItemResolver.requirePublishedTool(request.getToolId()));
         entity.setQuantity(request.getQuantity());
+        entity.setNote(request.getNote());
     }
 }

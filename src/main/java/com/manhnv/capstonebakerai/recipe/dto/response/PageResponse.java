@@ -14,4 +14,6 @@ public class PageResponse<T> {
     private long totalElements;
     private int totalPages;
     private int currentPage;
+    private int size;
+    private boolean hasNext;
 }

@@ -123,6 +123,8 @@ public class RecipeInteractionServiceImpl
                 .totalElements(page.getTotalElements())
                 .totalPages(page.getTotalPages())
                 .currentPage(page.getNumber())
+                .size(page.getSize())
+                .hasNext(page.hasNext())
                 .build();
     }
 

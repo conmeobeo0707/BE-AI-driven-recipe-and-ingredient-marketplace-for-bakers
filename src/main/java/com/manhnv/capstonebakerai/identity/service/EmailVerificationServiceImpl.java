@@ -95,7 +95,7 @@ public class EmailVerificationServiceImpl implements EmailVerificationService {
         try {
             emailTemplateService.send(
                     user.getEmail(),
-                    "Mã xác minh email Baker AI",
+                    "Mã xác minh email CrumbTrail",
                     "email-verification.html",
                     "Mã xác minh email của bạn là " + code + ". Mã có hiệu lực trong "
                             + codeExpiration.toMinutes() + " phút.",

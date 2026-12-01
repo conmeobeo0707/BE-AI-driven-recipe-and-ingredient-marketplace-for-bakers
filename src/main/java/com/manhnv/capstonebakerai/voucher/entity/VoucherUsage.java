@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.voucher.entity;
 
+import com.manhnv.capstonebakerai.customer.entity.Customer;
+import com.manhnv.capstonebakerai.order.entity.Order;
 import com.manhnv.capstonebakerai.voucher.enums.VoucherUsageStatus;
 import jakarta.persistence.*;
 import lombok.*;
@@ -30,12 +32,21 @@ public class VoucherUsage {
     @JoinColumn(name = "voucher_id", nullable = false)
     private Voucher voucher;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "customer_id", insertable = false, updatable = false)
+    private Customer customer;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "order_id", insertable = false, updatable = false)
+    private Order order;
+
     @Column(name = "customer_id", nullable = false)
     private UUID customerId;
 
     // Mỗi đơn chỉ có 1 usage (unique)
     @Column(name = "order_id", nullable = false)
     private UUID orderId;
+
 
     @Column(name = "discount_amount", nullable = false, precision = 19, scale = 2)
     private BigDecimal discountAmount;

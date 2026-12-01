@@ -64,6 +64,8 @@ public class RecipeRatingServiceImpl implements RecipeRatingService {
                 .totalElements(page.getTotalElements())
                 .totalPages(page.getTotalPages())
                 .currentPage(page.getNumber())
+                .size(page.getSize())
+                .hasNext(page.hasNext())
                 .build();
     }
 
@@ -202,6 +204,8 @@ public class RecipeRatingServiceImpl implements RecipeRatingService {
                 .totalElements(page.getTotalElements())
                 .totalPages(page.getTotalPages())
                 .currentPage(page.getNumber())
+                .size(page.getSize())
+                .hasNext(page.hasNext())
                 .build();
     }
 
@@ -231,6 +235,8 @@ public class RecipeRatingServiceImpl implements RecipeRatingService {
                 .totalElements(page.getTotalElements())
                 .totalPages(page.getTotalPages())
                 .currentPage(page.getNumber())
+                .size(page.getSize())
+                .hasNext(page.hasNext())
                 .build();
     }
 

@@ -1,9 +1,9 @@
 package com.manhnv.capstonebakerai.recipe.dto.response;
 
+import com.manhnv.capstonebakerai.recipe.enums.CatalogStatus;
 import lombok.*;
 
 import java.util.UUID;
-import java.math.BigDecimal;
 
 @Setter
 @Getter
@@ -12,7 +12,7 @@ import java.math.BigDecimal;
 @AllArgsConstructor
 public class ToolResponse {
     private UUID id;
-    private UUID recipeId;
     private String name;
-    private BigDecimal quantity;
+    private CatalogStatus status;
+    private Long usageCount;
 }
