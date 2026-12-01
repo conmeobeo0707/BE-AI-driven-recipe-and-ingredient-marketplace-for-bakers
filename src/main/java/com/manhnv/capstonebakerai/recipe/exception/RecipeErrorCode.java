@@ -11,7 +11,7 @@ public enum RecipeErrorCode implements ErrorCode {
 
     RECIPE_NOT_FOUND("Recipe not found", HttpStatus.NOT_FOUND),
     RECIPE_ACCESS_DENIED("You do not have permission to modify this recipe", HttpStatus.FORBIDDEN),
-    RECIPE_ALREADY_HIDDEN("Recipe is already hidden", HttpStatus.CONFLICT),
+    INVALID_RECIPE_STATUS("Recipe status can only be changed to PUBLISHED, HIDDEN or DRAFT", HttpStatus.BAD_REQUEST),
     PERSONAL_STATUS_LOCKED("Only the owner can mark a recipe as personal", HttpStatus.FORBIDDEN),
     USER_NOT_FOUND("User not found", HttpStatus.NOT_FOUND),
     RECIPE_STEP_NOT_FOUND("Recipe step not found", HttpStatus.NOT_FOUND),

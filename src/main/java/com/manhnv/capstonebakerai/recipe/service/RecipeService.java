@@ -15,7 +15,7 @@ public interface RecipeService {
     RecipeResponse getDetail(UUID id);
     RecipeResponse create(RecipeRequest request);
     RecipeResponse update(UUID id, RecipeRequest request);
-    void delete(UUID id);
+    RecipeResponse updateStatus(UUID id, RecipeStatus status);
     void hardDelete(UUID id);
 
     PageResponse<RecipeSummaryResponse> search(

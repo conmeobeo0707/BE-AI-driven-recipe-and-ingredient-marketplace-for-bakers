@@ -115,11 +115,13 @@ public class ToolServiceImpl implements ToolService {
     }
 
     @Override
+    @Transactional
     public void delete(UUID id) {
-        if (!repository.existsById(id)) {
-            throw new AppException(RecipeCatalogErrorCode.TOOL_NOT_FOUND);
+        Tool tool = find(id);
+        if (!recipeToolRepository.countByToolIds(List.of(id)).isEmpty()) {
+            throw new AppException(RecipeCatalogErrorCode.TOOL_IN_USE);
         }
-        repository.deleteById(id);
+        repository.delete(tool);
     }
 
     private void rename(Tool tool, String name) {

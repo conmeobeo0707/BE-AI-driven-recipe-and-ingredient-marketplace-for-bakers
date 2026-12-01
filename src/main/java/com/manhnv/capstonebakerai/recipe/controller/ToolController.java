@@ -75,7 +75,7 @@ public class ToolController {
         return ResponseEntity.ok(ApiResponse.success(toolService.approve(toolId, request)));
     }
 
-    @Operation(summary = "Xóa tool")
+    @Operation(summary = "Xóa tool", description = "Dụng cụ đang được công thức dùng trả 409 TOOL_IN_USE.")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'BAKER_STAFF')")
     @DeleteMapping("/{toolId}")
     public ResponseEntity<ApiResponse<String>> delete(@PathVariable UUID toolId) {

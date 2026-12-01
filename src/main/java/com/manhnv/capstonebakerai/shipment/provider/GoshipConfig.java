@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.shipment.provider;
 
+import com.manhnv.capstonebakerai.shipment.provider.goship.GoshipAuthInterceptor;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -16,7 +17,7 @@ import java.time.Duration;
 public class GoshipConfig {
 
     @Bean
-    RestClient goshipRestClient(GoshipProperties props) {
+    RestClient goshipRestClient(GoshipProperties props, GoshipAuthInterceptor authInterceptor) {
         var factory = new JdkClientHttpRequestFactory(
                 HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build());
                 factory.setReadTimeout(Duration.ofSeconds(15));
@@ -24,7 +25,7 @@ public class GoshipConfig {
                 return RestClient.builder()
                         .baseUrl(props.baseUrl())
                         .requestFactory(factory)
-                        .defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + props.token())
+                        .requestInterceptor(authInterceptor)
                         .defaultHeader(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
                         .defaultHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
                         .build();
