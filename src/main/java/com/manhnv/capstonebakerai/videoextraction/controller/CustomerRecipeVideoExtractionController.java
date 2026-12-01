@@ -3,18 +3,20 @@ package com.manhnv.capstonebakerai.videoextraction.controller;
 import com.manhnv.capstonebakerai.common.response.ApiResponse;
 import com.manhnv.capstonebakerai.videoextraction.dto.RecipeExtractionDiscrepancyResponse;
 import com.manhnv.capstonebakerai.videoextraction.dto.RecipeVideoExtractionRequest;
-import com.manhnv.capstonebakerai.videoextraction.dto.RecipeVideoExtractionSaveResponse;
+import com.manhnv.capstonebakerai.videoextraction.dto.RecipeVideoExtractionJobResponse;
 import com.manhnv.capstonebakerai.videoextraction.service.RecipeVideoExtractionService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -30,10 +32,19 @@ public class CustomerRecipeVideoExtractionController {
 
     @PreAuthorize("hasRole('CUSTOMER')")
     @PostMapping
+    @ResponseStatus(HttpStatus.ACCEPTED)
     @Operation(
-            summary = "Tóm tắt video thành recipe và lưu vào DB",
+            summary = "Tạo job tóm tắt video thành recipe (xử lý nền)",
             description = """
                     Role CUSTOMER. mediaId là media VIDEO đã upload qua POST /api/v1/media/videos (mp4, mov, webm).
+                    Trả 202 ngay với job (status PENDING); AI chạy nền. Client polling
+                    GET /api/v1/recipes/video-extractions/jobs/{jobId} (khoảng 3-5 giây một lần) tới khi status là SUCCEEDED hoặc FAILED.
+                    SUCCEEDED: result giống response cũ của API này (recipe + discrepancies).
+                    FAILED: errorCode/errorMessage là các mã lỗi AI bên dưới (AI_TIMEOUT, AI_UNAVAILABLE, NOT_A_RECIPE...).
+                    Idempotent theo mediaId: gửi lại cùng mediaId khi job đang chạy hoặc đã thành công trả lại đúng job đó,
+                    không trừ điểm lần hai. Job FAILED thì gửi lại sẽ tạo job mới (và trừ điểm lại).
+                    Lỗi kiểm tra video, không đủ điểm (402) và hàng đợi đầy (EXTRACTION_BUSY, 503) vẫn trả ngay trong request này.
+                    Job quá app.recipe-video-extraction.job-timeout (mặc định 30 phút) bị đánh FAILED với AI_TIMEOUT và hoàn điểm.
                     Lưu recipe (status PERSONAL), recipe_steps, recipe_ingredients, recipe_tools, recipe_extraction_discrepancy.
                     Response gồm recipe (giống POST /api/v1/recipes) và discrepancies.
                     Video không phải hướng dẫn làm món trả lỗi 422 và không lưu gì.
@@ -57,8 +68,22 @@ public class CustomerRecipeVideoExtractionController {
                     Gọi AI có thể mất 30 giây đến vài phút tuỳ độ dài video.
                     """
     )
-    public ApiResponse<RecipeVideoExtractionSaveResponse> extractAndSave(@Valid @RequestBody RecipeVideoExtractionRequest request) {
-        return ApiResponse.success(extractionService.extractAndSave(request.mediaId()));
+    public ApiResponse<RecipeVideoExtractionJobResponse> submit(@Valid @RequestBody RecipeVideoExtractionRequest request) {
+        return ApiResponse.success(extractionService.submit(request.mediaId()));
+    }
+
+    @PreAuthorize("hasRole('CUSTOMER')")
+    @GetMapping("/jobs/{jobId}")
+    @Operation(
+            summary = "Xem trạng thái job tóm tắt video",
+            description = """
+                    Role CUSTOMER, chỉ người tạo job (job của người khác trả 404 JOB_NOT_FOUND).
+                    PENDING/PROCESSING: tiếp tục polling. SUCCEEDED: result có recipe + discrepancies.
+                    FAILED: errorCode/errorMessage; điểm đã được hoàn trừ khi lỗi là AI_REFUSED hoặc NOT_A_RECIPE.
+                    """
+    )
+    public ApiResponse<RecipeVideoExtractionJobResponse> getJob(@PathVariable UUID jobId) {
+        return ApiResponse.success(extractionService.getJob(jobId));
     }
 
     @PreAuthorize("hasRole('CUSTOMER')")

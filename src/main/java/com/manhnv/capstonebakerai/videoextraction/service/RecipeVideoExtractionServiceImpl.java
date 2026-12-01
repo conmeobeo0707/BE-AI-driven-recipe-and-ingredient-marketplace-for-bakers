@@ -1,17 +1,17 @@
 package com.manhnv.capstonebakerai.videoextraction.service;
 
 import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.common.exception.ErrorCode;
 import com.manhnv.capstonebakerai.common.security.SecurityUtils;
 import com.manhnv.capstonebakerai.customer.exception.CustomerErrorCode;
 import com.manhnv.capstonebakerai.customer.repository.CustomerRepository;
 import com.manhnv.capstonebakerai.loyalty.enums.AiFeature;
-import com.manhnv.capstonebakerai.loyalty.service.PaidAiRunner;
+import com.manhnv.capstonebakerai.loyalty.service.LoyaltyService;
 import com.manhnv.capstonebakerai.media.entity.Media;
 import com.manhnv.capstonebakerai.media.enums.MediaType;
 import com.manhnv.capstonebakerai.media.enums.R2BucketType;
 import com.manhnv.capstonebakerai.media.repository.MediaRepository;
 import com.manhnv.capstonebakerai.media.service.R2StorageService;
-import com.manhnv.capstonebakerai.recipe.dto.response.RecipeResponse;
 import com.manhnv.capstonebakerai.recipe.entity.Recipe;
 import com.manhnv.capstonebakerai.recipe.exception.RecipeErrorCode;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeRepository;
@@ -21,24 +21,34 @@ import com.manhnv.capstonebakerai.videoextraction.client.RawExtractedRecipe;
 import com.manhnv.capstonebakerai.videoextraction.client.RecipeExtractionPrompt;
 import com.manhnv.capstonebakerai.videoextraction.config.RecipeVideoExtractionProperties;
 import com.manhnv.capstonebakerai.videoextraction.dto.RecipeExtractionDiscrepancyResponse;
+import com.manhnv.capstonebakerai.videoextraction.dto.RecipeVideoExtractionJobResponse;
 import com.manhnv.capstonebakerai.videoextraction.dto.RecipeVideoExtractionResponse;
 import com.manhnv.capstonebakerai.videoextraction.dto.RecipeVideoExtractionSaveResponse;
+import com.manhnv.capstonebakerai.videoextraction.entity.RecipeVideoExtractionJob;
+import com.manhnv.capstonebakerai.videoextraction.enums.RecipeVideoExtractionJobStatus;
 import com.manhnv.capstonebakerai.videoextraction.exception.RecipeVideoExtractionErrorCode;
 import com.manhnv.capstonebakerai.videoextraction.repository.RecipeExtractionDiscrepancyRepository;
+import com.manhnv.capstonebakerai.videoextraction.repository.RecipeVideoExtractionJobRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import software.amazon.awssdk.core.exception.SdkException;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.RejectedExecutionException;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class RecipeVideoExtractionServiceImpl implements RecipeVideoExtractionService {
+
+    private static final String REFUND_REASON = "AI gặp lỗi";
 
     private final RecipeVideoExtractionProperties properties;
     private final MediaRepository mediaRepository;
@@ -49,31 +59,148 @@ public class RecipeVideoExtractionServiceImpl implements RecipeVideoExtractionSe
     private final ExtractedRecipePersister persister;
     private final RecipeService recipeService;
     private final CustomerRepository customerRepository;
-    private final PaidAiRunner paidAiRunner;
+    private final LoyaltyService loyaltyService;
     private final RecipeRepository recipeRepository;
     private final RecipeExtractionDiscrepancyRepository discrepancyRepository;
+    private final RecipeVideoExtractionJobRepository jobRepository;
+    private final RecipeVideoExtractionJobCompleter jobCompleter;
+    private final RecipeVideoExtractionJobDispatcher jobDispatcher;
 
     @Override
-    public RecipeVideoExtractionSaveResponse extractAndSave(UUID mediaId) {
+    public RecipeVideoExtractionJobResponse submit(UUID mediaId) {
         UUID userId = SecurityUtils.getCurrentUserId();
         UUID customerId = customerRepository.findByUser_UserId(userId)
                 .orElseThrow(() -> new AppException(CustomerErrorCode.CUSTOMER_PROFILE_NOT_FOUND))
                 .getId();
         VideoSource source = prepare(mediaId);
+        String activeKey = userId + ":" + mediaId;
 
-        UUID recipeId = paidAiRunner.run(
-                customerId,
-                AiFeature.RECIPE_VIDEO,
-                () -> {
-                    ExtractedRecipe extracted = extract(source);
-                    if (!extracted.isRecipe()) {
-                        throw new AppException(RecipeVideoExtractionErrorCode.NOT_A_RECIPE);
-                    }
-                    return persister.save(mediaId, userId, extracted);
-                },
-                RecipeVideoExtractionServiceImpl::keepsPoints);
-        RecipeResponse recipe = recipeService.getDetail(recipeId);
-        return new RecipeVideoExtractionSaveResponse(recipe, toResponses(recipeId));
+        Optional<RecipeVideoExtractionJob> existing = reusableJob(activeKey);
+        if (existing.isPresent()) {
+            return toResponse(existing.get());
+        }
+
+        RecipeVideoExtractionJob job;
+        try {
+            job = jobRepository.saveAndFlush(RecipeVideoExtractionJob.builder()
+                    .userId(userId)
+                    .customerId(customerId)
+                    .mediaId(mediaId)
+                    .activeKey(activeKey)
+                    .status(RecipeVideoExtractionJobStatus.PENDING)
+                    .build());
+        } catch (DataIntegrityViolationException exception) {
+            return jobRepository.findByActiveKey(activeKey)
+                    .map(this::toResponse)
+                    .orElseThrow(() -> exception);
+        }
+
+        UUID usageId;
+        try {
+            usageId = loyaltyService.chargeForAi(customerId, AiFeature.RECIPE_VIDEO);
+        } catch (RuntimeException exception) {
+            jobRepository.deleteById(job.getId());
+            throw exception;
+        }
+        jobRepository.attachAiUsage(job.getId(), usageId);
+        job.setAiUsageId(usageId);
+
+        UUID jobId = job.getId();
+        try {
+            jobDispatcher.dispatch(() -> process(jobId, userId, source));
+        } catch (RejectedExecutionException exception) {
+            log.warn("Recipe video extraction queue is full, rejecting job {}", jobId);
+            fail(jobId, RecipeVideoExtractionErrorCode.EXTRACTION_BUSY, true);
+            throw new AppException(RecipeVideoExtractionErrorCode.EXTRACTION_BUSY);
+        }
+        return toResponse(job);
+    }
+
+    @Override
+    public RecipeVideoExtractionJobResponse getJob(UUID jobId) {
+        return jobRepository.findByIdAndUserId(jobId, SecurityUtils.getCurrentUserId())
+                .map(this::toResponse)
+                .orElseThrow(() -> new AppException(RecipeVideoExtractionErrorCode.JOB_NOT_FOUND));
+    }
+
+    @Override
+    public void failStaleJobs() {
+        LocalDateTime before = LocalDateTime.now().minus(properties.getJobTimeout());
+        for (UUID jobId : jobRepository.findUnfinishedIdsCreatedBefore(before)) {
+            log.warn("Recipe video extraction job {} exceeded {}, marking it failed", jobId, properties.getJobTimeout());
+            fail(jobId, RecipeVideoExtractionErrorCode.AI_TIMEOUT, true);
+        }
+    }
+
+    void process(UUID jobId, UUID userId, VideoSource source) {
+        if (jobRepository.markProcessing(jobId) == 0) {
+            return;
+        }
+        try {
+            ExtractedRecipe extracted = extract(source);
+            if (!extracted.isRecipe()) {
+                throw new AppException(RecipeVideoExtractionErrorCode.NOT_A_RECIPE);
+            }
+            jobCompleter.complete(jobId, source.mediaId(), userId, extracted);
+        } catch (RecipeVideoExtractionJobCompleter.JobNoLongerActiveException exception) {
+            log.warn("Recipe video extraction job {} finished after it was closed, recipe discarded", jobId);
+        } catch (AppException exception) {
+            fail(jobId, exception.getErrorCode(), !keepsPoints(exception));
+        } catch (RuntimeException exception) {
+            log.error("Recipe video extraction job {} failed", jobId, exception);
+            fail(jobId, RecipeVideoExtractionErrorCode.EXTRACTION_FAILED, true);
+        }
+    }
+
+    private void fail(UUID jobId, ErrorCode errorCode, boolean refund) {
+        if (jobRepository.markFailed(jobId, errorCode.getCode(), errorCode.getMessage(), LocalDateTime.now()) == 0) {
+            return;
+        }
+        if (!refund) {
+            return;
+        }
+        UUID usageId = jobRepository.findById(jobId).map(RecipeVideoExtractionJob::getAiUsageId).orElse(null);
+        if (usageId == null) {
+            return;
+        }
+        try {
+            loyaltyService.refundAiError(usageId, REFUND_REASON);
+        } catch (RuntimeException exception) {
+            log.error("Could not refund AI usage {} for recipe video extraction job {}", usageId, jobId, exception);
+        }
+    }
+
+    private Optional<RecipeVideoExtractionJob> reusableJob(String activeKey) {
+        Optional<RecipeVideoExtractionJob> existing = jobRepository.findByActiveKey(activeKey);
+        if (existing.isEmpty()) {
+            return existing;
+        }
+        RecipeVideoExtractionJob job = existing.get();
+        if (job.getStatus() == RecipeVideoExtractionJobStatus.SUCCEEDED
+                && (job.getRecipeId() == null || !recipeRepository.existsById(job.getRecipeId()))) {
+            jobRepository.releaseActiveKey(job.getId());
+            return Optional.empty();
+        }
+        return existing;
+    }
+
+    private RecipeVideoExtractionJobResponse toResponse(RecipeVideoExtractionJob job) {
+        RecipeVideoExtractionSaveResponse result = null;
+        if (job.getStatus() == RecipeVideoExtractionJobStatus.SUCCEEDED && job.getRecipeId() != null
+                && recipeRepository.existsById(job.getRecipeId())) {
+            result = new RecipeVideoExtractionSaveResponse(recipeService.getDetail(job.getRecipeId()),
+                    toResponses(job.getRecipeId()));
+        }
+        return new RecipeVideoExtractionJobResponse(
+                job.getId(),
+                job.getMediaId(),
+                job.getStatus(),
+                job.getRecipeId(),
+                job.getErrorCode(),
+                job.getErrorMessage(),
+                job.getCreatedAt(),
+                job.getFinishedAt(),
+                result);
     }
 
     @Override
@@ -170,6 +297,6 @@ public class RecipeVideoExtractionServiceImpl implements RecipeVideoExtractionSe
         };
     }
 
-    private record VideoSource(UUID mediaId, String objectKey, String mimeType) {
+    record VideoSource(UUID mediaId, String objectKey, String mimeType) {
     }
 }

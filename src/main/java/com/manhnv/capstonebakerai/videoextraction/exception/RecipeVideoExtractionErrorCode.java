@@ -72,6 +72,21 @@ public enum RecipeVideoExtractionErrorCode implements ErrorCode {
     NOT_A_RECIPE(
             "This video does not show how to make a recipe",
             HttpStatus.UNPROCESSABLE_ENTITY
+    ),
+
+    EXTRACTION_FAILED(
+            "Could not create a recipe from this video. Please try again",
+            HttpStatus.INTERNAL_SERVER_ERROR
+    ),
+
+    EXTRACTION_BUSY(
+            "Too many videos are being analyzed. Please try again in a few minutes",
+            HttpStatus.SERVICE_UNAVAILABLE
+    ),
+
+    JOB_NOT_FOUND(
+            "Video extraction job not found",
+            HttpStatus.NOT_FOUND
     );
 
     private final String message;
