@@ -2,6 +2,7 @@ package com.manhnv.capstonebakerai.identity.security;
 
 import tools.jackson.databind.ObjectMapper;
 import com.manhnv.capstonebakerai.common.response.ApiResponse;
+import com.manhnv.capstonebakerai.identity.exception.IdentityErrorCode;
 import io.github.bucket4j.ConsumptionProbe;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -76,9 +77,11 @@ public class AuthRateLimitInterceptor implements HandlerInterceptor {
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
 
+        // Same body as the per-email limit (AppException RATE_LIMIT_EXCEEDED) so clients map one code.
+        IdentityErrorCode errorCode = IdentityErrorCode.RATE_LIMIT_EXCEEDED;
         objectMapper.writeValue(
                 response.getWriter(),
-                ApiResponse.error("Too many requests. Please try again later.")
+                ApiResponse.error(errorCode.getCode(), errorCode.getMessage(), null)
         );
 
         return false;
