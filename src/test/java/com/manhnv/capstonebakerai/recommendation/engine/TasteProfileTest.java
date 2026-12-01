@@ -37,18 +37,18 @@ public class TasteProfileTest {
 
     private TasteProfile build(List<Signal> signals) {
         Snapshot snapshot = snapshot(recipes, signals);
-        return TasteProfile.build(snapshot.customer(an), snapshot, NOW);
+        return TasteProfile.build(snapshot.customer(an), snapshot.recipesById(), NOW);
     }
 
     // UTCID01
     @Test
     void bookmarkToday_shouldAddFourPointsToIngredientsCategoryAndDifficulty() {
         Snapshot snapshot = snapshot(recipes, List.of(bookmark(an, matchaCake, NOW)));
-        TasteProfile taste = TasteProfile.build(snapshot.customer(an), snapshot, NOW);
+        TasteProfile taste = TasteProfile.build(snapshot.customer(an), snapshot.recipesById(), NOW);
 
-        assertThat(taste.ingredients().get(matcha)).isCloseTo(4 * snapshot.rarity(matcha), within(1e-9));
-        assertThat(taste.ingredients().get(flour)).isCloseTo(4 * snapshot.rarity(flour), within(1e-9));
-        assertThat(taste.ingredientNorm()).isCloseTo(Math.hypot(4 * snapshot.rarity(matcha), 4 * snapshot.rarity(flour)), within(1e-9));
+        assertThat(taste.ingredients().get(matcha)).isCloseTo(4.0, within(1e-9));
+        assertThat(taste.ingredients().get(flour)).isCloseTo(4.0, within(1e-9));
+        assertThat(taste.ingredientNorm()).isCloseTo(Math.hypot(4.0, 4.0), within(1e-9));
         assertThat(taste.categories()).containsEntry(CAKE, 4.0);
         assertThat(taste.maxCategory()).isEqualTo(4.0);
         assertThat(taste.difficulties()).containsEntry(DifficultyEnum.EASY, 4.0);
@@ -137,7 +137,7 @@ public class TasteProfileTest {
     // UTCID09
     @Test
     void noSignals_shouldGiveAnEmptyProfile() {
-        TasteProfile taste = TasteProfile.build(new CustomerData(an, null, Set.of(), List.of()), snapshot(recipes, List.of()), NOW);
+        TasteProfile taste = TasteProfile.build(new CustomerData(an, null, Set.of(), List.of()), snapshot(recipes, List.of()).recipesById(), NOW);
 
         assertThat(taste.hasHistory()).isFalse();
         assertThat(taste.ingredientNorm()).isZero();

@@ -7,17 +7,30 @@ import com.manhnv.capstonebakerai.customer.repository.CustomerRepository;
 import com.manhnv.capstonebakerai.user.entity.User;
 import com.manhnv.capstonebakerai.user.enums.Role;
 import com.manhnv.capstonebakerai.user.enums.UserStatus;
+import com.manhnv.capstonebakerai.user.port.StaffAccountIdentityPort;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
 
+import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.user.exception.UserErrorCode;
+
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -29,7 +42,17 @@ public class AdminCustomerServiceImplTest {
 
     @Mock CustomerRepository customerRepository;
 
+    @Mock StaffAccountIdentityPort identityPort;
+
     @InjectMocks AdminCustomerServiceImpl service;
+
+    private final Pageable firstPage = PageRequest.of(0, 20);
+
+    @SuppressWarnings("unchecked")
+    private void givenPage(List<Customer> customers) {
+        when(customerRepository.findAll(any(Specification.class), eq(firstPage)))
+                .thenReturn(new PageImpl<>(customers, firstPage, customers.size()));
+    }
 
     private static Customer customer(User user, SkillLevel skillLevel, boolean confirmed) {
         Customer customer = new Customer();
@@ -53,9 +76,9 @@ public class AdminCustomerServiceImplTest {
                 .role(Role.CUSTOMER).status(UserStatus.BLOCKED).createdAt(created.minusDays(3)).build();
         Customer newest = customer(an, SkillLevel.INTERMEDIATE, true);
         Customer older = customer(binh, SkillLevel.BEGINNER, true);
-        when(customerRepository.findAllWithUserOrderByCreatedAtDesc()).thenReturn(List.of(newest, older));
+        givenPage(List.of(newest, older));
 
-        List<AdminCustomerResponse> result = service.getCustomers();
+        List<AdminCustomerResponse> result = service.getCustomers(null, null, firstPage).getContent();
 
         assertThat(result).extracting(AdminCustomerResponse::email).containsExactly("an@example.com", "binh@example.com");
         assertThat(result.get(0)).isEqualTo(new AdminCustomerResponse(
@@ -70,9 +93,9 @@ public class AdminCustomerServiceImplTest {
     void getCustomers_newCustomerWithoutOptionalFields_shouldReturnNullsAndNotVerified() {
         User fresh = User.builder().userId(UUID.randomUUID()).fullName("Le Van Cuong").email("cuong@example.com")
                 .role(Role.CUSTOMER).status(UserStatus.INACTIVE).build();
-        when(customerRepository.findAllWithUserOrderByCreatedAtDesc()).thenReturn(List.of(customer(fresh, null, false)));
+        givenPage(List.of(customer(fresh, null, false)));
 
-        AdminCustomerResponse response = service.getCustomers().get(0);
+        AdminCustomerResponse response = service.getCustomers(UserStatus.INACTIVE, " cuong ", firstPage).getContent().get(0);
 
         assertThat(response.phone()).isNull();
         assertThat(response.address()).isNull();
@@ -86,9 +109,24 @@ public class AdminCustomerServiceImplTest {
 
     // UTCID03
     @Test
-    void getCustomers_noCustomers_shouldReturnEmptyList() {
-        when(customerRepository.findAllWithUserOrderByCreatedAtDesc()).thenReturn(List.of());
+    void getCustomers_noCustomers_shouldReturnEmptyPage() {
+        givenPage(List.of());
 
-        assertThat(service.getCustomers()).isEmpty();
+        Page<AdminCustomerResponse> result = service.getCustomers(null, null, firstPage);
+
+        assertThat(result).isEmpty();
+        assertThat(result.getTotalElements()).isZero();
+    }
+
+    // UTCID04
+    @Test
+    void getCustomers_invalidPageRequest_shouldThrowInvalidPageRequest() {
+        for (Pageable invalid : new Pageable[]{null, PageRequest.of(0, 101)}) {
+            assertThatThrownBy(() -> service.getCustomers(null, null, invalid))
+                    .isInstanceOf(AppException.class)
+                    .extracting(exception -> ((AppException) exception).getErrorCode())
+                    .isEqualTo(UserErrorCode.INVALID_PAGE_REQUEST);
+        }
+        verifyNoInteractions(customerRepository);
     }
 }

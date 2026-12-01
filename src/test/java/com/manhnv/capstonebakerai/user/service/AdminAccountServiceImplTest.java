@@ -23,6 +23,11 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 
 import java.sql.SQLException;
 import java.time.LocalDateTime;
@@ -35,6 +40,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 /**
@@ -234,51 +240,65 @@ public class AdminAccountServiceImplTest {
     @Nested
     class GetAccounts {
 
+        private final Pageable firstPage = PageRequest.of(0, 20);
+
+        @SuppressWarnings("unchecked")
+        private void givenPage(List<User> users) {
+            when(userRepository.findAll(any(Specification.class), eq(firstPage)))
+                    .thenReturn(new PageImpl<>(users, firstPage, users.size()));
+        }
+
         // UTCID01
         @Test
-        void getAccounts_noStatusFilter_shouldReturnAllManagedAccountsInOrder() {
+        void getAccounts_noFilters_shouldReturnRepositoryPageInOrder() {
             User newer = account(Role.MANAGER, UserStatus.ACTIVE);
             User older = account(Role.STAFF, UserStatus.BLOCKED);
-            when(userRepository.findByRoleInOrderByCreatedAtDescUserIdAsc(MANAGED_ROLES)).thenReturn(List.of(newer, older));
+            givenPage(List.of(newer, older));
 
-            List<StaffAccountResponse> responses = adminAccountService.getAccounts(null);
+            Page<StaffAccountResponse> responses = adminAccountService.getAccounts(null, null, null, firstPage);
 
-            assertThat(responses).extracting(StaffAccountResponse::id).containsExactly(newer.getUserId(), older.getUserId());
-            verify(userRepository, never()).findByRoleInAndStatusOrderByCreatedAtDescUserIdAsc(any(), any());
+            assertThat(responses.getContent()).extracting(StaffAccountResponse::id)
+                    .containsExactly(newer.getUserId(), older.getUserId());
+            assertThat(responses.getTotalElements()).isEqualTo(2);
         }
 
         // UTCID02
         @Test
-        void getAccounts_activeFilter_shouldQueryByStatus() {
+        void getAccounts_statusRoleAndSearchFilters_shouldMapResult() {
             User active = account(Role.BAKER_STAFF, UserStatus.ACTIVE);
-            when(userRepository.findByRoleInAndStatusOrderByCreatedAtDescUserIdAsc(MANAGED_ROLES, UserStatus.ACTIVE))
-                    .thenReturn(List.of(active));
+            givenPage(List.of(active));
 
-            List<StaffAccountResponse> responses = adminAccountService.getAccounts(UserStatus.ACTIVE);
+            Page<StaffAccountResponse> responses =
+                    adminAccountService.getAccounts(UserStatus.ACTIVE, Role.BAKER_STAFF, "  binh ", firstPage);
 
-            assertThat(responses).singleElement()
+            assertThat(responses.getContent()).singleElement()
                     .satisfies(response -> assertThat(response.status()).isEqualTo(UserStatus.ACTIVE));
-            verify(userRepository, never()).findByRoleInOrderByCreatedAtDescUserIdAsc(any());
         }
 
         // UTCID03
         @Test
-        void getAccounts_blockedFilter_shouldQueryByStatus() {
-            User blocked = account(Role.STAFF, UserStatus.BLOCKED);
-            when(userRepository.findByRoleInAndStatusOrderByCreatedAtDescUserIdAsc(MANAGED_ROLES, UserStatus.BLOCKED))
-                    .thenReturn(List.of(blocked));
-
-            List<StaffAccountResponse> responses = adminAccountService.getAccounts(UserStatus.BLOCKED);
-
-            assertThat(responses).extracting(StaffAccountResponse::id).containsExactly(blocked.getUserId());
+        void getAccounts_unmanagedRoleFilter_shouldThrowInvalidStaffRole() {
+            assertAppException(() -> adminAccountService.getAccounts(null, Role.CUSTOMER, null, firstPage),
+                    UserErrorCode.INVALID_STAFF_ROLE);
+            verifyNoInteractions(userRepository);
         }
 
         // UTCID04
         @Test
-        void getAccounts_noAccounts_shouldReturnEmptyList() {
-            when(userRepository.findByRoleInOrderByCreatedAtDescUserIdAsc(MANAGED_ROLES)).thenReturn(List.of());
+        void getAccounts_invalidPageSize_shouldThrowInvalidPageRequest() {
+            assertAppException(() -> adminAccountService.getAccounts(null, null, null, PageRequest.of(0, 101)),
+                    UserErrorCode.INVALID_PAGE_REQUEST);
+            assertAppException(() -> adminAccountService.getAccounts(null, null, null, null),
+                    UserErrorCode.INVALID_PAGE_REQUEST);
+            verifyNoInteractions(userRepository);
+        }
 
-            assertThat(adminAccountService.getAccounts(null)).isEmpty();
+        // UTCID05
+        @Test
+        void getAccounts_noAccounts_shouldReturnEmptyPage() {
+            givenPage(List.of());
+
+            assertThat(adminAccountService.getAccounts(null, null, null, firstPage)).isEmpty();
         }
     }
 

@@ -134,7 +134,7 @@ public class EmailVerificationServiceImplTest {
         ArgumentCaptor<VerificationCode> saved = ArgumentCaptor.forClass(VerificationCode.class);
         verify(verificationCodeRepository).saveAndFlush(saved.capture());
         ArgumentCaptor<Map<String, String>> values = ArgumentCaptor.forClass(Map.class);
-        verify(emailTemplateService).send(eq(EMAIL), eq("Mã xác minh email Baker AI"),
+        verify(emailTemplateService).send(eq(EMAIL), eq("Mã xác minh email CrumbTrail"),
                 eq("email-verification.html"), anyString(), values.capture());
 
         String sentCode = values.getValue().get("code");

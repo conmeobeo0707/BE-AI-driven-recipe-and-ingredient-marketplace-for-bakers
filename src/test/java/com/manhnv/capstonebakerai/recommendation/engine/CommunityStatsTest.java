@@ -158,7 +158,7 @@ public class CommunityStatsTest {
 
         // UTCID03
         @Test
-        void weakEvidence_shouldNotBeScaledUp() {
+        void weakEvidence_shouldStillBeScaledToTheStrongestLink() {
             CommunityStats stats = stats(recipes, List.of(
                     bookmark(me, a, daysAgo(5)),
                     bookmark(u1, a, daysAgo(5)), bookmark(u1, b, daysAgo(5)),
@@ -166,7 +166,8 @@ public class CommunityStatsTest {
 
             Collaborative result = stats.collaborative(me, List.of(a));
 
-            assertThat(result.scores().get(b)).isCloseTo(1 / Math.sqrt(3), within(1e-9));
+            // raw similarity is 1 / sqrt(3), but scores are always divided by the strongest one
+            assertThat(result.scores().get(b)).isCloseTo(1.0, within(1e-9));
         }
 
         // UTCID04

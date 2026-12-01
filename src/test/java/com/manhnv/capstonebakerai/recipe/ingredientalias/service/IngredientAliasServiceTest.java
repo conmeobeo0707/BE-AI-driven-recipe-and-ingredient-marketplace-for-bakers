@@ -121,7 +121,7 @@ public class IngredientAliasServiceTest {
         void add_newAlias_shouldTrimNameLowercaseLanguageAndSave() {
             givenFlourExists();
             when(aliasRepository.findByNormalizedAlias("flour")).thenReturn(Optional.empty());
-            when(ingredientRepository.findAllShared()).thenReturn(List.of(flour, sugar));
+            when(ingredientRepository.findAllByOrderByNameAscIdAsc()).thenReturn(List.of(flour, sugar));
             saveReturnsArgument();
 
             IngredientAliasResponse result = service.add(flour.getId(), new SaveIngredientAliasRequest("  Flour  ", "EN"));
@@ -138,7 +138,7 @@ public class IngredientAliasServiceTest {
         void add_blankLanguageCode_shouldStoreNullLanguage() {
             givenFlourExists();
             when(aliasRepository.findByNormalizedAlias("bot mi da dung")).thenReturn(Optional.empty());
-            when(ingredientRepository.findAllShared()).thenReturn(List.of(flour, sugar));
+            when(ingredientRepository.findAllByOrderByNameAscIdAsc()).thenReturn(List.of(flour, sugar));
             saveReturnsArgument();
 
             IngredientAliasResponse result = service.add(flour.getId(), new SaveIngredientAliasRequest("Bột mì đa dụng", " "));
@@ -199,7 +199,7 @@ public class IngredientAliasServiceTest {
         void add_nameOfAnotherSharedIngredient_shouldThrowNameAlreadyInUse() {
             givenFlourExists();
             when(aliasRepository.findByNormalizedAlias("duong")).thenReturn(Optional.empty());
-            when(ingredientRepository.findAllShared()).thenReturn(List.of(flour, sugar));
+            when(ingredientRepository.findAllByOrderByNameAscIdAsc()).thenReturn(List.of(flour, sugar));
 
             assertThatThrownBy(() -> service.add(flour.getId(), new SaveIngredientAliasRequest("duong", "vi")))
                     .isInstanceOf(AppException.class)
@@ -212,7 +212,7 @@ public class IngredientAliasServiceTest {
         void add_uniqueConstraintViolatedOnSave_shouldThrowNameAlreadyInUse() {
             givenFlourExists();
             when(aliasRepository.findByNormalizedAlias("flour")).thenReturn(Optional.empty());
-            when(ingredientRepository.findAllShared()).thenReturn(List.of(flour, sugar));
+            when(ingredientRepository.findAllByOrderByNameAscIdAsc()).thenReturn(List.of(flour, sugar));
             when(aliasRepository.saveAndFlush(any(IngredientAlias.class)))
                     .thenThrow(new DataIntegrityViolationException("uk_ingredient_aliases_normalized_alias"));
 
@@ -237,7 +237,7 @@ public class IngredientAliasServiceTest {
         void update_newName_shouldChangeAliasNormalizedNameAndLanguage() {
             givenAliasExists();
             when(aliasRepository.findByNormalizedAlias("wheat flour")).thenReturn(Optional.empty());
-            when(ingredientRepository.findAllShared()).thenReturn(List.of(flour, sugar));
+            when(ingredientRepository.findAllByOrderByNameAscIdAsc()).thenReturn(List.of(flour, sugar));
             saveReturnsArgument();
 
             IngredientAliasResponse result = service.update(flour.getId(), existing.getId(),
@@ -255,7 +255,7 @@ public class IngredientAliasServiceTest {
         void update_sameNameDifferentCase_shouldBeAllowedBecauseItIsTheSameAlias() {
             givenAliasExists();
             when(aliasRepository.findByNormalizedAlias("flour")).thenReturn(Optional.of(existing));
-            when(ingredientRepository.findAllShared()).thenReturn(List.of(flour, sugar));
+            when(ingredientRepository.findAllByOrderByNameAscIdAsc()).thenReturn(List.of(flour, sugar));
             saveReturnsArgument();
 
             IngredientAliasResponse result = service.update(flour.getId(), existing.getId(),
@@ -319,7 +319,7 @@ public class IngredientAliasServiceTest {
         void update_nameOfAnotherSharedIngredient_shouldThrowNameAlreadyInUse() {
             givenAliasExists();
             when(aliasRepository.findByNormalizedAlias("duong")).thenReturn(Optional.empty());
-            when(ingredientRepository.findAllShared()).thenReturn(List.of(flour, sugar));
+            when(ingredientRepository.findAllByOrderByNameAscIdAsc()).thenReturn(List.of(flour, sugar));
 
             assertThatThrownBy(() -> service.update(flour.getId(), existing.getId(),
                     new SaveIngredientAliasRequest("Đường", "vi")))
@@ -385,7 +385,7 @@ public class IngredientAliasServiceTest {
         @Test
         void addAll_twoNewNames_shouldSaveBothInRequestOrder() {
             when(aliasRepository.findAllByNormalizedAliasIn(anyCollection())).thenReturn(List.of());
-            when(ingredientRepository.findAllShared()).thenReturn(List.of(flour, sugar));
+            when(ingredientRepository.findAllByOrderByNameAscIdAsc()).thenReturn(List.of(flour, sugar));
             saveReturnsArgument();
 
             List<IngredientAliasResponse> result = service.addAll(flour, List.of(
@@ -426,7 +426,7 @@ public class IngredientAliasServiceTest {
         void addAll_ownNameAndOwnExistingAlias_shouldBeSkipped() {
             when(aliasRepository.findAllByNormalizedAliasIn(anyCollection()))
                     .thenReturn(List.of(alias(flour, "Flour", "flour")));
-            when(ingredientRepository.findAllShared()).thenReturn(List.of(flour, sugar));
+            when(ingredientRepository.findAllByOrderByNameAscIdAsc()).thenReturn(List.of(flour, sugar));
             saveReturnsArgument();
 
             List<IngredientAliasResponse> result = service.addAll(flour, List.of(
@@ -443,7 +443,7 @@ public class IngredientAliasServiceTest {
         void addAll_everyNameAlreadyOwned_shouldReturnEmptyAndSaveNothing() {
             when(aliasRepository.findAllByNormalizedAliasIn(anyCollection()))
                     .thenReturn(List.of(alias(flour, "Flour", "flour")));
-            when(ingredientRepository.findAllShared()).thenReturn(List.of(flour, sugar));
+            when(ingredientRepository.findAllByOrderByNameAscIdAsc()).thenReturn(List.of(flour, sugar));
 
             List<IngredientAliasResponse> result = service.addAll(flour, List.of(
                     new SaveIngredientAliasRequest("Bột mì", "vi"),
@@ -458,7 +458,7 @@ public class IngredientAliasServiceTest {
         void addAll_nameIsAliasOfAnotherIngredient_shouldThrowNameAlreadyInUseAndSaveNothing() {
             when(aliasRepository.findAllByNormalizedAliasIn(anyCollection()))
                     .thenReturn(List.of(alias(sugar, "Sugar", "sugar")));
-            when(ingredientRepository.findAllShared()).thenReturn(List.of(flour, sugar));
+            when(ingredientRepository.findAllByOrderByNameAscIdAsc()).thenReturn(List.of(flour, sugar));
 
             assertThatThrownBy(() -> service.addAll(flour, List.of(
                     new SaveIngredientAliasRequest("Flour", "en"),
@@ -473,7 +473,7 @@ public class IngredientAliasServiceTest {
         @Test
         void addAll_nameOfAnotherSharedIngredient_shouldThrowNameAlreadyInUseAndSaveNothing() {
             when(aliasRepository.findAllByNormalizedAliasIn(anyCollection())).thenReturn(List.of());
-            when(ingredientRepository.findAllShared()).thenReturn(List.of(flour, sugar));
+            when(ingredientRepository.findAllByOrderByNameAscIdAsc()).thenReturn(List.of(flour, sugar));
 
             assertThatThrownBy(() -> service.addAll(flour, List.of(
                     new SaveIngredientAliasRequest("Flour", "en"),
@@ -492,7 +492,7 @@ public class IngredientAliasServiceTest {
         @Test
         void ensureIngredientNameAvailable_unusedName_shouldPass() {
             when(aliasRepository.findByNormalizedAlias("bo")).thenReturn(Optional.empty());
-            when(ingredientRepository.findAllShared()).thenReturn(List.of(flour, sugar));
+            when(ingredientRepository.findAllByOrderByNameAscIdAsc()).thenReturn(List.of(flour, sugar));
 
             assertThatCode(() -> service.ensureIngredientNameAvailable("bo", null)).doesNotThrowAnyException();
         }
@@ -501,7 +501,7 @@ public class IngredientAliasServiceTest {
         @Test
         void ensureIngredientNameAvailable_ownNameAndOwnAliasOnUpdate_shouldPass() {
             when(aliasRepository.findByNormalizedAlias("bot mi")).thenReturn(Optional.of(alias(flour, "Bot mi", "bot mi")));
-            when(ingredientRepository.findAllShared()).thenReturn(List.of(flour, sugar));
+            when(ingredientRepository.findAllByOrderByNameAscIdAsc()).thenReturn(List.of(flour, sugar));
 
             assertThatCode(() -> service.ensureIngredientNameAvailable("bot mi", flour.getId())).doesNotThrowAnyException();
         }
@@ -520,7 +520,7 @@ public class IngredientAliasServiceTest {
         @Test
         void ensureIngredientNameAvailable_nameOfAnotherSharedIngredient_shouldThrowNameAlreadyInUse() {
             when(aliasRepository.findByNormalizedAlias("duong")).thenReturn(Optional.empty());
-            when(ingredientRepository.findAllShared()).thenReturn(List.of(flour, sugar));
+            when(ingredientRepository.findAllByOrderByNameAscIdAsc()).thenReturn(List.of(flour, sugar));
 
             assertThatThrownBy(() -> service.ensureIngredientNameAvailable("duong", flour.getId()))
                     .isInstanceOf(AppException.class)
@@ -531,7 +531,7 @@ public class IngredientAliasServiceTest {
         @Test
         void ensureIngredientNameAvailable_newIngredientWithExistingName_shouldThrowNameAlreadyInUse() {
             when(aliasRepository.findByNormalizedAlias("bot mi")).thenReturn(Optional.empty());
-            when(ingredientRepository.findAllShared()).thenReturn(List.of(flour, sugar));
+            when(ingredientRepository.findAllByOrderByNameAscIdAsc()).thenReturn(List.of(flour, sugar));
 
             assertThatThrownBy(() -> service.ensureIngredientNameAvailable("bot mi", null))
                     .isInstanceOf(AppException.class)

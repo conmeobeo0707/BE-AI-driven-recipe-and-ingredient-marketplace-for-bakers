@@ -37,7 +37,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 /**
- * Unit test cases for RecommendationAdminService (train / deactivate the model, knowledge base overview).
+ * Unit test cases for RecommendationAdminService (train the model, knowledge base overview).
  * The real Scorer and LogisticRegression run on a small fixed data set; repositories and the cache service are mocked.
  * Each nested class is one sheet in Report5_Unit Test; UTCID numbers restart in every sheet.
  */
@@ -108,6 +108,15 @@ public class RecommendationAdminServiceTest {
 
     private static Snapshot trainingSnapshot() {
         return snapshot(trainingRecipes(), trainingSignals());
+    }
+
+    private void defaultsAre(Weights weights) {
+        RecommendationProperties.DefaultWeights configured = properties.getDefaultWeights();
+        configured.setContent(weights.content());
+        configured.setSkill(weights.skill());
+        configured.setHobby(weights.hobby());
+        configured.setCollaborative(weights.collaborative());
+        configured.setQuality(weights.quality());
     }
 
     private void smallMinimums() {
@@ -181,11 +190,11 @@ public class RecommendationAdminServiceTest {
 
         // UTCID05
         @Test
-        void learnedWeightsBetterThanActiveModel_shouldBeSavedAndActivated() {
+        void learnedWeightsBetterThanDefaults_shouldBeSavedAndActivated() {
             smallMinimums();
             when(dataLoader.loadSnapshot()).thenReturn(trainingSnapshot());
-            // Active v2 only looks at hobbies: every score is 0, so it always shows the 3 plain breads.
-            when(modelRepository.findFirstByActiveTrue()).thenReturn(Optional.of(model(2, new Weights(0, 0, 1, 0, 0))));
+            // Defaults only look at hobbies: every score is 0, so they always show the 3 plain breads.
+            defaultsAre(new Weights(0, 0, 1, 0, 0));
             when(modelRepository.findMaxVersion()).thenReturn(2);
             transactionsRun();
             saveReturnsTheModel();
@@ -202,10 +211,9 @@ public class RecommendationAdminServiceTest {
             assertThat(response.trainingSamples()).isEqualTo(120);        // 4 random non-liked recipes per like
             assertThat(response.testCustomers()).isEqualTo(8);
             assertThat(response.k()).isEqualTo(3);
-            assertThat(response.current().hitRate()).isZero();
+            assertThat(response.defaultWeights().hitRate()).isZero();
             assertThat(response.trained().hitRate()).isGreaterThan(0);
-            assertThat(response.comparedWithVersion()).isEqualTo(2);
-            assertThat(response.note()).isEqualTo("Model mới tốt hơn model v2 đang dùng nên đã được kích hoạt.");
+            assertThat(response.note()).isEqualTo("Model mới tốt hơn trọng số mặc định nên đã được kích hoạt.");
             double[] w = response.weights().toArray();
             assertThat(Arrays.stream(w).sum()).isCloseTo(1.0, within(0.001));
             assertThat(Arrays.stream(w).min().orElseThrow()).isGreaterThanOrEqualTo(0);
@@ -221,25 +229,50 @@ public class RecommendationAdminServiceTest {
 
         // UTCID06
         @Test
-        void learnedWeightsNotBetter_shouldBeSavedButNotActivated() {
+        void learnedWeightsTieWithDefaults_shouldStillBeActivated() {
             smallMinimums();
             when(dataLoader.loadSnapshot()).thenReturn(trainingSnapshot());
-            when(modelRepository.findFirstByActiveTrue()).thenReturn(Optional.empty());
             transactionsRun();
             saveReturnsTheModel();
-            // Same data, same seed: training again gives the same weights. Make them the active v5.
+            // Same data, same seed: training again gives the same weights. Make them the defaults.
             Weights learned = service.train(1, admin).weights();
             clearInvocations(modelRepository, recommendationService);
-            when(modelRepository.findFirstByActiveTrue()).thenReturn(Optional.of(model(5, learned)));
+            defaultsAre(learned);
             when(modelRepository.findMaxVersion()).thenReturn(5);
 
             TrainingResponse response = service.train(1, admin);
 
             assertThat(response.weights()).isEqualTo(learned);
-            assertThat(response.trained()).isEqualTo(response.current());   // a tie keeps the running model
+            assertThat(response.trained()).isEqualTo(response.defaultWeights());   // same hit rate, MRR >= -> activated
+            assertThat(response.active()).isTrue();
+            assertThat(response.modelVersion()).isEqualTo(6);
+            verify(modelRepository).deactivateAll();
+            verify(recommendationService).clearAll();
+        }
+
+        // UTCID06b
+        @Test
+        void learnedWeightsWorseThanDefaults_shouldBeSavedButNotActivated() {
+            smallMinimums();
+            when(dataLoader.loadSnapshot()).thenReturn(trainingSnapshot());
+            when(modelRepository.findMaxVersion()).thenReturn(5);
+            transactionsRun();
+            saveReturnsTheModel();
+            // On this data the learned weights always match the best defaults, so force them to lose:
+            // ranking with anything other than the configured defaults shows nothing.
+            Scorer scorer = spy(new Scorer());
+            doAnswer(inv -> properties.defaultWeights().equals(inv.getArgument(1)) ? inv.callRealMethod() : List.of())
+                    .when(scorer).rank(any(), any(), anyInt(), anyBoolean());
+            RecommendationAdminService rigged = new RecommendationAdminService(dataLoader, modelRepository, properties,
+                    recommendationService, scorer, transactionTemplate);
+
+            TrainingResponse response = rigged.train(3, admin);
+
+            assertThat(response.trained().hitRate()).isZero();
+            assertThat(response.defaultWeights().hitRate()).isGreaterThan(0);
             assertThat(response.active()).isFalse();
             assertThat(response.modelVersion()).isEqualTo(6);
-            assertThat(response.note()).isEqualTo("Model mới không tốt hơn model v5 đang dùng nên chưa được kích hoạt;"
+            assertThat(response.note()).isEqualTo("Model mới không tốt hơn trọng số mặc định nên chưa được kích hoạt;"
                     + " hệ thống giữ cấu hình đang dùng.");
             ArgumentCaptor<RecommendationModel> saved = ArgumentCaptor.forClass(RecommendationModel.class);
             verify(modelRepository).saveAndFlush(saved.capture());
@@ -251,17 +284,15 @@ public class RecommendationAdminServiceTest {
 
         // UTCID07
         @Test
-        void noActiveModel_shouldCompareWithTheDefaultWeights() {
+        void configuredDefaults_shouldBeEvaluatedAsTheComparison() {
             smallMinimums();
             when(dataLoader.loadSnapshot()).thenReturn(trainingSnapshot());
-            when(modelRepository.findFirstByActiveTrue()).thenReturn(Optional.empty());
             transactionsRun();
             saveReturnsTheModel();
 
             TrainingResponse response = service.train(20, admin);
 
-            assertThat(response.comparedWithVersion()).isNull();
-            assertThat(response.current()).isEqualTo(response.defaultWeights());
+            assertThat(response.defaultWeights()).isNotNull();
             assertThat(response.note()).contains("trọng số mặc định");
             assertThat(response.k()).isEqualTo(20);
             assertThat(response.baseline().coverage()).isBetween(0.0, 1.0);
@@ -295,7 +326,6 @@ public class RecommendationAdminServiceTest {
             properties.getTraining().setMinTestCustomers(8);
             properties.getTraining().setMinPositiveSamples(24);
             when(dataLoader.loadSnapshot()).thenReturn(trainingSnapshot());
-            when(modelRepository.findFirstByActiveTrue()).thenReturn(Optional.empty());
             transactionsRun();
             saveReturnsTheModel();
 
@@ -304,7 +334,7 @@ public class RecommendationAdminServiceTest {
             assertThat(response.testCustomers()).isEqualTo(8);
             assertThat(response.positiveSamples()).isEqualTo(24);
             assertThat(response.modelVersion()).isEqualTo(1);          // first model ever
-            assertThat(response.finalLoss()).isEqualTo(0.354832);       // rounded to 6 decimals
+            assertThat(response.finalLoss()).isEqualTo(0.361115);       // rounded to 6 decimals
         }
 
         // UTCID10
@@ -312,16 +342,16 @@ public class RecommendationAdminServiceTest {
         void sameHitRateButBetterMrr_shouldBeActivated() {
             smallMinimums();
             when(dataLoader.loadSnapshot()).thenReturn(trainingSnapshot());
-            // With k = 20 every remaining recipe is shown, so both find every hidden like; only the position differs.
-            when(modelRepository.findFirstByActiveTrue()).thenReturn(Optional.of(model(2, new Weights(0, 0, 1, 0, 0))));
+            // Hobby-only defaults. With k = 20 every remaining recipe is shown, so both find every hidden like; only the position differs.
+            defaultsAre(new Weights(0, 0, 1, 0, 0));
             when(modelRepository.findMaxVersion()).thenReturn(2);
             transactionsRun();
             saveReturnsTheModel();
 
             TrainingResponse response = service.train(20, admin);
 
-            assertThat(response.trained().hitRate()).isEqualTo(1.0).isEqualTo(response.current().hitRate());
-            assertThat(response.trained().mrr()).isGreaterThan(response.current().mrr());
+            assertThat(response.trained().hitRate()).isEqualTo(1.0).isEqualTo(response.defaultWeights().hitRate());
+            assertThat(response.trained().mrr()).isGreaterThan(response.defaultWeights().mrr());
             assertThat(response.active()).isTrue();
             verify(recommendationService).clearAll();
         }
@@ -355,7 +385,6 @@ public class RecommendationAdminServiceTest {
             when(dataLoader.loadSnapshot()).thenReturn(snapshot(recipes, List.of(
                     bookmark(an, id(301), daysAgo(9)), bookmark(an, id(302), daysAgo(7)), bookmark(an, id(303), daysAgo(5)),
                     bookmark(binh, id(401), daysAgo(8)), bookmark(binh, id(402), daysAgo(6)), bookmark(binh, id(403), daysAgo(4)))));
-            when(modelRepository.findFirstByActiveTrue()).thenReturn(Optional.empty());
             transactionsRun();
             saveReturnsTheModel();
 
@@ -368,9 +397,9 @@ public class RecommendationAdminServiceTest {
 
         // UTCID13
         @Test
-        void recipeViewedBeforeTheLike_shouldNotBeANegative() {
-            // Same 6 recipes as UTCID12, but an viewed binh's cookie 401 before liking 302:
-            // that like only has 402 and 403 left as negatives -> 15 samples instead of 16.
+        void recipeOnlyViewedBeforeTheLike_canStillBeANegative() {
+            // Same 6 recipes as UTCID12, but an viewed binh's cookie 401 before liking 302.
+            // Only liked recipes are kept out of the negatives, so a view changes nothing -> still 16 samples.
             properties.getTraining().setMinTestCustomers(2);
             properties.getTraining().setMinPositiveSamples(4);
             List<RecipeItem> recipes = trainingRecipes().stream()
@@ -380,14 +409,13 @@ public class RecommendationAdminServiceTest {
                     bookmark(an, id(301), daysAgo(9)), view(an, id(401), daysAgo(8)),
                     bookmark(an, id(302), daysAgo(7)), bookmark(an, id(303), daysAgo(5)),
                     bookmark(binh, id(401), daysAgo(8)), bookmark(binh, id(402), daysAgo(6)), bookmark(binh, id(403), daysAgo(4)))));
-            when(modelRepository.findFirstByActiveTrue()).thenReturn(Optional.empty());
             transactionsRun();
             saveReturnsTheModel();
 
             TrainingResponse response = service.train(3, admin);
 
             assertThat(response.positiveSamples()).isEqualTo(4);
-            assertThat(response.trainingSamples()).isEqualTo(15);
+            assertThat(response.trainingSamples()).isEqualTo(16);
         }
 
         // UTCID14
@@ -411,15 +439,15 @@ public class RecommendationAdminServiceTest {
         void evaluation_shouldReportHitRateMrrAndCoverage() {
             smallMinimums();
             when(dataLoader.loadSnapshot()).thenReturn(trainingSnapshot());
-            // Hobby-only v2 always shows breads 1, 2, 3: never the hidden like, 3 of 14 recipes covered.
-            when(modelRepository.findFirstByActiveTrue()).thenReturn(Optional.of(model(2, new Weights(0, 0, 1, 0, 0))));
+            // Hobby-only defaults always show breads 1, 2, 3: never the hidden like, 3 of 14 recipes covered.
+            defaultsAre(new Weights(0, 0, 1, 0, 0));
             when(modelRepository.findMaxVersion()).thenReturn(2);
             transactionsRun();
             saveReturnsTheModel();
 
             TrainingResponse response = service.train(3, admin);
 
-            assertThat(response.current()).isEqualTo(new Metrics(0, 0, 0.2143));
+            assertThat(response.defaultWeights()).isEqualTo(new Metrics(0, 0, 0.2143));
             for (Metrics metrics : List.of(response.baseline(), response.defaultWeights(), response.trained())) {
                 assertThat(metrics.hitRate()).isBetween(0.0, 1.0);
                 assertThat(metrics.mrr()).isBetween(0.0, metrics.hitRate());
@@ -432,7 +460,6 @@ public class RecommendationAdminServiceTest {
         void noAdminId_shouldStillSaveTheModel() {
             smallMinimums();
             when(dataLoader.loadSnapshot()).thenReturn(trainingSnapshot());
-            when(modelRepository.findFirstByActiveTrue()).thenReturn(Optional.empty());
             transactionsRun();
             saveReturnsTheModel();
 
@@ -443,40 +470,6 @@ public class RecommendationAdminServiceTest {
             assertThat(saved.getValue().getTrainedBy()).isNull();
             assertThat(saved.getValue().getTrainedAt()).isNotNull();
             assertThat(response.modelId()).isEqualTo(id(7777));
-        }
-    }
-
-    /** Sheet "DeactivateRecommendationModel": deactivate. */
-    @Nested
-    class DeactivateRecommendationModel {
-
-        // UTCID01
-        @Test
-        void activeModelExists_shouldSwitchItOffAndClearTheCache() {
-            transactionsRun();
-            when(modelRepository.deactivateAll()).thenReturn(1);
-
-            assertThat(service.deactivate()).isTrue();
-            verify(recommendationService).clearAll();
-        }
-
-        // UTCID02
-        @Test
-        void noActiveModel_shouldReturnFalseAndKeepTheCache() {
-            transactionsRun();
-            when(modelRepository.deactivateAll()).thenReturn(0);
-
-            assertThat(service.deactivate()).isFalse();
-            verify(recommendationService, never()).clearAll();
-        }
-
-        // UTCID03
-        @Test
-        void transactionReturnsNothing_shouldReturnFalse() {
-            when(transactionTemplate.execute(any())).thenReturn(null);
-
-            assertThat(service.deactivate()).isFalse();
-            verify(recommendationService, never()).clearAll();
         }
     }
 

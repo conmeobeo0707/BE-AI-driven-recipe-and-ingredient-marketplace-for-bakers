@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.recipe.ingredientalias.service;
 
+import com.manhnv.capstonebakerai.recipe.enums.CatalogStatus;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.recipe.entity.Ingredient;
 import com.manhnv.capstonebakerai.recipe.ingredientalias.dto.IngredientCandidate;
@@ -74,7 +75,7 @@ public class IngredientLookupServiceTest {
                 alias(flour, "All-purpose flour"),
                 alias(sugar, "Sugar"),
                 alias(butter, "Butter"));
-        when(ingredientRepository.findAllShared()).thenReturn(List.of(flour, sugar, butter, egg, salt));
+        when(ingredientRepository.findAllByStatusOrderByNameAscIdAsc(CatalogStatus.PUBLISHED)).thenReturn(List.of(flour, sugar, butter, egg, salt));
         when(aliasRepository.findAll()).thenReturn(aliases);
     }
 
@@ -209,7 +210,7 @@ public class IngredientLookupServiceTest {
         // UTCID10
         @Test
         void search_emptyKeyword_shouldReturnFirstSharedIngredientsUpToLimit() {
-            when(ingredientRepository.findAllShared()).thenReturn(List.of(flour, sugar, butter, egg, salt));
+            when(ingredientRepository.findAllByStatusOrderByNameAscIdAsc(CatalogStatus.PUBLISHED)).thenReturn(List.of(flour, sugar, butter, egg, salt));
 
             List<IngredientCandidate> result = lookupService.search(null, 3);
 
@@ -262,7 +263,7 @@ public class IngredientLookupServiceTest {
             assertThat(result).containsOnlyKeys("Flour", "trung");
             assertThat(result.get("Flour")).extracting(IngredientCandidate::ingredientId).containsExactly(flour.getId());
             assertThat(result.get("trung")).extracting(IngredientCandidate::ingredientId).containsExactly(egg.getId());
-            verify(ingredientRepository, times(1)).findAllShared();
+            verify(ingredientRepository, times(1)).findAllByStatusOrderByNameAscIdAsc(CatalogStatus.PUBLISHED);
             verify(aliasRepository, times(1)).findAll();
         }
 

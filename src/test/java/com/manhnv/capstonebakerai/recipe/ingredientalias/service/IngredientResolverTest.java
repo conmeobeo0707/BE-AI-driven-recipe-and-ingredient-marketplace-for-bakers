@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.recipe.ingredientalias.service;
 
+import com.manhnv.capstonebakerai.recipe.enums.CatalogStatus;
 import com.manhnv.capstonebakerai.recipe.entity.Ingredient;
 import com.manhnv.capstonebakerai.recipe.ingredientalias.entity.IngredientAlias;
 import com.manhnv.capstonebakerai.recipe.ingredientalias.repository.IngredientAliasRepository;
@@ -52,7 +53,7 @@ public class IngredientResolverTest {
     @Test
     void resolveExact_sharedIngredientNameWithoutDiacritics_shouldMatchByName() {
         when(aliasRepository.findByNormalizedAlias("bot mi")).thenReturn(Optional.empty());
-        when(ingredientRepository.findAllShared()).thenReturn(List.of(sugar, flour));
+        when(ingredientRepository.findAllByStatusOrderByNameAscIdAsc(CatalogStatus.PUBLISHED)).thenReturn(List.of(sugar, flour));
 
         assertThat(resolver.resolveExact("bot mi")).contains(flour);
     }
@@ -61,7 +62,7 @@ public class IngredientResolverTest {
     @Test
     void resolveExact_uppercaseVietnameseName_shouldMatchByName() {
         when(aliasRepository.findByNormalizedAlias("duong")).thenReturn(Optional.empty());
-        when(ingredientRepository.findAllShared()).thenReturn(List.of(flour, sugar));
+        when(ingredientRepository.findAllByStatusOrderByNameAscIdAsc(CatalogStatus.PUBLISHED)).thenReturn(List.of(flour, sugar));
 
         assertThat(resolver.resolveExact("ĐƯỜNG")).contains(sugar);
     }
@@ -70,7 +71,7 @@ public class IngredientResolverTest {
     @Test
     void resolveExact_unknownName_shouldReturnEmpty() {
         when(aliasRepository.findByNormalizedAlias("chocolate")).thenReturn(Optional.empty());
-        when(ingredientRepository.findAllShared()).thenReturn(List.of(flour, sugar));
+        when(ingredientRepository.findAllByStatusOrderByNameAscIdAsc(CatalogStatus.PUBLISHED)).thenReturn(List.of(flour, sugar));
 
         assertThat(resolver.resolveExact("Chocolate")).isEmpty();
     }
