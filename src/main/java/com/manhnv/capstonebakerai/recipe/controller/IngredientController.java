@@ -77,7 +77,7 @@ public class IngredientController {
         return ResponseEntity.ok(ApiResponse.success(ingredientService.approve(ingredientId, request)));
     }
 
-    @Operation(summary = "Xóa ingredient")
+    @Operation(summary = "Xóa ingredient", description = "Nguyên liệu đang được công thức dùng trả 409 INGREDIENT_IN_USE.")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'BAKER_STAFF')")
     @DeleteMapping("/{ingredientId}")
     public ResponseEntity<ApiResponse<String>> delete(@PathVariable UUID ingredientId) {
