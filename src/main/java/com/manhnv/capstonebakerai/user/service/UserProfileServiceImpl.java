@@ -42,6 +42,9 @@ public class UserProfileServiceImpl implements UserProfileService {
     @Override
     @Transactional
     public UserProfileResponse updateProfile(UUID userId, UpdateUserProfileRequest request) {
+        if (request.fullName() == null || request.fullName().isBlank()) {
+            throw new AppException(UserErrorCode.FULL_NAME_REQUIRED);
+        }
         User user = findUser(userId);
 
         user.setFullName(request.fullName().trim());

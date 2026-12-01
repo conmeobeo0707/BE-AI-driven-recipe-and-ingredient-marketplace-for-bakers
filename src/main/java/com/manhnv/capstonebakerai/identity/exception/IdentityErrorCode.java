@@ -17,7 +17,9 @@ public enum IdentityErrorCode implements ErrorCode {
     RATE_LIMIT_EXCEEDED("Too many requests. Please try again later.", HttpStatus.TOO_MANY_REQUESTS),
     EMAIL_NOT_VERIFIED("Email has not been verified", HttpStatus.FORBIDDEN),
     ACCOUNT_DISABLED("Account is disabled", HttpStatus.FORBIDDEN),
-    INVALID_PASSWORD_RESET_CODE("Password reset code is invalid or expired", HttpStatus.BAD_REQUEST);
+    INVALID_PASSWORD_RESET_CODE("Password reset code is invalid or expired", HttpStatus.BAD_REQUEST),
+    PASSWORD_TOO_LONG("Password is too long)",
+            HttpStatus.BAD_REQUEST);
 
     private final String message;
     private final HttpStatus httpStatus;
