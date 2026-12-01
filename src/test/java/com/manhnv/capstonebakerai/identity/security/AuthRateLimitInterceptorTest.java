@@ -49,6 +49,7 @@ public class AuthRateLimitInterceptorTest {
         assertThat(response.getContentType()).startsWith("application/json");
         assertThat(response.getContentAsString(StandardCharsets.UTF_8))
                 .contains("\"success\":false")
+                .contains("\"code\":\"RATE_LIMIT_EXCEEDED\"")
                 .contains("Too many requests. Please try again later.");
     }
 

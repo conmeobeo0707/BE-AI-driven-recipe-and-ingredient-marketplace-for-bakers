@@ -225,17 +225,18 @@ public class RegistrationServiceImplTest {
     }
 
     // UTCID10
-    @Disabled("DF-REG-01: 72-character password with Vietnamese accents is longer than 72 bytes; "
-            + "@Size(max = 72) accepts it but BCrypt throws IllegalArgumentException. Re-enable after the fix.")
+    // DF-REG-01 (fixed): 72 characters with Vietnamese accents are more than 72 bytes, which BCrypt cannot hash.
     @Test
-    void register_password72VietnameseCharacters_shouldRegister() {
-        stubSuccessfulSave();
+    void register_password72VietnameseCharacters_shouldThrowPasswordTooLong() {
         String password = ("Mậtkhẩu".repeat(11)).substring(0, 72);
         assertThat(password).hasSize(72);
 
-        RegisterUserResponse response = registrationService.register(
-                request("Nguyen Van An", "an@example.com", password));
-
-        assertRegistered(response, password);
+        assertThatThrownBy(() -> registrationService.register(request("Nguyen Van An", "an@example.com", password)))
+                .isInstanceOf(AppException.class)
+                .extracting(exception -> ((AppException) exception).getErrorCode())
+                .isEqualTo(IdentityErrorCode.PASSWORD_TOO_LONG);
+        verify(passwordEncoder, never()).encode(any());
+        verify(userRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(eventPublisher);
     }
 }

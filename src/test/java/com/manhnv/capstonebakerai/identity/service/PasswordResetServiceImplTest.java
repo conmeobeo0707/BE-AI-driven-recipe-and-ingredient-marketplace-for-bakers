@@ -533,18 +533,17 @@ public class PasswordResetServiceImplTest {
         }
 
         // UTCID10
-        @Disabled("DF-PWD-01: 72-character password with Vietnamese accents is longer than 72 bytes; "
-                + "@Size(max = 72) accepts it but BCrypt throws IllegalArgumentException. Re-enable after the fix.")
+        // DF-PWD-01 (fixed): 72 characters with Vietnamese accents are more than 72 bytes, which BCrypt cannot hash.
         @Test
-        void resetPassword_newPassword72VietnameseCharacters_shouldReset() {
-            givenUserFoundForUpdate();
-            VerificationCode stored = givenStoredCode(now().plusMinutes(5));
+        void resetPassword_newPassword72VietnameseCharacters_shouldThrowPasswordTooLong() {
             String newPassword = "Mậtkhẩu".repeat(11).substring(0, 72);
             assertThat(newPassword).hasSize(72);
 
-            MessageResponse response = passwordResetService.resetPassword(EMAIL, CODE, newPassword);
-
-            assertPasswordReset(response, newPassword, stored);
+            assertAppException(() -> passwordResetService.resetPassword(EMAIL, CODE, newPassword),
+                    IdentityErrorCode.PASSWORD_TOO_LONG);
+            verify(userRepository, never()).findByEmailIgnoreCaseForUpdate(any());
+            verify(codeRepository, never()).delete(any());
+            verify(refreshTokenRepository, never()).revokeAllActiveByUser(any(), any());
         }
 
         // UTCID11

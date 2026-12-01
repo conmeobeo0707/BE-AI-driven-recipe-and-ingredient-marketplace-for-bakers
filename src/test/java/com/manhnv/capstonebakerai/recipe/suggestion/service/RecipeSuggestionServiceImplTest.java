@@ -99,9 +99,9 @@ public class RecipeSuggestionServiceImplTest {
         when(customerRepository.findByUser_UserId(userId)).thenReturn(Optional.of(new Customer()));
     }
 
-    /** The selected ingredients exist among the shared ingredients. */
+    /** The selected ingredients exist. */
     private void givenSharedIngredients(Ingredient... ingredients) {
-        when(ingredientRepository.findAllSharedByIdIn(any())).thenReturn(List.of(ingredients));
+        when(ingredientRepository.findAllById(any())).thenReturn(List.of(ingredients));
     }
 
     /** Published recipes that use at least one selected ingredient. */
@@ -227,7 +227,7 @@ public class RecipeSuggestionServiceImplTest {
         assertThat(response.selectedIngredients())
                 .extracting(RecipeSuggestionResponse.SelectedIngredient::ingredientName)
                 .containsExactly("Bột mì", "Đường");
-        verify(ingredientRepository).findAllSharedByIdIn(new LinkedHashSet<>(List.of(flour.getId(), sugar.getId())));
+        verify(ingredientRepository).findAllById(new LinkedHashSet<>(List.of(flour.getId(), sugar.getId())));
     }
 
     // UTCID07

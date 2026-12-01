@@ -304,8 +304,14 @@ public class LoyaltyServiceImplTest {
     }
 
     /** firstOrder = no ORDER_EARN transaction exists for the customer yet. */
+    /** Preview before ordering: first order = the customer has no delivered order yet. */
+    private void givenNoDeliveredOrderYet(boolean firstOrder) {
+        when(orderRepository.existsByCustomer_IdAndStatus(customerId, OrderStatus.DELIVERED)).thenReturn(!firstOrder);
+    }
+
+    /** First order = the customer has no other delivered order. */
     private void givenFirstOrder(boolean firstOrder) {
-        when(transactionRepository.existsByCustomer_IdAndType(customerId, LoyaltyTransactionType.ORDER_EARN))
+        when(orderRepository.existsByCustomer_IdAndStatusAndIdNot(customerId, OrderStatus.DELIVERED, orderId))
                 .thenReturn(!firstOrder);
     }
 
@@ -453,13 +459,13 @@ public class LoyaltyServiceImplTest {
         }
 
         // UTCID11
-        @Disabled("DF-LOY-01: 'first order' means 'no ORDER_EARN transaction yet'. A delivered first order that earned "
-                + "0 points (revenue < 10,000) leaves no ORDER_EARN, so the next order is doubled again. Re-enable after the fix.")
+        // DF-LOY-01 (fixed)
         @Test
         void handleOrderDelivered_secondOrderAfterZeroPointFirstOrder_shouldNotBeDoubled() {
-            // The customer's earlier delivered order had revenue 5,000 VND and earned 0 points (no ORDER_EARN row).
+            // The customer's earlier delivered order had revenue 5,000 VND and earned 0 points (no ORDER_EARN row),
+            // but it is still a delivered order, so this one is not the first.
             givenOrder(order(OrderStatus.DELIVERED, "90000"));
-            givenFirstOrder(true);
+            givenFirstOrder(false);
             givenCreditRecorded();
 
             loyaltyService.handleOrderDelivered(orderId);
@@ -737,7 +743,7 @@ public class LoyaltyServiceImplTest {
         // UTCID01
         @Test
         void expectedOrderPoints_regularCustomer_shouldReturnRevenueDividedBy10000() {
-            givenFirstOrder(false);
+            givenNoDeliveredOrderYet(false);
 
             assertThat(loyaltyService.expectedOrderPoints(customerId, new BigDecimal("150000"))).isEqualTo(15);
         }
@@ -745,7 +751,7 @@ public class LoyaltyServiceImplTest {
         // UTCID02
         @Test
         void expectedOrderPoints_firstOrder_shouldReturnDoublePoints() {
-            givenFirstOrder(true);
+            givenNoDeliveredOrderYet(true);
 
             assertThat(loyaltyService.expectedOrderPoints(customerId, new BigDecimal("150000"))).isEqualTo(30);
         }
@@ -753,7 +759,7 @@ public class LoyaltyServiceImplTest {
         // UTCID03
         @Test
         void expectedOrderPoints_zeroRevenue_shouldReturnZero() {
-            givenFirstOrder(false);
+            givenNoDeliveredOrderYet(false);
 
             assertThat(loyaltyService.expectedOrderPoints(customerId, BigDecimal.ZERO)).isZero();
         }
@@ -761,7 +767,7 @@ public class LoyaltyServiceImplTest {
         // UTCID04
         @Test
         void expectedOrderPoints_negativeRevenue_shouldReturnZero() {
-            givenFirstOrder(false);
+            givenNoDeliveredOrderYet(false);
 
             assertThat(loyaltyService.expectedOrderPoints(customerId, new BigDecimal("-50000"))).isZero();
         }
@@ -770,7 +776,7 @@ public class LoyaltyServiceImplTest {
         @Test
         void expectedOrderPoints_vndPerPointConfiguredAsZero_shouldReturnZero() {
             properties.setVndPerPoint(BigDecimal.ZERO);
-            givenFirstOrder(false);
+            givenNoDeliveredOrderYet(false);
 
             assertThat(loyaltyService.expectedOrderPoints(customerId, new BigDecimal("150000"))).isZero();
         }

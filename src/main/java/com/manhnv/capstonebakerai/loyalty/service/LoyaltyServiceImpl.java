@@ -65,7 +65,9 @@ public class LoyaltyServiceImpl implements LoyaltyService {
     @Override
     @Transactional(readOnly = true)
     public int expectedOrderPoints(UUID customerId, BigDecimal revenue) {
-        return orderPoints(revenue, isFirstOrder(customerId));
+        // preview before the order exists: first order = no delivered order yet
+        boolean firstOrder = !orderRepository.existsByCustomer_IdAndStatus(customerId, OrderStatus.DELIVERED);
+        return orderPoints(revenue, firstOrder);
     }
 
     @Override
@@ -95,7 +97,7 @@ public class LoyaltyServiceImpl implements LoyaltyService {
                 : order.getCreatedAt().atZone(ZoneId.systemDefault()).toInstant();
 
         if (!transactionRepository.existsByOrder_IdAndType(orderId, LoyaltyTransactionType.ORDER_EARN)) {
-            boolean firstOrder = isFirstOrder(customerId);
+            boolean firstOrder = isFirstOrder(customerId, orderId);
             int points = orderPoints(revenue, firstOrder);
             if (points > 0) {
                 String note = "Tích điểm đơn " + code + (firstOrder ? " (nhân đôi đơn đầu tiên)" : "");
@@ -164,8 +166,10 @@ public class LoyaltyServiceImpl implements LoyaltyService {
         return true;
     }
 
-    private boolean isFirstOrder(UUID customerId) {
-        return !transactionRepository.existsByCustomer_IdAndType(customerId, LoyaltyTransactionType.ORDER_EARN);
+    // First order = no other delivered order. Not "no ORDER_EARN yet": an order worth 0 points records no
+    // ORDER_EARN, which used to make the next order count as the first one again (DF-LOY-01).
+    private boolean isFirstOrder(UUID customerId, UUID orderId) {
+        return !orderRepository.existsByCustomer_IdAndStatusAndIdNot(customerId, OrderStatus.DELIVERED, orderId);
     }
 
     private int orderPoints(BigDecimal revenue, boolean firstOrder) {

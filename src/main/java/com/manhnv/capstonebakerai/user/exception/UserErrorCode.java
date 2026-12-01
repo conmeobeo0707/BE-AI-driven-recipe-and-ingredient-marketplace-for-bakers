@@ -9,6 +9,7 @@ import org.springframework.http.HttpStatus;
 @AllArgsConstructor
 public enum UserErrorCode implements ErrorCode {
     USER_NOT_FOUND("User was not found", HttpStatus.NOT_FOUND),
+    FULL_NAME_REQUIRED("Full name is required", HttpStatus.BAD_REQUEST),
     EMAIL_ALREADY_EXISTS("Email is already registered", HttpStatus.CONFLICT),
     ACCOUNT_NOT_FOUND("Managed staff account was not found", HttpStatus.NOT_FOUND),
     INVALID_STAFF_ROLE("Only STAFF, MANAGER and BAKER_STAFF roles are supported", HttpStatus.BAD_REQUEST),

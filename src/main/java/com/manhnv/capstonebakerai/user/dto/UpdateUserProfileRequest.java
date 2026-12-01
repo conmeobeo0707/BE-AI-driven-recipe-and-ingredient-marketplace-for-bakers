@@ -1,11 +1,13 @@
 package com.manhnv.capstonebakerai.user.dto;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
 @Schema(description = "Các trường trong body được cập nhật cùng lúc; field tùy chọn bị bỏ hoặc gửi null sẽ được đặt thành null.")
 public record UpdateUserProfileRequest(
         @Schema(description = "Tên hiển thị; bắt buộc", example = "Nguyen Van An", requiredMode = Schema.RequiredMode.REQUIRED)
+        @NotBlank(message = "Full name is required")
         @Size(max = 100)
         String fullName,
 

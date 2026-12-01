@@ -263,29 +263,21 @@ public class UserProfileServiceImplTest {
         }
 
         // UTCID06
-        @Disabled("DF-PROF-01: UpdateUserProfileRequest.fullName has no @NotBlank, so a request without fullName "
-                + "reaches request.fullName().trim() and fails with NullPointerException (HTTP 500). Re-enable after the fix.")
+        // DF-PROF-01 (fixed)
         @Test
         void updateProfile_fullNameNull_shouldRejectAndKeepProfile() {
-            givenUserFound();
-
-            assertThatThrownBy(() -> userProfileService.updateProfile(user.getUserId(),
-                    new UpdateUserProfileRequest(null, "0912345678", null, null, null)))
-                    .isInstanceOf(AppException.class);
+            assertAppException(() -> userProfileService.updateProfile(user.getUserId(),
+                    new UpdateUserProfileRequest(null, "0912345678", null, null, null)), UserErrorCode.FULL_NAME_REQUIRED);
             assertThat(user.getFullName()).isEqualTo("Nguyen Van An");
             verify(userRepository, never()).save(any());
         }
 
         // UTCID07
-        @Disabled("DF-PROF-02: a blank fullName (\"   \") is trimmed to \"\" and saved, leaving the account "
-                + "without a name. Re-enable after the fix.")
+        // DF-PROF-02 (fixed)
         @Test
         void updateProfile_blankFullName_shouldRejectAndKeepProfile() {
-            givenUserFound();
-
-            assertThatThrownBy(() -> userProfileService.updateProfile(user.getUserId(),
-                    new UpdateUserProfileRequest("   ", null, null, null, null)))
-                    .isInstanceOf(AppException.class);
+            assertAppException(() -> userProfileService.updateProfile(user.getUserId(),
+                    new UpdateUserProfileRequest("   ", null, null, null, null)), UserErrorCode.FULL_NAME_REQUIRED);
             assertThat(user.getFullName()).isEqualTo("Nguyen Van An");
             verify(userRepository, never()).save(any());
         }

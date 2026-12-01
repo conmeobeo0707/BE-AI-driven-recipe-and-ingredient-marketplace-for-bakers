@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.identity.service;
 
+import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.identity.exception.IdentityErrorCode;
 import com.manhnv.capstonebakerai.customer.entity.Customer;
 import com.manhnv.capstonebakerai.customer.repository.CustomerRepository;
 import com.manhnv.capstonebakerai.identity.dto.RegisterUserRequest;
@@ -36,6 +38,9 @@ public class RegistrationServiceImpl implements RegistrationService {
     @Transactional
     public RegisterUserResponse register(RegisterUserRequest request) {
         String normalizedEmail = request.email().trim().toLowerCase(Locale.ROOT);
+        if (BcryptPasswordLimit.exceeds(request.password())) {
+            throw new AppException(IdentityErrorCode.PASSWORD_TOO_LONG);
+        }
         if (userRepository.existsByEmailIgnoreCase(normalizedEmail)) {
             throw new EmailAlreadyExistsException();
         }

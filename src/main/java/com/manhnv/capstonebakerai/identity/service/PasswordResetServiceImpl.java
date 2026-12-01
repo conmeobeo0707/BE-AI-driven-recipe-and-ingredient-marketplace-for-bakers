@@ -93,6 +93,10 @@ public class PasswordResetServiceImpl implements PasswordResetService {
     @Transactional
     public MessageResponse resetPassword(String email, String code, String newPassword) {
         requireEmailRateLimit("reset-password", email, 5, Duration.ofMinutes(15));
+        // checked before the code so a too-long password does not use up the code
+        if (BcryptPasswordLimit.exceeds(newPassword)) {
+            throw new AppException(IdentityErrorCode.PASSWORD_TOO_LONG);
+        }
 
         User user = userRepository.findByEmailIgnoreCaseForUpdate(normalize(email))
                 .filter(account -> account.getStatus() == UserStatus.ACTIVE)
