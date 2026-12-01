@@ -128,6 +128,10 @@ public class SecurityConfig {
                                 "/api/v1/admin/customers",
                                 "/api/v1/admin/customers/**"
                         ).hasRole("ADMIN")
+                        .requestMatchers(
+                                "/api/v1/admin/dashboard",
+                                "/api/v1/admin/dashboard/**"
+                        ).hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/products/low-stock/alerts")
                         .hasAnyRole("MANAGER", "STAFF")
                         .requestMatchers(HttpMethod.POST, "/api/products", "/api/product-categories")
