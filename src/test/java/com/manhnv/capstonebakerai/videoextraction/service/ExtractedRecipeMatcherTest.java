@@ -11,6 +11,8 @@ import com.manhnv.capstonebakerai.recipe.repository.IngredientRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeCategoryRepository;
 import com.manhnv.capstonebakerai.recipe.repository.ToolRepository;
 import com.manhnv.capstonebakerai.recipe.service.CatalogItemResolver;
+import com.manhnv.capstonebakerai.recipe.unit.repository.MeasurementUnitAliasRepository;
+import com.manhnv.capstonebakerai.recipe.unit.repository.MeasurementUnitRepository;
 import com.manhnv.capstonebakerai.videoextraction.dto.RecipeVideoExtractionResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -33,8 +35,11 @@ class ExtractedRecipeMatcherTest {
     private final ToolRepository toolRepository = mock(ToolRepository.class);
     private final IngredientRepository ingredientRepository = mock(IngredientRepository.class);
     private final IngredientAliasRepository aliasRepository = mock(IngredientAliasRepository.class);
+    private final MeasurementUnitRepository unitRepository = mock(MeasurementUnitRepository.class);
+    private final CatalogItemResolver catalogItemResolver = new CatalogItemResolver(ingredientRepository, toolRepository,
+            unitRepository, mock(MeasurementUnitAliasRepository.class), new IngredientNormalizer());
     private final ExtractedRecipeMatcher matcher = new ExtractedRecipeMatcher(categoryRepository, toolRepository,
-            ingredientRepository, aliasRepository, new IngredientNormalizer(), mock(CatalogItemResolver.class));
+            ingredientRepository, aliasRepository, new IngredientNormalizer(), catalogItemResolver);
 
     private final Ingredient oreo = Ingredient.builder().id(UUID.randomUUID()).name("Bánh Oreo").build();
     private final Ingredient butter = Ingredient.builder().id(UUID.randomUUID()).name("Bơ lạt").build();

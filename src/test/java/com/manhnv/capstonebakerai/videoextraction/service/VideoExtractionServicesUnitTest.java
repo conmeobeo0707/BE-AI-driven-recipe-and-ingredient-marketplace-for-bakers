@@ -1,0 +1,781 @@
+package com.manhnv.capstonebakerai.videoextraction.service;
+
+import com.manhnv.capstonebakerai.recipe.exception.RecipeErrorCode;
+import com.manhnv.capstonebakerai.videoextraction.enums.ExtractionDiscrepancyType;
+import com.manhnv.capstonebakerai.videoextraction.enums.ExtractionDiscrepancyCause;
+import com.manhnv.capstonebakerai.videoextraction.entity.RecipeExtractionDiscrepancy;
+import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.common.exception.CommonErrorCode;
+import com.manhnv.capstonebakerai.common.exception.ErrorCode;
+import com.manhnv.capstonebakerai.customer.entity.Customer;
+import com.manhnv.capstonebakerai.customer.exception.CustomerErrorCode;
+import com.manhnv.capstonebakerai.customer.repository.CustomerRepository;
+import com.manhnv.capstonebakerai.loyalty.enums.AiFeature;
+import com.manhnv.capstonebakerai.loyalty.exception.LoyaltyErrorCode;
+import com.manhnv.capstonebakerai.loyalty.service.LoyaltyService;
+import com.manhnv.capstonebakerai.media.entity.Media;
+import com.manhnv.capstonebakerai.media.enums.MediaStatus;
+import com.manhnv.capstonebakerai.media.enums.MediaType;
+import com.manhnv.capstonebakerai.media.enums.R2BucketType;
+import com.manhnv.capstonebakerai.media.repository.MediaRepository;
+import com.manhnv.capstonebakerai.media.service.R2StorageService;
+import com.manhnv.capstonebakerai.recipe.dto.response.RecipeResponse;
+import com.manhnv.capstonebakerai.recipe.entity.Ingredient;
+import com.manhnv.capstonebakerai.recipe.entity.Recipe;
+import com.manhnv.capstonebakerai.recipe.entity.RecipeCategory;
+import com.manhnv.capstonebakerai.recipe.entity.RecipeIngredient;
+import com.manhnv.capstonebakerai.recipe.entity.RecipeStep;
+import com.manhnv.capstonebakerai.recipe.entity.RecipeStepIngredient;
+import com.manhnv.capstonebakerai.recipe.entity.Tool;
+import com.manhnv.capstonebakerai.recipe.enums.DifficultyEnum;
+import com.manhnv.capstonebakerai.recipe.enums.RecipeStatus;
+import com.manhnv.capstonebakerai.recipe.enums.RecipeStepType;
+import com.manhnv.capstonebakerai.recipe.ingredientalias.entity.IngredientAlias;
+import com.manhnv.capstonebakerai.recipe.ingredientalias.repository.IngredientAliasRepository;
+import com.manhnv.capstonebakerai.recipe.ingredientalias.service.IngredientNormalizer;
+import com.manhnv.capstonebakerai.recipe.repository.IngredientRepository;
+import com.manhnv.capstonebakerai.recipe.repository.RecipeCategoryRepository;
+import com.manhnv.capstonebakerai.recipe.repository.RecipeIngredientRepository;
+import com.manhnv.capstonebakerai.recipe.repository.RecipeRepository;
+import com.manhnv.capstonebakerai.recipe.repository.RecipeStepIngredientRepository;
+import com.manhnv.capstonebakerai.recipe.repository.RecipeStepRepository;
+import com.manhnv.capstonebakerai.recipe.repository.RecipeStepToolRepository;
+import com.manhnv.capstonebakerai.recipe.repository.RecipeToolRepository;
+import com.manhnv.capstonebakerai.recipe.repository.ToolRepository;
+import com.manhnv.capstonebakerai.recipe.service.CatalogItemResolver;
+import com.manhnv.capstonebakerai.recipe.unit.entity.MeasurementUnit;
+import com.manhnv.capstonebakerai.recipe.enums.CatalogStatus;
+import com.manhnv.capstonebakerai.recipe.unit.repository.MeasurementUnitAliasRepository;
+import com.manhnv.capstonebakerai.recipe.unit.repository.MeasurementUnitRepository;
+import com.manhnv.capstonebakerai.recipe.service.RecipeService;
+import com.manhnv.capstonebakerai.testsupport.TestAuth;
+import com.manhnv.capstonebakerai.user.entity.User;
+import com.manhnv.capstonebakerai.user.repository.UserRepository;
+import com.manhnv.capstonebakerai.videoextraction.client.GeminiVideoClient;
+import com.manhnv.capstonebakerai.videoextraction.client.RawExtractedRecipe;
+import com.manhnv.capstonebakerai.videoextraction.repository.RecipeExtractionDiscrepancyRepository;
+import com.manhnv.capstonebakerai.videoextraction.config.RecipeVideoExtractionProperties;
+import com.manhnv.capstonebakerai.videoextraction.dto.RecipeVideoExtractionResponse;
+import com.manhnv.capstonebakerai.videoextraction.exception.RecipeVideoExtractionErrorCode;
+import jakarta.persistence.EntityManager;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.test.util.ReflectionTestUtils;
+import software.amazon.awssdk.core.exception.SdkException;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+@SuppressWarnings("unchecked")
+class VideoExtractionServicesUnitTest {
+
+    private static final long MB = 1024L * 1024;
+    private final RecipeVideoExtractionProperties properties = new RecipeVideoExtractionProperties();
+    private final MediaRepository mediaRepository = mock(MediaRepository.class);
+    private final R2StorageService storage = mock(R2StorageService.class);
+    private final GeminiVideoClient gemini = mock(GeminiVideoClient.class);
+    private final ExtractedRecipePersister mockPersister = mock(ExtractedRecipePersister.class);
+    private final RecipeService recipeService = mock(RecipeService.class);
+    private final CustomerRepository customerRepository = mock(CustomerRepository.class);
+    private final LoyaltyService loyaltyService = mock(LoyaltyService.class);
+    private final RecipeExtractionDiscrepancyRepository discrepancyRepository = mock(RecipeExtractionDiscrepancyRepository.class);
+
+    private final RecipeCategoryRepository categoryRepository = mock(RecipeCategoryRepository.class);
+    private final ToolRepository toolRepository = mock(ToolRepository.class);
+    private final IngredientRepository ingredientRepository = mock(IngredientRepository.class);
+    private final IngredientAliasRepository aliasRepository = mock(IngredientAliasRepository.class);
+    private final MeasurementUnitRepository unitRepository = mock(MeasurementUnitRepository.class);
+    private final CatalogItemResolver catalogItemResolver = new CatalogItemResolver(ingredientRepository, toolRepository,
+            unitRepository, mock(MeasurementUnitAliasRepository.class), new IngredientNormalizer());
+    private final IngredientNormalizer normalizer = new IngredientNormalizer();
+    private final ExtractedRecipeMatcher matcher = new ExtractedRecipeMatcher(categoryRepository, toolRepository,
+            ingredientRepository, aliasRepository, normalizer, catalogItemResolver);
+    private final ExtractedRecipeSanitizer sanitizer = new ExtractedRecipeSanitizer();
+
+    private final RecipeVideoExtractionJobFixture jobs = new RecipeVideoExtractionJobFixture();
+    private final RecipeRepository extractionRecipes = mock(RecipeRepository.class);
+    private final RecipeVideoExtractionServiceImpl service = new RecipeVideoExtractionServiceImpl(properties, mediaRepository,
+            storage, gemini, sanitizer, matcher, mockPersister, recipeService, customerRepository, loyaltyService,
+            extractionRecipes, discrepancyRepository, jobs.repository, jobs.completer(mockPersister), jobs.dispatcher);
+
+    private final UUID userId = UUID.randomUUID();
+    private final UUID customerId = UUID.randomUUID();
+    private final UUID usageId = UUID.randomUUID();
+    private final UUID recipeId = UUID.randomUUID();
+    private final RecipeCategory cake = RecipeCategory.builder().id(UUID.randomUUID()).name("Bánh ngọt").build();
+    private final RecipeCategory other = RecipeCategory.builder().id(UUID.randomUUID()).name("Khác").build();
+    private final Ingredient flour = Ingredient.builder().id(UUID.randomUUID()).name("Bột mì").build();
+    private final Tool bowl = Tool.builder().id(UUID.randomUUID()).name("Tô trộn").build();
+    private Media video;
+
+    @BeforeEach
+    void setUp() {
+        TestAuth.login(userId, "ROLE_CUSTOMER");
+        properties.setEnabled(true);
+        properties.setApiKey("gemini-key");
+        video = Media.builder().id(UUID.randomUUID()).type(MediaType.VIDEO).status(MediaStatus.TEMP).uploadedBy(userId)
+                .url("https://cdn.example.com/media/videos/a.mp4").build();
+        when(mediaRepository.findById(video.getId())).thenReturn(Optional.of(video));
+        when(customerRepository.findByUser_UserId(userId)).thenReturn(Optional.of(Customer.builder().id(customerId).build()));
+        when(storage.publicObjectKey(video.getUrl())).thenReturn(Optional.of("media/videos/a.mp4"));
+        when(storage.contentLength(R2BucketType.PUBLIC, "media/videos/a.mp4")).thenReturn(20 * MB);
+        when(storage.download(R2BucketType.PUBLIC, "media/videos/a.mp4")).thenReturn(new byte[]{1, 2, 3});
+        when(loyaltyService.chargeForAi(customerId, AiFeature.RECIPE_VIDEO)).thenReturn(usageId);
+        when(mockPersister.save(any(), any(), any())).thenReturn(recipeId);
+        when(extractionRecipes.existsById(recipeId)).thenReturn(true);
+        when(recipeService.getDetail(recipeId)).thenReturn(RecipeResponse.builder().id(recipeId).recipeStatus(RecipeStatus.PERSONAL).build());
+        when(categoryRepository.findAll()).thenReturn(List.of(cake));
+        when(ingredientRepository.findAllByOrderByNameAscIdAsc()).thenReturn(List.of(flour));
+        when(toolRepository.findAll()).thenReturn(List.of(bowl));
+    }
+
+    @AfterEach
+    void tearDown() {
+        TestAuth.reset();
+    }
+
+    private static void assertCode(ThrowingCallable call, ErrorCode code) {
+        assertThatThrownBy(call).isInstanceOf(AppException.class)
+                .satisfies(e -> assertThat(((AppException) e).getErrorCode()).isEqualTo(code));
+    }
+
+    private static RawExtractedRecipe raw(Boolean isRecipe) {
+        return new RawExtractedRecipe(isRecipe, "Bánh ngọt", "Bánh bông lan", "Mềm xốp", "easy", null, null, null, null, null, null, 4,
+                List.of(new RawExtractedRecipe.Tool("t1", "Tô trộn", BigDecimal.ONE, null)),
+                List.of(new RawExtractedRecipe.Ingredient("i1", "Bột mì", "g", new BigDecimal("200"), null, null, null)),
+                List.of(new RawExtractedRecipe.Step(1, "Trộn bột", 10, null, null, null, "PREPARATION",
+                        List.of(new RawExtractedRecipe.ToolRef("t1", null)), List.of(new RawExtractedRecipe.IngredientRef("i1", new BigDecimal("200"), null, null)))));
+    }
+
+    private void geminiReturns(RawExtractedRecipe raw) {
+        when(gemini.extractRecipe(any(), anyString(), anyString())).thenReturn(raw);
+    }
+
+    private void assertNotCharged() {
+        verify(loyaltyService, never()).chargeForAi(any(), any());
+        verify(mockPersister, never()).save(any(), any(), any());
+    }
+
+    @Test
+    void ExtractAndSaveRecipeFromVideo_UTCID01() {
+        geminiReturns(raw(true));
+        RecipeResponse response = RecipeVideoExtractionJobFixture.extractAndSave(service, video.getId()).recipe();
+        assertThat(response.getRecipeStatus()).isEqualTo(RecipeStatus.PERSONAL);
+        verify(loyaltyService).chargeForAi(customerId, AiFeature.RECIPE_VIDEO);
+        verify(mockPersister).save(eq(video.getId()), eq(userId), any());
+        verify(loyaltyService, never()).refundAiError(any(), any());
+    }
+
+    @Test
+    void ExtractAndSaveRecipeFromVideo_UTCID02() {
+        when(storage.contentLength(R2BucketType.PUBLIC, "media/videos/a.mp4")).thenReturn(100 * MB);
+        geminiReturns(raw(true));
+        assertThat(RecipeVideoExtractionJobFixture.extractAndSave(service, video.getId()).recipe().getRecipeStatus()).isEqualTo(RecipeStatus.PERSONAL);
+        verify(loyaltyService).chargeForAi(customerId, AiFeature.RECIPE_VIDEO);
+    }
+
+    @Test
+    void ExtractAndSaveRecipeFromVideo_UTCID03() {
+        when(customerRepository.findByUser_UserId(userId)).thenReturn(Optional.empty());
+        assertCode(() -> RecipeVideoExtractionJobFixture.extractAndSave(service, video.getId()), CustomerErrorCode.CUSTOMER_PROFILE_NOT_FOUND);
+        assertNotCharged();
+    }
+
+    @Test
+    void ExtractAndSaveRecipeFromVideo_UTCID04() {
+        properties.setEnabled(false);
+        assertCode(() -> RecipeVideoExtractionJobFixture.extractAndSave(service, video.getId()), RecipeVideoExtractionErrorCode.EXTRACTION_NOT_CONFIGURED);
+        assertNotCharged();
+    }
+
+    @Test
+    void ExtractAndSaveRecipeFromVideo_UTCID05() {
+        assertCode(() -> RecipeVideoExtractionJobFixture.extractAndSave(service, UUID.randomUUID()), RecipeVideoExtractionErrorCode.MEDIA_NOT_FOUND);
+        assertNotCharged();
+    }
+
+    @Test
+    void ExtractAndSaveRecipeFromVideo_UTCID06() {
+        video.setType(MediaType.IMAGE);
+        assertCode(() -> RecipeVideoExtractionJobFixture.extractAndSave(service, video.getId()), RecipeVideoExtractionErrorCode.MEDIA_NOT_VIDEO);
+        assertNotCharged();
+    }
+
+    @Test
+    void ExtractAndSaveRecipeFromVideo_UTCID07() {
+        when(storage.publicObjectKey(video.getUrl())).thenReturn(Optional.empty());
+        assertCode(() -> RecipeVideoExtractionJobFixture.extractAndSave(service, video.getId()), RecipeVideoExtractionErrorCode.VIDEO_NOT_READABLE);
+        assertNotCharged();
+    }
+
+    @Test
+    void ExtractAndSaveRecipeFromVideo_UTCID08() {
+        when(storage.publicObjectKey(video.getUrl())).thenReturn(Optional.of("media/videos/a.avi"));
+        assertCode(() -> RecipeVideoExtractionJobFixture.extractAndSave(service, video.getId()), RecipeVideoExtractionErrorCode.UNSUPPORTED_VIDEO_TYPE);
+        assertNotCharged();
+    }
+
+    @Test
+    void ExtractAndSaveRecipeFromVideo_UTCID09() {
+        when(storage.contentLength(R2BucketType.PUBLIC, "media/videos/a.mp4")).thenReturn(100 * MB + 1);
+        assertCode(() -> RecipeVideoExtractionJobFixture.extractAndSave(service, video.getId()), RecipeVideoExtractionErrorCode.VIDEO_TOO_LARGE);
+        assertNotCharged();
+    }
+
+    @Test
+    void ExtractAndSaveRecipeFromVideo_UTCID10() {
+        when(loyaltyService.chargeForAi(customerId, AiFeature.RECIPE_VIDEO)).thenThrow(new AppException(LoyaltyErrorCode.INSUFFICIENT_POINTS));
+        assertCode(() -> RecipeVideoExtractionJobFixture.extractAndSave(service, video.getId()), LoyaltyErrorCode.INSUFFICIENT_POINTS);
+        verifyNoInteractions(gemini);
+        verify(mockPersister, never()).save(any(), any(), any());
+    }
+
+    @Test
+    void ExtractAndSaveRecipeFromVideo_UTCID11() {
+        geminiReturns(raw(false));
+        assertCode(() -> RecipeVideoExtractionJobFixture.extractAndSave(service, video.getId()), RecipeVideoExtractionErrorCode.NOT_A_RECIPE);
+        verify(loyaltyService).chargeForAi(customerId, AiFeature.RECIPE_VIDEO);
+        verify(loyaltyService, never()).refundAiError(any(), any());
+        verify(mockPersister, never()).save(any(), any(), any());
+    }
+
+    @Test
+    void ExtractAndSaveRecipeFromVideo_UTCID12() {
+        when(gemini.extractRecipe(any(), anyString(), anyString())).thenThrow(new AppException(RecipeVideoExtractionErrorCode.AI_REFUSED));
+        assertCode(() -> RecipeVideoExtractionJobFixture.extractAndSave(service, video.getId()), RecipeVideoExtractionErrorCode.AI_REFUSED);
+        verify(loyaltyService, never()).refundAiError(any(), any());
+        verify(mockPersister, never()).save(any(), any(), any());
+    }
+
+    @Test
+    void ExtractAndSaveRecipeFromVideo_UTCID13() {
+        when(gemini.extractRecipe(any(), anyString(), anyString())).thenThrow(new AppException(RecipeVideoExtractionErrorCode.AI_TIMEOUT));
+        assertCode(() -> RecipeVideoExtractionJobFixture.extractAndSave(service, video.getId()), RecipeVideoExtractionErrorCode.AI_TIMEOUT);
+        verify(loyaltyService).refundAiError(usageId, "AI gặp lỗi");
+        verify(mockPersister, never()).save(any(), any(), any());
+    }
+
+    @Test
+    void ExtractAndSaveRecipeFromVideo_UTCID14() {
+        geminiReturns(raw(null));
+        assertCode(() -> RecipeVideoExtractionJobFixture.extractAndSave(service, video.getId()), RecipeVideoExtractionErrorCode.AI_INVALID_RESPONSE);
+        verify(loyaltyService).refundAiError(usageId, "AI gặp lỗi");
+        verify(mockPersister, never()).save(any(), any(), any());
+    }
+
+    private void assertPreviewHasNoSideEffects() {
+        verifyNoInteractions(loyaltyService);
+        verify(mockPersister, never()).save(any(), any(), any());
+        verify(categoryRepository, never()).save(any());
+    }
+
+    @Test
+    void PreviewRecipeFromVideo_UTCID01() {
+        geminiReturns(raw(true));
+        RecipeVideoExtractionResponse response = service.preview(video.getId());
+        assertThat(response.isRecipe()).isTrue();
+        assertThat(response.category().matched()).isTrue();
+        assertThat(response.category().categoryId()).isEqualTo(cake.getId());
+        assertThat(response.ingredients().get(0).ingredientId()).isEqualTo(flour.getId());
+        assertThat(response.tools().get(0).toolId()).isEqualTo(bowl.getId());
+        assertPreviewHasNoSideEffects();
+    }
+
+    @Test
+    void PreviewRecipeFromVideo_UTCID02() {
+        geminiReturns(raw(false));
+        RecipeVideoExtractionResponse response = service.preview(video.getId());
+        assertThat(response.isRecipe()).isFalse();
+        assertThat(response.ingredients()).isEmpty();
+        assertThat(response.tools()).isEmpty();
+        assertThat(response.steps()).isEmpty();
+        assertPreviewHasNoSideEffects();
+    }
+
+    @Test
+    void PreviewRecipeFromVideo_UTCID03() {
+        properties.setApiKey("");
+        assertCode(() -> service.preview(video.getId()), RecipeVideoExtractionErrorCode.EXTRACTION_NOT_CONFIGURED);
+        assertPreviewHasNoSideEffects();
+    }
+
+    @Test
+    void PreviewRecipeFromVideo_UTCID04() {
+        assertCode(() -> service.preview(UUID.randomUUID()), RecipeVideoExtractionErrorCode.MEDIA_NOT_FOUND);
+        assertPreviewHasNoSideEffects();
+    }
+
+    @Test
+    void PreviewRecipeFromVideo_UTCID08() {
+        video.setUploadedBy(UUID.randomUUID());
+        assertCode(() -> service.preview(video.getId()), RecipeVideoExtractionErrorCode.MEDIA_ACCESS_DENIED);
+        assertPreviewHasNoSideEffects();
+    }
+
+    @Test
+    void ExtractAndSaveRecipeFromVideo_UTCID15() {
+        video.setUploadedBy(UUID.randomUUID());
+        assertCode(() -> RecipeVideoExtractionJobFixture.extractAndSave(service, video.getId()), RecipeVideoExtractionErrorCode.MEDIA_ACCESS_DENIED);
+        assertNotCharged();
+    }
+
+    @Test
+    void PreviewRecipeFromVideo_UTCID05() {
+        video.setType(MediaType.IMAGE);
+        assertCode(() -> service.preview(video.getId()), RecipeVideoExtractionErrorCode.MEDIA_NOT_VIDEO);
+        assertPreviewHasNoSideEffects();
+    }
+
+    @Test
+    void PreviewRecipeFromVideo_UTCID06() {
+        when(storage.download(R2BucketType.PUBLIC, "media/videos/a.mp4")).thenThrow(SdkException.builder().message("R2 down").build());
+        assertCode(() -> service.preview(video.getId()), RecipeVideoExtractionErrorCode.VIDEO_NOT_READABLE);
+        verifyNoInteractions(gemini);
+        assertPreviewHasNoSideEffects();
+    }
+
+    @Test
+    void PreviewRecipeFromVideo_UTCID07() {
+        when(gemini.extractRecipe(any(), anyString(), anyString())).thenThrow(new AppException(RecipeVideoExtractionErrorCode.AI_QUOTA_EXCEEDED));
+        assertCode(() -> service.preview(video.getId()), RecipeVideoExtractionErrorCode.AI_QUOTA_EXCEEDED);
+        assertPreviewHasNoSideEffects();
+    }
+
+    private static RawExtractedRecipe.Step rawStep(Integer number, String instruction, Integer duration, String type,
+                                                   List<RawExtractedRecipe.IngredientRef> ingredients) {
+        return new RawExtractedRecipe.Step(number, instruction, duration, null, null, null, type, null, ingredients);
+    }
+
+    private static RawExtractedRecipe recipeWith(String title, String difficulty, Integer prep, Integer servings,
+                                                 List<RawExtractedRecipe.Ingredient> ingredients, List<RawExtractedRecipe.Step> steps) {
+        return new RawExtractedRecipe(true, " Bánh ngọt ", title, " Mô tả ", difficulty, prep, null, null, null, null, null, servings, null, ingredients, steps);
+    }
+
+    private static RawExtractedRecipe.Ingredient rawIngredient(String key, String name, String qty) {
+        return new RawExtractedRecipe.Ingredient(key, name, "g", qty == null ? null : new BigDecimal(qty), null, null, null);
+    }
+
+    @Test
+    void SanitizeExtractedRecipe_UTCID01() {
+        ExtractedRecipe result = sanitizer.sanitize(recipeWith("  Bánh flan  ", "MEDIUM", null, 4,
+                List.of(rawIngredient("i1", " Trứng ", "4")),
+                List.of(rawStep(1, " Đánh trứng ", 10, "PREPARATION", List.of(new RawExtractedRecipe.IngredientRef("i1", new BigDecimal("4"), null, null))))));
+        assertThat(result.isRecipe()).isTrue();
+        assertThat(result.title()).isEqualTo("Bánh flan");
+        assertThat(result.categoryName()).isEqualTo("Bánh ngọt");
+        assertThat(result.description()).isEqualTo("Mô tả");
+        assertThat(result.ingredients().get(0).name()).isEqualTo("Trứng");
+        assertThat(result.steps().get(0).instruction()).isEqualTo("Đánh trứng");
+        assertThat(result.prepTimeMinutes()).isEqualTo(10);
+    }
+
+    @Test
+    void SanitizeExtractedRecipe_UTCID02() {
+        ExtractedRecipe result = sanitizer.sanitize(recipeWith("Bánh", null, null, null, List.of(),
+                List.of(rawStep(3, "Nướng", 20, "COOKING", null), rawStep(1, "Trộn", 5, "PREPARATION", null), rawStep(2, "  ", 5, "COOKING", null))));
+        assertThat(result.steps()).extracting(ExtractedRecipe.Step::stepNumber).containsExactly(1, 2);
+        assertThat(result.steps()).extracting(ExtractedRecipe.Step::instruction).containsExactly("Trộn", "Nướng");
+    }
+
+    @Test
+    void SanitizeExtractedRecipe_UTCID03() {
+        ExtractedRecipe result = sanitizer.sanitize(recipeWith("Bánh", null, null, null,
+                List.of(rawIngredient("i1", "Bột mì", "100"), rawIngredient("i1", "Đường", "50")), List.of()));
+        assertThat(result.ingredients()).extracting(ExtractedRecipe.Ingredient::key).containsExactly("i1", "i2");
+    }
+
+    @Test
+    void SanitizeExtractedRecipe_UTCID04() {
+        ExtractedRecipe result = sanitizer.sanitize(recipeWith("T".repeat(300), null, null, null, List.of(), List.of()));
+        assertThat(result.title()).hasSize(255);
+    }
+
+    @Test
+    void SanitizeExtractedRecipe_UTCID05() {
+        List<RawExtractedRecipe.Ingredient> many = new ArrayList<>();
+        for (int i = 1; i <= 101; i++) many.add(rawIngredient("i" + i, "NL " + i, "1"));
+        assertThat(sanitizer.sanitize(recipeWith("Bánh", null, null, null, many, List.of())).ingredients()).hasSize(100);
+    }
+
+    @Test
+    void SanitizeExtractedRecipe_UTCID06() {
+        ExtractedRecipe result = sanitizer.sanitize(recipeWith("Bánh", null, null, null,
+                List.of(rawIngredient("i1", "Bột mì", "100")),
+                List.of(rawStep(1, "Trộn", 5, "PREPARATION", List.of(new RawExtractedRecipe.IngredientRef("i1", new BigDecimal("100"), null, null))),
+                        rawStep(2, "Nhồi", 5, "PREPARATION", List.of(new RawExtractedRecipe.IngredientRef("i1", new BigDecimal("50"), null, null))))));
+        assertThat(result.ingredients().get(0).quantity()).isEqualByComparingTo("150");
+    }
+
+    @Test
+    void SanitizeExtractedRecipe_UTCID07() {
+        ExtractedRecipe result = sanitizer.sanitize(recipeWith("Bánh", "easy", null, null, List.of(),
+                List.of(rawStep(1, "Nướng", 20, "baking", null))));
+        assertThat(result.difficulty()).isEqualTo(DifficultyEnum.EASY);
+        assertThat(result.steps().get(0).recipeStepType()).isEqualTo(RecipeStepType.COOKING);
+    }
+
+    @Test
+    void SanitizeExtractedRecipe_UTCID08() {
+        assertThat(sanitizer.sanitize(recipeWith("Bánh", null, 10, null, List.of(), List.of())).prepTimeMinutes()).isEqualTo(10);
+    }
+
+    @Test
+    void SanitizeExtractedRecipe_UTCID09() {
+        ExtractedRecipe result = sanitizer.sanitize(recipeWith("Bánh", null, null, null,
+                List.of(rawIngredient("i1", "Bột mì", "100")),
+                List.of(rawStep(1, "Trộn", 5, "PREPARATION", List.of(new RawExtractedRecipe.IngredientRef("x9", BigDecimal.ONE, null, null),
+                        new RawExtractedRecipe.IngredientRef("i1", new BigDecimal("100"), null, null))))));
+        assertThat(result.steps().get(0).ingredients()).extracting(ExtractedRecipe.ItemRef::key).containsExactly("i1");
+    }
+
+    @Test
+    void SanitizeExtractedRecipe_UTCID10() {
+        ExtractedRecipe result = sanitizer.sanitize(recipeWith("Bánh", null, null, 0,
+                List.of(rawIngredient("i1", "Bột mì", "-1")), List.of(rawStep(1, "Trộn", -5, "PREPARATION", null))));
+        assertThat(result.ingredients().get(0).quantity()).isNull();
+        assertThat(result.steps().get(0).durationMinutes()).isNull();
+        assertThat(result.servings()).isNull();
+    }
+
+    @Test
+    void SanitizeExtractedRecipe_UTCID11() {
+        assertThat(sanitizer.sanitize(null)).isEqualTo(ExtractedRecipe.notRecipe());
+    }
+
+    @Test
+    void SanitizeExtractedRecipe_UTCID12() {
+        assertThat(sanitizer.sanitize(raw(false))).isEqualTo(ExtractedRecipe.notRecipe());
+    }
+
+    private static ExtractedRecipe extracted(String category, List<ExtractedRecipe.Ingredient> ingredients, List<ExtractedRecipe.Tool> tools) {
+        return new ExtractedRecipe(true, category, "Bánh", null, null, null, null, null, tools, ingredients,
+                List.of(new ExtractedRecipe.Step(1, "Trộn", 5, null, RecipeStepType.PREPARATION, List.of(), List.of())),
+                List.of());
+    }
+
+    private static ExtractedRecipe.Ingredient ing(String key, String name) {
+        return new ExtractedRecipe.Ingredient(key, name, "g", new BigDecimal("100"), null);
+    }
+
+    private IngredientAlias flourAlias() {
+        IngredientAlias alias = new IngredientAlias();
+        alias.setId(UUID.randomUUID());
+        alias.setIngredient(flour);
+        alias.setAlias("flour");
+        alias.setNormalizedAlias("flour");
+        return alias;
+    }
+
+    @Test
+    void MatchExtractedRecipe_UTCID01() {
+        RecipeVideoExtractionResponse result = matcher.match(video.getId(), extracted("banh ngot", List.of(ing("i1", "Bột Mì")),
+                List.of(new ExtractedRecipe.Tool("t1", "tô trộn", BigDecimal.ONE, null))), false);
+        assertThat(result.category().matched()).isTrue();
+        assertThat(result.category().categoryId()).isEqualTo(cake.getId());
+        assertThat(result.ingredients().get(0).matched()).isTrue();
+        assertThat(result.ingredients().get(0).ingredientId()).isEqualTo(flour.getId());
+        assertThat(result.tools().get(0).toolId()).isEqualTo(bowl.getId());
+    }
+
+    @Test
+    void MatchExtractedRecipe_UTCID02() {
+        when(aliasRepository.findAllByNormalizedAliasIn(anyCollection())).thenReturn(List.of(flourAlias()));
+        RecipeVideoExtractionResponse result = matcher.match(video.getId(), extracted("Bánh ngọt", List.of(ing("i1", "Flour")), List.of()), false);
+        assertThat(result.ingredients().get(0).matched()).isTrue();
+        assertThat(result.ingredients().get(0).matchedName()).isEqualTo("Bột mì");
+    }
+
+    @Test
+    void MatchExtractedRecipe_UTCID03() {
+        when(categoryRepository.findAll()).thenReturn(List.of(cake, other));
+        RecipeVideoExtractionResponse result = matcher.match(video.getId(), extracted("Pizza", List.of(), List.of()), false);
+        assertThat(result.category().matched()).isFalse();
+        assertThat(result.category().categoryId()).isEqualTo(other.getId());
+        verify(categoryRepository, never()).save(any());
+    }
+
+    @Test
+    void MatchExtractedRecipe_UTCID04() {
+        when(categoryRepository.save(any())).thenAnswer(inv -> {
+            RecipeCategory created = inv.getArgument(0);
+            created.setId(UUID.randomUUID());
+            return created;
+        });
+        RecipeVideoExtractionResponse result = matcher.match(video.getId(), extracted("Pizza", List.of(), List.of()), true);
+        assertThat(result.category().matched()).isFalse();
+        assertThat(result.category().matchedName()).isEqualTo("Khác");
+        assertThat(result.category().categoryId()).isNotNull();
+        verify(categoryRepository).save(any());
+    }
+
+    @Test
+    void MatchExtractedRecipe_UTCID05() {
+        RecipeVideoExtractionResponse result = matcher.match(video.getId(), extracted("Pizza", List.of(), List.of()), false);
+        assertThat(result.category().categoryId()).isNull();
+        verify(categoryRepository, never()).save(any());
+    }
+
+    @Test
+    void MatchExtractedRecipe_UTCID06() {
+        when(aliasRepository.findAllByNormalizedAliasIn(anyCollection())).thenReturn(List.of(flourAlias()));
+        RecipeVideoExtractionResponse result = matcher.match(video.getId(), extracted("Bánh ngọt",
+                List.of(ing("i1", "Bột mì"), ing("i2", "flour")), List.of()), false);
+        assertThat(result.ingredients().get(0).matched()).isTrue();
+        assertThat(result.ingredients().get(1).matched()).isTrue();
+        assertThat(result.ingredients().get(1).ingredientId()).isEqualTo(result.ingredients().get(0).ingredientId());
+    }
+
+    @Test
+    void MatchExtractedRecipe_UTCID07() {
+        RecipeVideoExtractionResponse result = matcher.match(video.getId(), ExtractedRecipe.notRecipe(), true);
+        assertThat(result.isRecipe()).isFalse();
+        assertThat(result.ingredients()).isEmpty();
+        assertThat(result.tools()).isEmpty();
+        assertThat(result.steps()).isEmpty();
+    }
+
+    @Test
+    void GetCategoryNameHints_UTCID01() {
+        when(categoryRepository.findAll()).thenReturn(List.of(cake, RecipeCategory.builder().name(" Bánh mì ").build(),
+                RecipeCategory.builder().name("Bánh mì").build()));
+        assertThat(matcher.categoryNameHints()).containsExactly("Bánh mì", "Bánh ngọt");
+    }
+
+    @Test
+    void GetCategoryNameHints_UTCID02() {
+        when(categoryRepository.findAll()).thenReturn(List.of(cake, RecipeCategory.builder().name("  ").build()));
+        assertThat(matcher.categoryNameHints()).containsExactly("Bánh ngọt");
+    }
+
+    @Test
+    void GetCategoryNameHints_UTCID03() {
+        List<RecipeCategory> many = new ArrayList<>();
+        for (int i = 0; i < 101; i++) many.add(RecipeCategory.builder().name(String.format("C%03d", i)).build());
+        when(categoryRepository.findAll()).thenReturn(many);
+        assertThat(matcher.categoryNameHints()).hasSize(100);
+    }
+
+    @Test
+    void GetCategoryNameHints_UTCID04() {
+        when(categoryRepository.findAll()).thenReturn(List.of());
+        assertThat(matcher.categoryNameHints()).isEmpty();
+    }
+
+    private final UserRepository userRepository = mock(UserRepository.class);
+    private final RecipeRepository recipeRepository = mock(RecipeRepository.class);
+    private final RecipeIngredientRepository recipeIngredientRepository = mock(RecipeIngredientRepository.class);
+    private final RecipeToolRepository recipeToolRepository = mock(RecipeToolRepository.class);
+    private final RecipeStepRepository recipeStepRepository = mock(RecipeStepRepository.class);
+    private final RecipeStepIngredientRepository stepIngredientRepository = mock(RecipeStepIngredientRepository.class);
+    private final RecipeStepToolRepository stepToolRepository = mock(RecipeStepToolRepository.class);
+    private final MeasurementUnit gram = MeasurementUnit.builder().id(UUID.randomUUID()).name("g").build();
+
+    private ExtractedRecipePersister persister() {
+        ExtractedRecipePersister persister = new ExtractedRecipePersister(matcher, userRepository, mediaRepository, recipeRepository,
+                categoryRepository, ingredientRepository, toolRepository, recipeIngredientRepository, recipeToolRepository,
+                recipeStepRepository, stepIngredientRepository, stepToolRepository, unitRepository, catalogItemResolver, normalizer,
+                discrepancyRepository);
+        ReflectionTestUtils.setField(persister, "entityManager", mock(EntityManager.class));
+        when(unitRepository.findAllByOrderByNameAscIdAsc()).thenReturn(List.of(gram));
+        when(unitRepository.getReferenceById(gram.getId())).thenReturn(gram);
+        when(userRepository.findById(userId)).thenReturn(Optional.of(User.builder().userId(userId).build()));
+        when(recipeRepository.save(any())).thenAnswer(inv -> {
+            Recipe recipe = inv.getArgument(0);
+            recipe.setId(recipeId);
+            return recipe;
+        });
+        when(recipeStepRepository.save(any())).thenAnswer(inv -> {
+            RecipeStep step = inv.getArgument(0);
+            step.setId(UUID.randomUUID());
+            return step;
+        });
+        when(categoryRepository.getReferenceById(any())).thenAnswer(inv -> RecipeCategory.builder().id(inv.getArgument(0)).build());
+        when(ingredientRepository.getReferenceById(flour.getId())).thenReturn(flour);
+        when(toolRepository.getReferenceById(bowl.getId())).thenReturn(bowl);
+        return persister;
+    }
+
+    private static ExtractedRecipe persistable(String category, DifficultyEnum difficulty, String ingredientName, BigDecimal stepQty) {
+        return new ExtractedRecipe(true, category, "Bánh bông lan", "Mềm", difficulty, 10, null, 4,
+                List.of(new ExtractedRecipe.Tool("t1", "Tô trộn", BigDecimal.ONE, null)),
+                List.of(new ExtractedRecipe.Ingredient("i1", ingredientName, "g", new BigDecimal("200"), null)),
+                List.of(new ExtractedRecipe.Step(1, "Trộn", 10, null, RecipeStepType.PREPARATION,
+                        List.of(new ExtractedRecipe.ItemRef("t1", null)), List.of(new ExtractedRecipe.ItemRef("i1", stepQty)))),
+                List.of());
+    }
+
+    private Recipe savedRecipe() {
+        ArgumentCaptor<Recipe> recipe = ArgumentCaptor.forClass(Recipe.class);
+        verify(recipeRepository).save(recipe.capture());
+        return recipe.getValue();
+    }
+
+    private List<RecipeIngredient> savedIngredients() {
+        ArgumentCaptor<Iterable<RecipeIngredient>> links = ArgumentCaptor.forClass(Iterable.class);
+        verify(recipeIngredientRepository).saveAll(links.capture());
+        List<RecipeIngredient> result = new ArrayList<>();
+        links.getValue().forEach(result::add);
+        return result;
+    }
+
+    @Test
+    void SaveExtractedRecipe_UTCID01() {
+        UUID id = persister().save(video.getId(), userId, persistable("Bánh ngọt", DifficultyEnum.EASY, "Bột mì", new BigDecimal("200")));
+        assertThat(id).isEqualTo(recipeId);
+        Recipe recipe = savedRecipe();
+        assertThat(recipe.getRecipeStatus()).isEqualTo(RecipeStatus.PERSONAL);
+        assertThat(recipe.getMedia()).isSameAs(video);
+        assertThat(video.getStatus()).isEqualTo(MediaStatus.ATTACHED);
+        assertThat(video.getTempSince()).isNull();
+        RecipeIngredient link = savedIngredients().get(0);
+        assertThat(link.getIngredient()).isSameAs(flour);
+    }
+
+    @Test
+    void SaveExtractedRecipe_UTCID02() {
+        Ingredient matcha = Ingredient.builder().id(UUID.randomUUID()).name("Bột trà xanh")
+                .status(CatalogStatus.AI_GENERATED).build();
+        when(ingredientRepository.findByNormalizedName("Bột trà xanh")).thenReturn(Optional.of(matcha));
+        persister().save(video.getId(), userId, persistable("Bánh ngọt", DifficultyEnum.EASY, "Bột trà xanh", new BigDecimal("200")));
+        RecipeIngredient link = savedIngredients().get(0);
+        verify(ingredientRepository).insertAiGeneratedIfAbsent("Bột trà xanh");
+        assertThat(link.getIngredient()).isSameAs(matcha);
+        assertThat(link.getUnit()).isSameAs(gram);
+        assertThat(savedRecipe().getRecipeStatus()).isEqualTo(RecipeStatus.PERSONAL);
+    }
+
+    @Test
+    void SaveExtractedRecipe_UTCID03() {
+        persister().save(video.getId(), userId, persistable("Bánh ngọt", null, "Bột mì", new BigDecimal("200")));
+        assertThat(savedRecipe().getDifficulty()).isEqualTo(DifficultyEnum.MEDIUM);
+    }
+
+    @Test
+    void SaveExtractedRecipe_UTCID04() {
+        persister().save(video.getId(), userId, persistable("Bánh ngọt", DifficultyEnum.EASY, "Bột mì", null));
+        ArgumentCaptor<Iterable<RecipeStepIngredient>> links = ArgumentCaptor.forClass(Iterable.class);
+        verify(stepIngredientRepository).saveAll(links.capture());
+        assertThat(links.getValue().iterator().next().getQuantity()).isEqualByComparingTo("200");
+    }
+
+    @Test
+    void SaveExtractedRecipe_KeepsMissingQuantityWhenIngredientIsSplitAcrossSteps() {
+        ExtractedRecipe extracted = new ExtractedRecipe(true, "Bánh ngọt", "Bánh", null, DifficultyEnum.EASY, 10, null, 4,
+                List.of(),
+                List.of(new ExtractedRecipe.Ingredient("i1", "Bột mì", "g", new BigDecimal("200"), null)),
+                List.of(new ExtractedRecipe.Step(1, "Trộn", 5, null, RecipeStepType.PREPARATION, List.of(),
+                                List.of(new ExtractedRecipe.ItemRef("i1", new BigDecimal("150")))),
+                        new ExtractedRecipe.Step(2, "Nhồi", 5, null, RecipeStepType.PREPARATION, List.of(),
+                                List.of(new ExtractedRecipe.ItemRef("i1", null)))),
+                List.of());
+        persister().save(video.getId(), userId, extracted);
+        ArgumentCaptor<Iterable<RecipeStepIngredient>> links = ArgumentCaptor.forClass(Iterable.class);
+        verify(stepIngredientRepository).saveAll(links.capture());
+        List<BigDecimal> quantities = new ArrayList<>();
+        links.getValue().forEach(link -> quantities.add(link.getQuantity()));
+        assertThat(quantities).containsExactly(new BigDecimal("150"), null);
+    }
+
+    @Test
+    void SaveExtractedRecipe_SavesDiscrepanciesLinkedToRecipeIngredient() {
+        ExtractedRecipe base = persistable("Bánh ngọt", DifficultyEnum.EASY, "Bột mì", new BigDecimal("200"));
+        ExtractedRecipe extracted = new ExtractedRecipe(true, base.categoryName(), base.title(), base.description(),
+                base.difficulty(), base.prepTimeMinutes(), base.cookTimeMinutes(), base.servings(), base.tools(),
+                base.ingredients(), base.steps(),
+                List.of(new ExtractedRecipe.Discrepancy(ExtractionDiscrepancyType.INGREDIENT_QUANTITY,
+                                ExtractionDiscrepancyCause.VIDEO_INCONSISTENT, "i1", new BigDecimal("150"),
+                                new BigDecimal("200"), "Tổng: 00:30 - 150g", "Bột mì lệch"),
+                        new ExtractedRecipe.Discrepancy(ExtractionDiscrepancyType.PREP_TIME,
+                                ExtractionDiscrepancyCause.AI_ESTIMATE, null, new BigDecimal("5"),
+                                new BigDecimal("10"), null, "Thời gian lệch")));
+        persister().save(video.getId(), userId, extracted);
+
+        ArgumentCaptor<Iterable<RecipeExtractionDiscrepancy>> captor = ArgumentCaptor.forClass(Iterable.class);
+        verify(discrepancyRepository).saveAll(captor.capture());
+        List<RecipeExtractionDiscrepancy> saved = new ArrayList<>();
+        captor.getValue().forEach(saved::add);
+        RecipeIngredient flourLink = savedIngredients().get(0);
+        assertThat(saved).hasSize(2);
+        assertThat(saved.get(0).getRecipe().getId()).isEqualTo(recipeId);
+        assertThat(saved.get(0).getRecipeIngredient()).isSameAs(flourLink);
+        assertThat(saved.get(0).getType()).isEqualTo(ExtractionDiscrepancyType.INGREDIENT_QUANTITY);
+        assertThat(saved.get(0).getCause()).isEqualTo(ExtractionDiscrepancyCause.VIDEO_INCONSISTENT);
+        assertThat(saved.get(0).getEvidence()).isEqualTo("Tổng: 00:30 - 150g");
+        assertThat(saved.get(1).getRecipeIngredient()).isNull();
+        assertThat(saved.get(1).getMessage()).isEqualTo("Thời gian lệch");
+    }
+
+    @Test
+    void GetDiscrepancies_ReturnsSavedRowsForOwner() {
+        Recipe recipe = Recipe.builder().id(recipeId).user(User.builder().userId(userId).build()).build();
+        RecipeRepository recipes = mock(RecipeRepository.class);
+        when(recipes.findById(recipeId)).thenReturn(Optional.of(recipe));
+        RecipeIngredient link = RecipeIngredient.builder().id(UUID.randomUUID()).build();
+        when(discrepancyRepository.findByRecipe_IdOrderByCreatedAtAscIdAsc(recipeId)).thenReturn(List.of(
+                RecipeExtractionDiscrepancy.builder().id(UUID.randomUUID()).recipe(recipe).recipeIngredient(link)
+                        .type(ExtractionDiscrepancyType.INGREDIENT_QUANTITY).targetKey("i1").message("lệch").build()));
+        RecipeVideoExtractionServiceImpl owned = new RecipeVideoExtractionServiceImpl(properties, mediaRepository,
+                storage, gemini, sanitizer, matcher, mockPersister, recipeService, customerRepository,
+                loyaltyService, recipes, discrepancyRepository, jobs.repository, jobs.completer(mockPersister), jobs.dispatcher);
+
+        assertThat(owned.discrepancies(recipeId)).singleElement().satisfies(d -> {
+            assertThat(d.recipeIngredientId()).isEqualTo(link.getId());
+            assertThat(d.targetKey()).isEqualTo("i1");
+        });
+
+        recipe.setUser(User.builder().userId(UUID.randomUUID()).build());
+        assertCode(() -> owned.discrepancies(recipeId), RecipeErrorCode.RECIPE_ACCESS_DENIED);
+        assertCode(() -> owned.discrepancies(UUID.randomUUID()), RecipeErrorCode.RECIPE_NOT_FOUND);
+    }
+
+    @Test
+    void SaveExtractedRecipe_UTCID05() {
+        video.setStatus(MediaStatus.ATTACHED);
+        persister().save(video.getId(), userId, persistable("Bánh ngọt", DifficultyEnum.EASY, "Bột mì", new BigDecimal("200")));
+        assertThat(savedRecipe().getMedia()).isNull();
+    }
+
+    @Test
+    void SaveExtractedRecipe_UTCID06() {
+        when(categoryRepository.save(any())).thenAnswer(inv -> {
+            RecipeCategory created = inv.getArgument(0);
+            created.setId(UUID.randomUUID());
+            return created;
+        });
+        persister().save(video.getId(), userId, persistable("Pizza", DifficultyEnum.EASY, "Bột mì", new BigDecimal("200")));
+        ArgumentCaptor<RecipeCategory> created = ArgumentCaptor.forClass(RecipeCategory.class);
+        verify(categoryRepository).save(created.capture());
+        assertThat(created.getValue().getName()).isEqualTo("Khác");
+        assertThat(savedRecipe().getRecipeCategory().getId()).isEqualTo(created.getValue().getId());
+        assertThat(video.getStatus()).isEqualTo(MediaStatus.ATTACHED);
+    }
+
+    @Test
+    void SaveExtractedRecipe_UTCID07() {
+        ExtractedRecipePersister persister = persister();
+        when(userRepository.findById(userId)).thenReturn(Optional.empty());
+        assertCode(() -> persister.save(video.getId(), userId, persistable("Bánh ngọt", DifficultyEnum.EASY, "Bột mì", null)),
+                CommonErrorCode.UNAUTHENTICATED);
+        verify(recipeRepository, never()).save(any());
+        verify(recipeIngredientRepository, never()).saveAll(anyList());
+    }
+}
