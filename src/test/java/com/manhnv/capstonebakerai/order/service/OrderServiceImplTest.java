@@ -252,7 +252,7 @@ class OrderServiceImplTest {
 
     // UTCID02
     @Test
-    void createForCustomer_payos_shouldAwaitPaymentWithoutDeductingStock() {
+    void createForCustomer_payos_shouldReserveStockWithoutDeductingIt() {
         stubCustomer();
         stubUnit(unit(), product());
         stubRate(1000, BigDecimal.ZERO, PRICE_200K, new BigDecimal("5000"));
@@ -265,7 +265,23 @@ class OrderServiceImplTest {
         assertThat(saved.getStatus()).isEqualTo(OrderStatus.AWAITING_PAYMENT);
         verify(historyService).record(ORDER_ID, OrderHistoryAction.CREATED, null, OrderStatus.AWAITING_PAYMENT, null);
         verify(paymentService).createPending(ORDER_ID, PaymentMethod.PAYOS, saved.getTotal());
-        verifyNoInteractions(inventoryService, eventPublisher);
+        verify(inventoryService).prepareOrderReservation(eq(ORDER_ID), anyList());
+        verify(inventoryService, never()).deductForOrder(any(), anyList());
+        verifyNoInteractions(eventPublisher);
+    }
+
+    @Test
+    void markPaidOrderPending_replayedNotification_shouldDeductOnlyOnce() {
+        Order order = order(OrderStatus.AWAITING_PAYMENT);
+        when(orderRepository.findByIdForUpdate(ORDER_ID)).thenReturn(Optional.of(order));
+
+        service.markPaidOrderPending(ORDER_ID);
+        service.markPaidOrderPending(ORDER_ID);
+
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.PENDING);
+        verify(inventoryService).deductForOrder(eq(ORDER_ID), anyList());
+        verify(inventoryService, never()).prepareOrderReservation(any(), anyList());
+        verify(orderRepository).save(order);
     }
 
     // UTCID03
@@ -366,9 +382,9 @@ class OrderServiceImplTest {
 
     // UTCID09
     @Test
-    void createForCustomer_productInactive_shouldThrowNotAvailable() {
+    void createForCustomer_productDiscontinued_shouldThrowNotAvailable() {
         Product product = product();
-        product.setStatus(anyOtherThan(ProductStatus.ACTIVE));
+        product.setStatus(ProductStatus.DISCONTINUE);
         stubCustomer();
         stubUnit(unit(), product);
 
@@ -377,6 +393,22 @@ class OrderServiceImplTest {
                 .extracting("errorCode").isEqualTo(OrderErrorCode.PRODUCT_NOT_AVAILABLE);
 
         verify(orderRepository, never()).save(any(Order.class));
+    }
+
+    @Test
+    void createForCustomer_productStoredAsInactive_shouldUseCurrentStock() {
+        Product product = product();
+        product.setStatus(ProductStatus.INACTIVE);
+        stubCustomer();
+        stubUnit(unit(), product);
+        stubRate(1000, PRICE_200K, PRICE_200K, new BigDecimal("5000"));
+        stubSaveAssignsId();
+        stubEnrich();
+
+        service.createForCustomer(USER_ID, createRequest(PaymentMethod.COD, null));
+
+        assertThat(captureSavedOrder().getStatus()).isEqualTo(OrderStatus.PENDING);
+        verify(inventoryService).deductForOrder(eq(ORDER_ID), anyList());
     }
 
     // UTCID10
@@ -582,7 +614,7 @@ class OrderServiceImplTest {
     void cancelByCustomer_pendingOrder_shouldCancelAndRestock() {
         Order order = order(OrderStatus.PENDING);
         stubCustomer();
-        stubOrder(order);
+        when(orderRepository.findByIdForUpdate(ORDER_ID)).thenReturn(Optional.of(order));
         when(orderRepository.save(order)).thenReturn(order);
         stubEnrich();
 
@@ -607,7 +639,7 @@ class OrderServiceImplTest {
     void cancelByCustomer_confirmedOrder_shouldAlsoCancelShipment() {
         Order order = order(OrderStatus.CONFIRMED);
         stubCustomer();
-        stubOrder(order);
+        when(orderRepository.findByIdForUpdate(ORDER_ID)).thenReturn(Optional.of(order));
         when(orderRepository.save(order)).thenReturn(order);
         stubEnrich();
 
@@ -622,17 +654,19 @@ class OrderServiceImplTest {
 
     // UTCID03
     @Test
-    void cancelByCustomer_awaitingPayment_shouldNotRestockOrCancelShipment() {
+    void cancelByCustomer_awaitingPayment_shouldReleaseReservation() {
         Order order = order(OrderStatus.AWAITING_PAYMENT);
         stubCustomer();
-        stubOrder(order);
+        when(orderRepository.findByIdForUpdate(ORDER_ID)).thenReturn(Optional.of(order));
         when(orderRepository.save(order)).thenReturn(order);
         stubEnrich();
 
         service.cancelByCustomer(USER_ID, ORDER_ID, new CancelOrderRequest("Khong mua nua"));
 
         assertThat(order.getStatus()).isEqualTo(OrderStatus.CANCELLED);
-        verifyNoInteractions(inventoryService, shipmentService);
+        verify(inventoryService).releaseOrderReservation(ORDER_ID);
+        verify(inventoryService, never()).restockForOrder(any());
+        verifyNoInteractions(shipmentService);
         verify(voucherService).refund(ORDER_ID);
         verify(paymentService).onOrderCancelled(order);
     }
@@ -642,7 +676,7 @@ class OrderServiceImplTest {
     void cancelByCustomer_nullRequest_shouldCancelWithoutReason() {
         Order order = order(OrderStatus.PENDING);
         stubCustomer();
-        stubOrder(order);
+        when(orderRepository.findByIdForUpdate(ORDER_ID)).thenReturn(Optional.of(order));
         when(orderRepository.save(order)).thenReturn(order);
         stubEnrich();
 
@@ -660,7 +694,7 @@ class OrderServiceImplTest {
     void cancelByCustomer_notCancellableStatus_shouldThrowCannotCancel(OrderStatus status) {
         Order order = order(status);
         stubCustomer();
-        stubOrder(order);
+        when(orderRepository.findByIdForUpdate(ORDER_ID)).thenReturn(Optional.of(order));
 
         assertThatThrownBy(() -> service.cancelByCustomer(USER_ID, ORDER_ID, new CancelOrderRequest("x")))
                 .isInstanceOf(AppException.class)
@@ -677,7 +711,7 @@ class OrderServiceImplTest {
         Order other = order(OrderStatus.PENDING);
         other.setCustomer(otherCustomer());
         stubCustomer();
-        stubOrder(other);
+        when(orderRepository.findByIdForUpdate(ORDER_ID)).thenReturn(Optional.of(other));
 
         assertThatThrownBy(() -> service.cancelByCustomer(USER_ID, ORDER_ID, new CancelOrderRequest("x")))
                 .isInstanceOf(AppException.class)

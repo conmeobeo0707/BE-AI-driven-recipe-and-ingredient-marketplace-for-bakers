@@ -24,10 +24,13 @@ import org.springframework.data.domain.Pageable;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.*;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 
 @Service
 public class StockOutServiceImpl implements StockOutService {
+    private static final Duration ORDER_RESERVATION_DURATION = Duration.ofMinutes(15);
+
     private final StockOutNoteRepository notes;
     private final StockOutItemRepository items;
     private final StockLotRepository lots;
@@ -179,33 +182,55 @@ public class StockOutServiceImpl implements StockOutService {
             throw new AppException(WarehouseErrorCode.CONFLICT, "A cancelled sale stock-out already exists for this order");
         }
 
-        List<StockOutItemRequest> saleItems = reservation == null
-                ? expandOrderItems(orderItems)
-                : consumeReservation(reservation);
+        List<StockOutItemRequest> reservedItems = reservation == null ? List.of() : consumeReservation(reservation);
+        boolean useReservedLots = !reservedItems.isEmpty();
+        List<StockOutItemRequest> saleItems = useReservedLots ? reservedItems : expandOrderItems(orderItems);
         StockOutCreateRequest stockOutRequest = new StockOutCreateRequest(StockOutType.SALE, orderId,
                 "Sale order " + orderId, saleItems);
-        StockOutNote pendingNote = createPending(stockOutRequest, null, null, Map.of(), reservation != null);
+        StockOutNote pendingNote = createPending(stockOutRequest, null, null, Map.of(), useReservedLots);
         return postStockOut(pendingNote, null);
     }
 
     @Override
     @Transactional
     public void reserveForOrder(UUID orderId, List<StockLine> orderItems, LocalDateTime expiresAt) {
+        reserveForOrder(orderId, orderItems, expiresAt, false);
+    }
+
+    @Override
+    @Transactional
+    public LocalDateTime prepareOrderReservation(UUID orderId, List<StockLine> orderItems) {
+        LocalDateTime expiresAt = LocalDateTime.now().plus(ORDER_RESERVATION_DURATION).truncatedTo(ChronoUnit.SECONDS);
+        return reserveForOrder(orderId, orderItems, expiresAt, true);
+    }
+
+    private LocalDateTime reserveForOrder(UUID orderId, List<StockLine> orderItems, LocalDateTime expiresAt, boolean allowRenewal) {
         if (orderItems == null || orderItems.isEmpty()) throw WarehouseSupport.error("A sale order must contain items");
+        StockReservation existing = allowRenewal ? reservations.lockByOrderId(orderId).orElse(null) : null;
+        if (existing != null && isActive(existing, LocalDateTime.now())) return existing.getExpiresAt();
+
         List<StockOutItemRequest> orderLines = expandOrderItems(orderItems);
         support.lockProducts(orderLines.stream().map(StockOutItemRequest::productId).toList()).forEach(this::requireSaleProduct);
         LocalDateTime now = LocalDateTime.now();
         if (expiresAt == null || !expiresAt.isAfter(now)) throw WarehouseSupport.error("Reservation expiry must be in the future");
 
-        StockReservation existing = reservations.findByOrderId(orderId).orElse(null);
+        if (existing == null) existing = reservations.findByOrderId(orderId).orElse(null);
+        StockReservation reservation;
         if (existing != null) {
-            if (isActive(existing, now)) return;
-            throw new AppException(WarehouseErrorCode.CONFLICT, "Order reservation is no longer active");
+            if (isActive(existing, now)) return existing.getExpiresAt();
+            if (!allowRenewal || !isExpired(existing, now)) {
+                throw new AppException(WarehouseErrorCode.CONFLICT, "Order reservation is no longer active");
+            }
+            reservation = existing;
+            reservationItems.deleteAll(reservationItems
+                    .findByReservationReservationIdOrderByProductIdAscLotIdAsc(reservation.getReservationId()));
+        } else {
+            reservation = new StockReservation();
+            reservation.setOrderId(orderId);
         }
-
-        StockReservation reservation = new StockReservation();
-        reservation.setOrderId(orderId);
+        reservation.setStatus(StockReservationStatus.ACTIVE);
         reservation.setExpiresAt(expiresAt);
+        reservation.setUpdatedAt(now);
         reservations.save(reservation);
 
         List<StockReservationItem> allocations = new ArrayList<>();
@@ -231,15 +256,17 @@ public class StockOutServiceImpl implements StockOutService {
             }
         }
         reservationItems.saveAll(allocations);
+        return expiresAt;
     }
 
     @Override
     @Transactional
     public void releaseOrderReservation(UUID orderId) {
         reservations.lockByOrderId(orderId).ifPresent(reservation -> {
-            if (reservation.getStatus() != StockReservationStatus.ACTIVE) return;
+            if (reservation.getStatus() != StockReservationStatus.ACTIVE
+                    && reservation.getStatus() != StockReservationStatus.EXPIRED) return;
             LocalDateTime now = LocalDateTime.now();
-            reservation.setStatus(isActive(reservation, now) ? StockReservationStatus.RELEASED : StockReservationStatus.EXPIRED);
+            reservation.setStatus(StockReservationStatus.RELEASED);
             reservation.setUpdatedAt(now);
         });
     }
@@ -249,6 +276,11 @@ public class StockOutServiceImpl implements StockOutService {
                 .findByReservationReservationIdOrderByProductIdAscLotIdAsc(reservation.getReservationId());
         support.lockProducts(allocations.stream().map(StockReservationItem::getProductId).distinct().toList());
         LocalDateTime now = LocalDateTime.now();
+        if (isExpired(reservation, now)) {
+            reservation.setStatus(StockReservationStatus.EXPIRED);
+            reservation.setUpdatedAt(now);
+            return List.of();
+        }
         if (!isActive(reservation, now) || allocations.isEmpty()) {
             throw new AppException(WarehouseErrorCode.CONFLICT, "Order reservation is no longer active");
         }
@@ -260,6 +292,11 @@ public class StockOutServiceImpl implements StockOutService {
 
     private boolean isActive(StockReservation reservation, LocalDateTime now) {
         return reservation.getStatus() == StockReservationStatus.ACTIVE && reservation.getExpiresAt().isAfter(now);
+    }
+
+    private boolean isExpired(StockReservation reservation, LocalDateTime now) {
+        return reservation.getStatus() == StockReservationStatus.EXPIRED
+                || (reservation.getStatus() == StockReservationStatus.ACTIVE && !reservation.getExpiresAt().isAfter(now));
     }
 
     private BigDecimal unreservedQuantity(StockLot lot, LocalDateTime now, UUID excludedNoteId, UUID excludedStocktakeId) {
