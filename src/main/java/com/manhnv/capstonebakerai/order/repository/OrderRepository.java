@@ -3,9 +3,11 @@ package com.manhnv.capstonebakerai.order.repository;
 import com.manhnv.capstonebakerai.order.entity.Order;
 import com.manhnv.capstonebakerai.order.enums.OrderStatus;
 import com.manhnv.capstonebakerai.report.dto.response.RevenueMonthRow;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -28,6 +30,10 @@ public interface OrderRepository extends JpaRepository<Order, UUID>, JpaSpecific
 
     @EntityGraph(attributePaths = {"items", "customer"})
     Optional<Order> findWithItemsById(UUID id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select o from Order o where o.id = :id")
+    Optional<Order> findByIdForUpdate(@Param("id") UUID id);
 
     List<Order> findByStatusAndDeliveredAtGreaterThanEqualAndDeliveredAtLessThan(OrderStatus status, LocalDateTime from, LocalDateTime to);
 

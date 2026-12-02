@@ -2,6 +2,7 @@ package com.manhnv.capstonebakerai.common.exception;
 
 import com.manhnv.capstonebakerai.common.response.ApiResponse;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -33,7 +34,11 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Object>> handleAppException(AppException exception) {
         ErrorCode errorCode = exception.getErrorCode();
 
-        return ResponseEntity.status(errorCode.getHttpStatus())
+        ResponseEntity.BodyBuilder response = ResponseEntity.status(errorCode.getHttpStatus());
+        if (exception instanceof RetryLaterException retryLater) {
+            response.header(HttpHeaders.RETRY_AFTER, String.valueOf(retryLater.retryAfterSeconds()));
+        }
+        return response
                 .body(ApiResponse.error(errorCode.getCode(), exception.getMessage(), exception.getData()));
     }
 

@@ -27,7 +27,8 @@ public enum RecipeErrorCode implements ErrorCode {
     STEP_DURATION_MISMATCH("Total step duration must equal the recipe time", HttpStatus.BAD_REQUEST),
     STEP_ITEM_NOT_IN_RECIPE("Step item is not part of the recipe", HttpStatus.BAD_REQUEST),
     RECIPE_ITEM_USED_BY_STEPS("Item is still used by steps of this recipe", HttpStatus.BAD_REQUEST),
-    RECIPE_QUANTITY_BELOW_STEP_USAGE("Recipe quantity is less than the quantity used by steps", HttpStatus.BAD_REQUEST);
+    RECIPE_QUANTITY_BELOW_STEP_USAGE("Recipe quantity is less than the quantity used by steps", HttpStatus.BAD_REQUEST),
+    RECIPE_PDF_EXPORT_FAILED("Could not export recipe to PDF", HttpStatus.INTERNAL_SERVER_ERROR);
 
     private final String message;
     private final HttpStatus httpStatus;

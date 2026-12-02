@@ -16,6 +16,10 @@ import java.util.UUID;
 public interface PaymentRepository  extends JpaRepository<Payment, UUID> {
     Optional<Payment> findByOrderId(UUID orderId);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from Payment p where p.orderId = :orderId")
+    Optional<Payment> findByOrderIdForUpdate(UUID orderId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)       // chống 2 webhook trùng chạy song song
     @Query("select p from Payment p where p.externalId = :externalId")
     Optional<Payment> findByExternalIdForUpdate(String externalId);

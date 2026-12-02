@@ -26,6 +26,7 @@ public interface StockOutService {
     StockOutNote disposeExpiredLot(UUID lotId);
     List<PendingLotDisposal> pendingExpiredLotDisposals();
     void reserveForOrder(UUID orderId, List<StockLine> lines, LocalDateTime expiresAt);
+    LocalDateTime prepareOrderReservation(UUID orderId, List<StockLine> lines);
     void releaseOrderReservation(UUID orderId);
     StockOutNote processSaleOrder(UUID orderId, List<StockLine> orderItems);
     void cancelSaleOrder(UUID orderId);

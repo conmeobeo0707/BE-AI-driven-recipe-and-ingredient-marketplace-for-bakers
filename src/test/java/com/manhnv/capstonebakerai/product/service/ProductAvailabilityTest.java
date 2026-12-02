@@ -72,6 +72,7 @@ class ProductAvailabilityTest {
         UUID productId = UUID.randomUUID();
         var product = new Product();
         product.setProductId(productId);
+        product.setStatus(ProductStatus.INACTIVE);
         var bag = new ProductUnit();
         bag.setConversionFactor(new BigDecimal("5"));
         bag.setWeightGram(5000);
@@ -84,13 +85,27 @@ class ProductAvailabilityTest {
         when(units.findByProductId(productId)).thenReturn(List.of(bag, smallPack));
         when(lots.sumSaleableQuantity(eq(productId), any(), any())).thenReturn(new BigDecimal("2"));
 
-        assertEquals(ProductStatus.INACTIVE, service.get(productId).status());
+        var unavailable = service.get(productId);
+        assertEquals(ProductStatus.INACTIVE, unavailable.status());
+        assertEquals(BigDecimal.ZERO, unavailable.units().getFirst().availableQuantity());
 
         smallPack.setSale(true);
-        assertEquals(ProductStatus.ACTIVE, service.get(productId).status());
+        var available = service.get(productId);
+        assertEquals(ProductStatus.ACTIVE, available.status());
+        assertEquals(BigDecimal.ZERO, available.units().getFirst().availableQuantity());
+        assertEquals(new BigDecimal("2"), available.units().get(1).availableQuantity());
+        assertEquals(ProductStatus.INACTIVE, product.getStatus());
+
+        when(lots.sumSaleableQuantity(eq(productId), any(), any())).thenReturn(new BigDecimal("12"));
+        var replenished = service.get(productId);
+        assertEquals(ProductStatus.ACTIVE, replenished.status());
+        assertEquals(new BigDecimal("2"), replenished.units().getFirst().availableQuantity());
+        assertEquals(new BigDecimal("12"), replenished.units().get(1).availableQuantity());
 
         product.setStatus(ProductStatus.DISCONTINUE);
-        assertEquals(ProductStatus.DISCONTINUE, service.get(productId).status());
+        var discontinued = service.get(productId);
+        assertEquals(ProductStatus.DISCONTINUE, discontinued.status());
+        assertEquals(BigDecimal.ZERO, discontinued.units().get(1).availableQuantity());
     }
 
     @Test

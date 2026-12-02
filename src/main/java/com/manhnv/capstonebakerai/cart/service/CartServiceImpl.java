@@ -15,8 +15,10 @@ import com.manhnv.capstonebakerai.product.dtos.ProductResponse;
 import com.manhnv.capstonebakerai.product.entities.Product;
 import com.manhnv.capstonebakerai.product.enums.ProductStatus;
 import com.manhnv.capstonebakerai.product.entities.ProductUnit;
+import com.manhnv.capstonebakerai.product.entities.UnitStatus;
 import com.manhnv.capstonebakerai.product.repository.ProductRepository;
 import com.manhnv.capstonebakerai.product.repository.ProductUnitRepository;
+import com.manhnv.capstonebakerai.product.service.ProductService;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
@@ -37,6 +39,7 @@ public class CartServiceImpl implements CartService{
     ProductRepository productRepository;
     ProductUnitRepository productUnitRepository;
     CartMapper cartMapper;
+    ProductService productService;
 
     @Override
     @Transactional
@@ -52,30 +55,26 @@ public class CartServiceImpl implements CartService{
         Product product = productRepository.findById(request.productId())
                 .orElseThrow(() -> new AppException(CartErrorCode.CART_PRODUCT_NOT_FOUND));
 
-        if (product.getStatus() == ProductStatus.DISCONTINUE) {
-            throw new AppException(CartErrorCode.CART_PRODUCT_NOT_FOUND);
-        }
+        requireSaleProduct(product);
 
         ProductUnit unit = productUnitRepository.findById(request.uomId())
                 .orElseThrow(() -> new AppException(CartErrorCode.CART_UNIT_NOT_FOUND));
-
-        if (!unit.getProductId().equals(product.getProductId())
-        || !unit.isSale()) {
-            throw new AppException(CartErrorCode.CART_UNIT_NOT_AVAILABLE);
-        }
+        BigDecimal conversionFactor = requireSaleUnit(product, unit);
 
         CartItem item = cartItemRepository
                 .findExisting(cart.getId(), product.getProductId(), unit.getUnitId())
                 .orElse(null);
 
+        BigDecimal quantity = item == null ? request.quantity() : item.getQuantity().add(request.quantity());
+        requireAvailableQuantity(product, conversionFactor, quantity);
         if (item != null) {
-            item.setQuantity(item.getQuantity().add(request.quantity()));
+            item.setQuantity(quantity);
         } else {
             item = CartItem.builder()
                     .cart(cart)
                     .product(product)
                     .uom(unit)
-                    .quantity(request.quantity())
+                    .quantity(quantity)
                     .build();
         }
         cartItemRepository.save(item);
@@ -87,6 +86,10 @@ public class CartServiceImpl implements CartService{
     @Transactional
     public CartResponse updateQuantity(UUID userId, UUID itemId, UpdateCartItemQuantityRequest request) {
         CartItem item = findItemOrThrow(userId, itemId);
+        Product product = item.getProduct();
+        requireSaleProduct(product);
+        BigDecimal conversionFactor = requireSaleUnit(product, item.getUom());
+        requireAvailableQuantity(product, conversionFactor, request.quantity());
         item.setQuantity(request.quantity());
         cartItemRepository.save(item);
         return buildResponse(item.getCart());
@@ -112,6 +115,30 @@ public class CartServiceImpl implements CartService{
     private CartItem findItemOrThrow(UUID userId, UUID itemId) {
         return cartItemRepository.findByIdAndCartUserId(itemId, userId)
                 .orElseThrow(() -> new AppException(CartErrorCode.CART_ITEM_NOT_FOUND));
+    }
+
+    private void requireSaleProduct(Product product) {
+        if (product.getStatus() == ProductStatus.DISCONTINUE) {
+            throw new AppException(CartErrorCode.CART_PRODUCT_NOT_FOUND);
+        }
+    }
+
+    private BigDecimal requireSaleUnit(Product product, ProductUnit unit) {
+        BigDecimal factor = unit.getConversionFactor();
+        if (!product.getProductId().equals(unit.getProductId()) || !unit.isSale()
+                || unit.getStatus() != UnitStatus.ACTIVE || unit.getWeightGram() == null || unit.getWeightGram() <= 0
+                || factor == null || factor.signum() <= 0) {
+            throw new AppException(CartErrorCode.CART_UNIT_NOT_AVAILABLE);
+        }
+        return factor;
+    }
+
+    private void requireAvailableQuantity(Product product, BigDecimal conversionFactor, BigDecimal quantity) {
+        ProductResponse availability = productService.get(product.getProductId());
+        BigDecimal required = quantity.max(BigDecimal.ONE).multiply(conversionFactor);
+        if (availability.saleableQuantity().compareTo(required) < 0) {
+            throw new AppException(CartErrorCode.CART_INSUFFICIENT_STOCK);
+        }
     }
 
     private CartResponse buildResponse(Cart cart) {

@@ -16,6 +16,8 @@ import com.manhnv.capstonebakerai.payment.exception.PaymentErrorCode;
 import com.manhnv.capstonebakerai.payment.repository.PaymentRepository;
 import com.manhnv.capstonebakerai.receipt.enums.ReceiptCategoryType;
 import com.manhnv.capstonebakerai.receipt.service.ReceiptVoucherService;
+import com.manhnv.capstonebakerai.warehouse.dto.StockLine;
+import com.manhnv.capstonebakerai.warehouse.service.InventoryService;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
@@ -35,6 +37,7 @@ import vn.payos.model.webhooks.WebhookData;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -48,6 +51,7 @@ public class PaymentServiceImpl implements PaymentService {
     OrderRepository orderRepository;
     CustomerRepository customerRepository;
     ReceiptVoucherService receiptVoucherService;
+    InventoryService inventoryService;
     ApplicationEventPublisher eventPublisher;
     PayOS payOS;
 
@@ -74,10 +78,10 @@ public class PaymentServiceImpl implements PaymentService {
     public PayosLinkResponse createPayosLink(UUID userId, UUID orderId) {
         Customer customer = customerRepository.findByUserId(userId)
                 .orElseThrow(() -> new AppException(OrderErrorCode.CUSTOMER_NOT_FOUND));
-        Order order = orderRepository.findById(orderId)
+        Order order = orderRepository.findByIdForUpdate(orderId)
                 .filter(o -> o.getCustomer().getId().equals(customer.getId()))
                 .orElseThrow(() -> new AppException(OrderErrorCode.ORDER_NOT_FOUND));
-        Payment payment = paymentRepository.findByOrderId(orderId)
+        Payment payment = paymentRepository.findByOrderIdForUpdate(orderId)
                 .orElseThrow(() -> new AppException(PaymentErrorCode.PAYMENT_NOT_FOUND));
 
         if (payment.getMethod() != PaymentMethod.PAYOS) throw new AppException(PaymentErrorCode.PAYMENT_NOT_PAYOS);
@@ -112,6 +116,9 @@ public class PaymentServiceImpl implements PaymentService {
             }
         }
 
+        LocalDateTime expiresAt = inventoryService.prepareOrderReservation(orderId, order.getItems().stream()
+                .map(item -> new StockLine(item.getProductId(), item.getProductUnitId(), item.getQuantity()))
+                .toList());
         long orderCode = System.currentTimeMillis() * 1000 + ThreadLocalRandom.current().nextInt(1000);
         try {
             CreatePaymentLinkResponse res = payOS.paymentRequests().create(
@@ -121,6 +128,7 @@ public class PaymentServiceImpl implements PaymentService {
                             .description("Thanh toán " + order.getCode())   // PayOS giới hạn ~25 ký tự
                             .returnUrl(returnUrl)
                             .cancelUrl(cancelUrl)
+                            .expiredAt(expiresAt.atZone(ZoneId.systemDefault()).toEpochSecond())
                             .build());
             payment.setExternalId(String.valueOf(orderCode));
             payment.setCheckoutUrl(res.getCheckoutUrl());
@@ -149,11 +157,16 @@ public class PaymentServiceImpl implements PaymentService {
 
         if (payment.getStatus() != PaymentStatus.PENDING) {
             log.info("Payment [{}] already {}, skip", payment.getId(), payment.getStatus());
+            if (payment.getStatus() == PaymentStatus.PAID && PAYOS_SUCCESS_CODE.equals(data.getCode())
+                    && payment.getAmount().longValue() == data.getAmount()) {
+                eventPublisher.publishEvent(new PaymentPaidEvent(payment.getOrderId()));
+            }
             return true;
         }
         if (!PAYOS_SUCCESS_CODE.equals(data.getCode())) {
             payment.setStatus(PaymentStatus.FAILED);
             paymentRepository.save(payment);
+            inventoryService.releaseOrderReservation(payment.getOrderId());
             return true;
         }
         if (payment.getAmount().longValue() != data.getAmount()) {
@@ -192,7 +205,7 @@ public class PaymentServiceImpl implements PaymentService {
     @Override
     @Transactional
     public void onOrderCancelled(Order order) {
-        paymentRepository.findByOrderId(order.getId()).ifPresent(p -> {
+        paymentRepository.findByOrderIdForUpdate(order.getId()).ifPresent(p -> {
             if (p.getStatus() == PaymentStatus.PENDING) {
                 if (!closePayosLink(p)) {
                     // Không đóng được link: KHÔNG đánh FAILED, để webhook còn ghi nhận nếu khách trả tiền

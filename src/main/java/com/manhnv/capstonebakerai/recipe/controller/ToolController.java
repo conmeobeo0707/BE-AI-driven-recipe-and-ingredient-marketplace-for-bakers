@@ -19,6 +19,12 @@ import org.springframework.data.web.SortDefault;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import com.manhnv.capstonebakerai.recipe.excel.catalog.CatalogExcelSupport;
+import com.manhnv.capstonebakerai.recipe.excel.catalog.ToolExcelService;
+import com.manhnv.capstonebakerai.recipe.excel.catalog.dto.CatalogImportResultResponse;
+import org.springframework.http.MediaType;
+import org.springframework.web.multipart.MultipartFile;
+
 import java.util.UUID;
 
 @RestController
@@ -27,6 +33,7 @@ import java.util.UUID;
 public class ToolController {
 
     private final ToolService toolService;
+    private final ToolExcelService toolExcelService;
 
     @Operation(summary = "Lấy danh sách tools (search + pagination + sorting)", description = """
             status mặc định PUBLISHED. status=AI_GENERATED là danh sách chờ duyệt, chỉ ADMIN/MANAGER/BAKER_STAFF xem được.
@@ -57,6 +64,27 @@ public class ToolController {
     @PostMapping
     public ResponseEntity<ApiResponse<ToolResponse>> create(@Valid @RequestBody ToolRequest request) {
         return ResponseEntity.ok(ApiResponse.success(toolService.create(request)));
+    }
+
+    @Operation(summary = "Tải file Excel mẫu để import dụng cụ",
+            description = "Sheet NhapLieu có cột Tên. Sheet DuLieuHienCo liệt kê dụng cụ đang có để tham khảo.")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'BAKER_STAFF')")
+    @GetMapping("/import-template")
+    public ResponseEntity<byte[]> downloadImportTemplate() {
+        return CatalogExcelSupport.download(ToolExcelService.SPEC.fileName(), toolExcelService.buildTemplate());
+    }
+
+    @Operation(summary = "Import dụng cụ từ file Excel", description = """
+            Chỉ thêm mới, không sửa hay xoá dữ liệu cũ. Tên đã có thì bỏ qua (SKIPPED);
+            dụng cụ AI_GENERATED trùng tên thì được duyệt (PUBLISHED). dryRun=true chỉ kiểm tra, không lưu.
+            Có lỗi thì trả 400 kèm danh sách lỗi theo dòng và không lưu gì.
+            """)
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'BAKER_STAFF')")
+    @PostMapping(value = "/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<ApiResponse<CatalogImportResultResponse>> importExcel(
+            @RequestPart("file") MultipartFile file,
+            @RequestParam(defaultValue = "false") boolean dryRun) {
+        return ResponseEntity.ok(ApiResponse.success(toolExcelService.importFile(file, dryRun)));
     }
 
     @Operation(summary = "Cập nhật tool", description = "Request body: name bắt buộc. Đây là cập nhật toàn bộ, không phải partial update.")
