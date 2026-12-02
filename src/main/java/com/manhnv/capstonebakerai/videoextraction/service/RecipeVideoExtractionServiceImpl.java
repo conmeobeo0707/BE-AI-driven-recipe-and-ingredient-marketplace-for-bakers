@@ -77,7 +77,7 @@ public class RecipeVideoExtractionServiceImpl implements RecipeVideoExtractionSe
 
         Optional<RecipeVideoExtractionJob> existing = reusableJob(activeKey);
         if (existing.isPresent()) {
-            return toResponse(existing.get());
+            return toResponse(existing.get(), true);
         }
 
         RecipeVideoExtractionJob job;
@@ -91,7 +91,7 @@ public class RecipeVideoExtractionServiceImpl implements RecipeVideoExtractionSe
                     .build());
         } catch (DataIntegrityViolationException exception) {
             return jobRepository.findByActiveKey(activeKey)
-                    .map(this::toResponse)
+                    .map(found -> toResponse(found, true))
                     .orElseThrow(() -> exception);
         }
 
@@ -113,13 +113,13 @@ public class RecipeVideoExtractionServiceImpl implements RecipeVideoExtractionSe
             fail(jobId, RecipeVideoExtractionErrorCode.EXTRACTION_BUSY, true);
             throw new AppException(RecipeVideoExtractionErrorCode.EXTRACTION_BUSY);
         }
-        return toResponse(job);
+        return toResponse(job, false);
     }
 
     @Override
     public RecipeVideoExtractionJobResponse getJob(UUID jobId) {
         return jobRepository.findByIdAndUserId(jobId, SecurityUtils.getCurrentUserId())
-                .map(this::toResponse)
+                .map(found -> toResponse(found, false))
                 .orElseThrow(() -> new AppException(RecipeVideoExtractionErrorCode.JOB_NOT_FOUND));
     }
 
@@ -184,7 +184,7 @@ public class RecipeVideoExtractionServiceImpl implements RecipeVideoExtractionSe
         return existing;
     }
 
-    private RecipeVideoExtractionJobResponse toResponse(RecipeVideoExtractionJob job) {
+    private RecipeVideoExtractionJobResponse toResponse(RecipeVideoExtractionJob job, boolean reused) {
         RecipeVideoExtractionSaveResponse result = null;
         if (job.getStatus() == RecipeVideoExtractionJobStatus.SUCCEEDED && job.getRecipeId() != null
                 && recipeRepository.existsById(job.getRecipeId())) {
@@ -200,6 +200,7 @@ public class RecipeVideoExtractionServiceImpl implements RecipeVideoExtractionSe
                 job.getErrorMessage(),
                 job.getCreatedAt(),
                 job.getFinishedAt(),
+                reused,
                 result);
     }
 

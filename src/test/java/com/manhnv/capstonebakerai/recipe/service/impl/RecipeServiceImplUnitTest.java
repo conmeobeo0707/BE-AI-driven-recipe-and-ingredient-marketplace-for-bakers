@@ -841,7 +841,31 @@ class RecipeServiceImplUnitTest {
     void SearchRecipes_HiddenIncludedForRecipeManagers() {
         TestAuth.login(userB, "ROLE_ADMIN");
         search(null, null, null, null, null, 1);
-        verify(cb, never()).notEqual(any(Expression.class), any(Object.class));
+        verify(cb, never()).notEqual(any(Expression.class), eq(RecipeStatus.HIDDEN));
+    }
+
+    @Test
+    void SearchRecipes_PersonalExcludedForAnonymous() {
+        search(null, null, null, null, null, 1);
+        verify(cb).notEqual(any(Expression.class), eq(RecipeStatus.PERSONAL));
+        verify(cb, never()).or(any(), any());
+    }
+
+    @Test
+    void SearchRecipes_PersonalOnlyOwnForCustomer() {
+        TestAuth.login(userA, "ROLE_CUSTOMER");
+        search(null, null, null, null, null, 1);
+        verify(cb).notEqual(any(Expression.class), eq(RecipeStatus.PERSONAL));
+        verify(cb).equal(any(Expression.class), eq(userA));
+        verify(cb).or(any(), any());
+    }
+
+    @Test
+    void SearchRecipes_PersonalOnlyOwnForRecipeManagers() {
+        TestAuth.login(userB, "ROLE_ADMIN");
+        search(null, null, null, null, null, 1);
+        verify(cb).notEqual(any(Expression.class), eq(RecipeStatus.PERSONAL));
+        verify(cb).equal(any(Expression.class), eq(userB));
     }
 
     @Test

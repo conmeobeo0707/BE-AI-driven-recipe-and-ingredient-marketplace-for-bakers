@@ -110,6 +110,14 @@ public class RecipeServiceImpl implements RecipeService {
         return recipe.getUser().getUserId().equals(SecurityUtils.getCurrentUserId());
     }
 
+    private static UUID currentUserIdOrNull() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || !(auth.getPrincipal() instanceof Jwt)) {
+            return null;
+        }
+        return SecurityUtils.getCurrentUserId();
+    }
+
     private static final Set<String> RECIPE_MANAGER_ROLES =
             Set.of("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_BAKER_STAFF");
 
@@ -406,11 +414,20 @@ public class RecipeServiceImpl implements RecipeService {
             Pageable pageable
     ) {
         boolean canSeeHidden = hasAnyRole(RECIPE_MANAGER_ROLES);
+        UUID currentUserId = currentUserIdOrNull();
         Specification<Recipe> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
 
             if (!canSeeHidden) {
                 predicates.add(cb.notEqual(root.get("recipeStatus"), RecipeStatus.HIDDEN));
+            }
+
+            // PERSONAL recipes are private to their owner, same rule as ensureCanView (getById).
+            Predicate notPersonal = cb.notEqual(root.get("recipeStatus"), RecipeStatus.PERSONAL);
+            if (currentUserId == null) {
+                predicates.add(notPersonal);
+            } else {
+                predicates.add(cb.or(notPersonal, cb.equal(root.get("user").get("userId"), currentUserId)));
             }
 
             if (userId != null) {

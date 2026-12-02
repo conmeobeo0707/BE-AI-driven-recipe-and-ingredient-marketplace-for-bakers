@@ -42,7 +42,7 @@ public class CustomerRecipeVideoExtractionController {
                     SUCCEEDED: result giống response cũ của API này (recipe + discrepancies).
                     FAILED: errorCode/errorMessage là các mã lỗi AI bên dưới (AI_TIMEOUT, AI_UNAVAILABLE, NOT_A_RECIPE...).
                     Idempotent theo mediaId: gửi lại cùng mediaId khi job đang chạy hoặc đã thành công trả lại đúng job đó,
-                    không trừ điểm lần hai. Job FAILED thì gửi lại sẽ tạo job mới (và trừ điểm lại).
+                    không trừ điểm lần hai; response vẫn là 202 và có reused=true (job mới tạo thì reused=false). Job FAILED thì gửi lại sẽ tạo job mới (và trừ điểm lại).
                     Lỗi kiểm tra video, không đủ điểm (402) và hàng đợi đầy (EXTRACTION_BUSY, 503) vẫn trả ngay trong request này.
                     Job quá app.recipe-video-extraction.job-timeout (mặc định 30 phút) bị đánh FAILED với AI_TIMEOUT và hoàn điểm.
                     Lưu recipe (status PERSONAL), recipe_steps, recipe_ingredients, recipe_tools, recipe_extraction_discrepancy.
@@ -79,7 +79,9 @@ public class CustomerRecipeVideoExtractionController {
             description = """
                     Role CUSTOMER, chỉ người tạo job (job của người khác trả 404 JOB_NOT_FOUND).
                     PENDING/PROCESSING: tiếp tục polling. SUCCEEDED: result có recipe + discrepancies.
-                    FAILED: errorCode/errorMessage; điểm đã được hoàn trừ khi lỗi là AI_REFUSED hoặc NOT_A_RECIPE.
+                    FAILED: errorCode/errorMessage; điểm được hoàn cho mọi lỗi, trừ AI_REFUSED và NOT_A_RECIPE (giữ điểm).
+                    Job quá job-timeout bị đánh FAILED với AI_TIMEOUT và hoàn điểm đúng một lần.
+                    Job của người khác hoặc không tồn tại trả 404 JOB_NOT_FOUND. Field reused luôn false ở endpoint này.
                     """
     )
     public ApiResponse<RecipeVideoExtractionJobResponse> getJob(@PathVariable UUID jobId) {

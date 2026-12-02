@@ -9,7 +9,7 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 @JsonInclude(JsonInclude.Include.ALWAYS)
-@JsonPropertyOrder({"jobId", "mediaId", "status", "recipeId", "errorCode", "errorMessage", "createdAt", "finishedAt", "result"})
+@JsonPropertyOrder({"jobId", "mediaId", "status", "recipeId", "errorCode", "errorMessage", "createdAt", "finishedAt", "reused", "result"})
 public record RecipeVideoExtractionJobResponse(
         UUID jobId,
         UUID mediaId,
@@ -21,6 +21,8 @@ public record RecipeVideoExtractionJobResponse(
         String errorMessage,
         LocalDateTime createdAt,
         LocalDateTime finishedAt,
+        @Schema(description = "true khi POST trả lại job đã có (cùng mediaId đang chạy hoặc đã SUCCEEDED), không tạo job mới và không trừ điểm. Luôn false ở GET job")
+        boolean reused,
         @Schema(description = "Chỉ có khi SUCCEEDED; giống response cũ của POST (recipe + discrepancies)")
         RecipeVideoExtractionSaveResponse result
 ) {
