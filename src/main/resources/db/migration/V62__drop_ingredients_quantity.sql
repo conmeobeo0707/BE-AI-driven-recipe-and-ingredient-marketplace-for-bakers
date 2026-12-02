@@ -1,0 +1,1 @@
+ALTER TABLE IF EXISTS ingredients DROP COLUMN IF EXISTS quantity;
