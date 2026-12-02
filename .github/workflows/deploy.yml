@@ -1,7 +1,7 @@
 name: Deploy to Cloud Run
 
 on:
-  push:
+  merge_group:
     branches: [master]
 
 permissions:
