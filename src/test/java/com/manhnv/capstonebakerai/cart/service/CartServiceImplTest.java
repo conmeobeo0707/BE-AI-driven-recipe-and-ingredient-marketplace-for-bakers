@@ -6,14 +6,18 @@ import com.manhnv.capstonebakerai.cart.dto.response.CartItemResponse;
 import com.manhnv.capstonebakerai.cart.dto.response.CartResponse;
 import com.manhnv.capstonebakerai.cart.entity.Cart;
 import com.manhnv.capstonebakerai.cart.entity.CartItem;
+import com.manhnv.capstonebakerai.cart.exception.CartErrorCode;
 import com.manhnv.capstonebakerai.cart.mapper.CartMapper;
 import com.manhnv.capstonebakerai.cart.repository.CartItemRepository;
 import com.manhnv.capstonebakerai.cart.repository.CartRepository;
 import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.product.dtos.ProductResponse;
 import com.manhnv.capstonebakerai.product.entities.Product;
 import com.manhnv.capstonebakerai.product.entities.ProductUnit;
+import com.manhnv.capstonebakerai.product.entities.UnitStatus;
 import com.manhnv.capstonebakerai.product.repository.ProductRepository;
 import com.manhnv.capstonebakerai.product.repository.ProductUnitRepository;
+import com.manhnv.capstonebakerai.product.service.ProductService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -38,6 +42,7 @@ public class CartServiceImplTest {
     @Mock CartItemRepository cartItemRepository;
     @Mock ProductRepository productRepository;
     @Mock ProductUnitRepository productUnitRepository;
+    @Mock ProductService productService;
     @Mock CartMapper cartMapper;
 
     @InjectMocks CartServiceImpl cartService;
@@ -58,6 +63,15 @@ public class CartServiceImplTest {
         unit = mock(ProductUnit.class);
     }
 
+    private void stubAvailability(String saleableQuantity) {
+        when(unit.getStatus()).thenReturn(UnitStatus.ACTIVE);
+        when(unit.getWeightGram()).thenReturn(5000);
+        when(unit.getConversionFactor()).thenReturn(new BigDecimal("5"));
+        ProductResponse availability = mock(ProductResponse.class);
+        when(availability.saleableQuantity()).thenReturn(new BigDecimal(saleableQuantity));
+        when(productService.get(productId)).thenReturn(availability);
+    }
+
     // UTCID01
     @Test
     void addItem_newItem_shouldCreateItemWithRequestedQuantity() {
@@ -71,6 +85,7 @@ public class CartServiceImplTest {
         when(unit.getProductId()).thenReturn(productId);
         when(unit.isSale()).thenReturn(true);
         when(unit.getUnitId()).thenReturn(unitId);
+        stubAvailability("10");
         when(cartItemRepository.findExisting(cartId, productId, unitId)).thenReturn(Optional.empty());
         when(cartItemRepository.findAllByCartId(cartId)).thenReturn(List.of());
 
@@ -95,6 +110,7 @@ public class CartServiceImplTest {
         when(unit.getProductId()).thenReturn(productId);
         when(unit.isSale()).thenReturn(true);
         when(unit.getUnitId()).thenReturn(unitId);
+        stubAvailability("25");
         when(cartItemRepository.findExisting(cartId, productId, unitId)).thenReturn(Optional.of(existing));
         when(cartItemRepository.findAllByCartId(cartId)).thenReturn(List.of());
 
@@ -118,6 +134,7 @@ public class CartServiceImplTest {
         when(unit.getProductId()).thenReturn(productId);
         when(unit.isSale()).thenReturn(true);
         when(unit.getUnitId()).thenReturn(unitId);
+        stubAvailability("5");
         when(cartItemRepository.findExisting(cartId, productId, unitId)).thenReturn(Optional.empty());
         when(cartItemRepository.findAllByCartId(cartId)).thenReturn(List.of());
 
@@ -125,6 +142,27 @@ public class CartServiceImplTest {
 
         verify(cartRepository).save(any(Cart.class));
         verify(cartItemRepository).save(any(CartItem.class));
+    }
+
+    @Test
+    void addItem_combinedQuantityAboveStock_shouldLeaveExistingItemUnchanged() {
+        CartItem existing = CartItem.builder().quantity(new BigDecimal("2")).build();
+        when(cartRepository.findByUserId(userId)).thenReturn(Optional.of(cart));
+        when(cart.getId()).thenReturn(cartId);
+        when(productRepository.findById(productId)).thenReturn(Optional.of(product));
+        when(productUnitRepository.findById(unitId)).thenReturn(Optional.of(unit));
+        when(product.getProductId()).thenReturn(productId);
+        when(unit.getProductId()).thenReturn(productId);
+        when(unit.isSale()).thenReturn(true);
+        when(unit.getUnitId()).thenReturn(unitId);
+        when(cartItemRepository.findExisting(cartId, productId, unitId)).thenReturn(Optional.of(existing));
+        stubAvailability("10");
+
+        assertThatThrownBy(() -> cartService.addItem(userId, new AddCartItemRequest(productId, unitId, BigDecimal.ONE)))
+                .isInstanceOf(AppException.class)
+                .extracting("errorCode").isEqualTo(CartErrorCode.CART_INSUFFICIENT_STOCK);
+        assertThat(existing.getQuantity()).isEqualByComparingTo("2");
+        verify(cartItemRepository, never()).save(any());
     }
 
     // UTCID04
@@ -275,10 +313,16 @@ public class CartServiceImplTest {
         UpdateCartItemQuantityRequest request = new UpdateCartItemQuantityRequest(new BigDecimal("5"));
         CartItem item = CartItem.builder()
                 .cart(cart)
+                .product(product)
+                .uom(unit)
                 .quantity(new BigDecimal("2"))
                 .build();
 
         when(cartItemRepository.findByIdAndCartUserId(itemId, userId)).thenReturn(Optional.of(item));
+        when(product.getProductId()).thenReturn(productId);
+        when(unit.getProductId()).thenReturn(productId);
+        when(unit.isSale()).thenReturn(true);
+        stubAvailability("25");
         when(cart.getId()).thenReturn(cartId);
         when(cartItemRepository.findAllByCartId(cartId)).thenReturn(List.of());
 
@@ -299,10 +343,16 @@ public class CartServiceImplTest {
         UpdateCartItemQuantityRequest request = new UpdateCartItemQuantityRequest(BigDecimal.ONE);
         CartItem item = CartItem.builder()
                 .cart(cart)
+                .product(product)
+                .uom(unit)
                 .quantity(new BigDecimal("4"))
                 .build();
 
         when(cartItemRepository.findByIdAndCartUserId(itemId, userId)).thenReturn(Optional.of(item));
+        when(product.getProductId()).thenReturn(productId);
+        when(unit.getProductId()).thenReturn(productId);
+        when(unit.isSale()).thenReturn(true);
+        stubAvailability("5");
         when(cart.getId()).thenReturn(cartId);
         when(cartItemRepository.findAllByCartId(cartId)).thenReturn(List.of());
 

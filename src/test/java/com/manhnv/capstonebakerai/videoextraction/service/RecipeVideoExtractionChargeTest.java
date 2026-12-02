@@ -1,6 +1,7 @@
 package com.manhnv.capstonebakerai.videoextraction.service;
 
 import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.common.exception.RetryLaterException;
 import com.manhnv.capstonebakerai.common.security.SecurityUtils;
 import com.manhnv.capstonebakerai.customer.entity.Customer;
 import com.manhnv.capstonebakerai.customer.repository.CustomerRepository;
@@ -66,7 +67,7 @@ class RecipeVideoExtractionChargeTest {
 
     private final RecipeVideoExtractionServiceImpl service = new RecipeVideoExtractionServiceImpl(
             properties, mediaRepository, storageService, geminiClient, new ExtractedRecipeSanitizer(),
-            matcher, persister, recipeService, customerRepository, loyaltyService,
+            matcher, recipeService, customerRepository, loyaltyService,
             recipeRepository, discrepancyRepository, jobs.repository, jobs.completer(persister), jobs.dispatcher);
 
     private final UUID userId = UUID.randomUUID();
@@ -128,6 +129,9 @@ class RecipeVideoExtractionChargeTest {
         RecipeVideoExtractionJobResponse second = service.submit(mediaId);
 
         assertThat(second.jobId()).isEqualTo(first.jobId());
+        assertThat(first.reused()).isFalse();
+        assertThat(second.reused()).isTrue();
+        assertThat(service.getJob(first.jobId()).reused()).isFalse();
         verify(loyaltyService, times(1)).chargeForAi(any(), any());
         assertThat(jobs.queued).hasSize(1);
     }
@@ -240,8 +244,10 @@ class RecipeVideoExtractionChargeTest {
         doThrow(new RejectedExecutionException("full")).when(jobs.dispatcher).dispatch(any());
 
         assertThatThrownBy(() -> service.submit(mediaId))
-                .isInstanceOfSatisfying(AppException.class, error ->
-                        assertThat(error.getErrorCode()).isEqualTo(RecipeVideoExtractionErrorCode.EXTRACTION_BUSY));
+                .isInstanceOfSatisfying(RetryLaterException.class, error -> {
+                    assertThat(error.getErrorCode()).isEqualTo(RecipeVideoExtractionErrorCode.EXTRACTION_BUSY);
+                    assertThat(error.retryAfterSeconds()).isEqualTo(120);
+                });
 
         verify(loyaltyService).refundAiError(eq(usageId), any());
         assertThat(jobs.only().getStatus()).isEqualTo(RecipeVideoExtractionJobStatus.FAILED);

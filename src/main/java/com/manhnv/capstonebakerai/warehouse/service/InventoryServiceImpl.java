@@ -41,6 +41,11 @@ public class InventoryServiceImpl implements InventoryService {
     }
 
     @Override
+    public LocalDateTime prepareOrderReservation(UUID orderId, List<StockLine> lines) {
+        return stockOutService.prepareOrderReservation(orderId, lines);
+    }
+
+    @Override
     public void releaseOrderReservation(UUID orderId) {
         stockOutService.releaseOrderReservation(orderId);
     }

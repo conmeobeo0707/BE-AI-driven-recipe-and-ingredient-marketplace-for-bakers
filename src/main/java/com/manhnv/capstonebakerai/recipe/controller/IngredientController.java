@@ -8,7 +8,6 @@ import com.manhnv.capstonebakerai.recipe.dto.response.IngredientResponse;
 import com.manhnv.capstonebakerai.recipe.dto.response.PageResponse;
 import com.manhnv.capstonebakerai.recipe.service.IngredientService;
 import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -21,6 +20,12 @@ import org.springframework.web.bind.annotation.*;
 
 import org.springframework.data.domain.Pageable;
 
+import com.manhnv.capstonebakerai.recipe.excel.catalog.CatalogExcelSupport;
+import com.manhnv.capstonebakerai.recipe.excel.catalog.IngredientExcelService;
+import com.manhnv.capstonebakerai.recipe.excel.catalog.dto.CatalogImportResultResponse;
+import org.springframework.http.MediaType;
+import org.springframework.web.multipart.MultipartFile;
+
 import java.util.UUID;
 
 @RestController
@@ -29,6 +34,7 @@ import java.util.UUID;
 public class IngredientController {
 
     private final IngredientService ingredientService;
+    private final IngredientExcelService ingredientExcelService;
 
     @Operation(summary = "Lấy tất cả ingredients", description = """
             status mặc định PUBLISHED. status=AI_GENERATED là danh sách chờ duyệt, chỉ ADMIN/MANAGER/BAKER_STAFF xem được.
@@ -59,6 +65,27 @@ public class IngredientController {
     @PostMapping
     public ResponseEntity<ApiResponse<IngredientResponse>> create(@Valid @RequestBody IngredientRequest request) {
         return ResponseEntity.ok(ApiResponse.success(ingredientService.create(request)));
+    }
+
+    @Operation(summary = "Tải file Excel mẫu để import nguyên liệu",
+            description = "Sheet NhapLieu có cột Tên và Alias (cách nhau bằng ;). Sheet DuLieuHienCo liệt kê nguyên liệu đang có để tham khảo.")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'BAKER_STAFF')")
+    @GetMapping("/import-template")
+    public ResponseEntity<byte[]> downloadImportTemplate() {
+        return CatalogExcelSupport.download(IngredientExcelService.SPEC.fileName(), ingredientExcelService.buildTemplate());
+    }
+
+    @Operation(summary = "Import nguyên liệu từ file Excel", description = """
+            Chỉ thêm mới, không sửa hay xoá dữ liệu cũ. Tên đã có thì bỏ qua (SKIPPED) nhưng vẫn thêm alias mới;
+            nguyên liệu AI_GENERATED trùng tên thì được duyệt (PUBLISHED). dryRun=true chỉ kiểm tra, không lưu.
+            Có lỗi thì trả 400 kèm danh sách lỗi theo dòng và không lưu gì.
+            """)
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'BAKER_STAFF')")
+    @PostMapping(value = "/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<ApiResponse<CatalogImportResultResponse>> importExcel(
+            @RequestPart("file") MultipartFile file,
+            @RequestParam(defaultValue = "false") boolean dryRun) {
+        return ResponseEntity.ok(ApiResponse.success(ingredientExcelService.importFile(file, dryRun)));
     }
 
     @Operation(summary = "Cập nhật ingredient", description = "Request body: name bắt buộc; unit nằm ở recipe ingredient. Đây là cập nhật toàn bộ, không phải partial update.")

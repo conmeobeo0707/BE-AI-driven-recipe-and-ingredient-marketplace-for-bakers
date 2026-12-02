@@ -121,7 +121,8 @@ public class OrderServiceImpl implements OrderService {
     @Override
     @Transactional
     public OrderResponse cancelByCustomer(UUID userId, UUID orderId, CancelOrderRequest request) {
-        Order order = findOwnedOrder(userId, orderId);
+        Customer customer = findCustomerByUserId(userId);
+        Order order = requireOwner(findForUpdate(orderId), customer);
         if (!order.getStatus().isCancellableByCustomer()) {
             throw new AppException(OrderErrorCode.ORDER_CANNOT_CANCEL);
         }
@@ -155,7 +156,8 @@ public class OrderServiceImpl implements OrderService {
     @Override
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void markPaidOrderPending(UUID orderId) {
-        Order order = findOrThrow(orderId);
+        Order order = findForUpdate(orderId);
+        if (order.getStatus() == OrderStatus.PENDING) return;
         if (order.getStatus() != OrderStatus.AWAITING_PAYMENT) {
             log.warn("Order {} is {} but payment PAID, check manually", order.getCode(), order.getStatus());
             return;
@@ -273,7 +275,7 @@ public class OrderServiceImpl implements OrderService {
     @Override
     @Transactional
     public OrderResponse cancelByStaff(UUID orderId, CancelOrderRequest request) {
-        Order order = findOrThrow(orderId);
+        Order order = findForUpdate(orderId);
         if (!order.getStatus().isCancellableByStaff()) {
             throw new AppException(OrderErrorCode.ORDER_CANNOT_CANCEL);
         }
@@ -433,6 +435,9 @@ public class OrderServiceImpl implements OrderService {
             voucherService.consume(saved.getVoucherId(), saved.getCustomer().getId(), saved.getId(), saved.getVoucherDiscountAmount());
         }
 
+        if (saved.getStatus() == OrderStatus.AWAITING_PAYMENT) {
+            inventoryService.prepareOrderReservation(saved.getId(), stockLines(saved));
+        }
         paymentService.createPending(saved.getId(), saved.getPaymentMethod(), saved.getTotal());
 
         // Notification Configure
@@ -509,6 +514,9 @@ public class OrderServiceImpl implements OrderService {
         }
         voucherService.refund(order.getId());
         paymentService.onOrderCancelled(order);
+        if (previous == OrderStatus.AWAITING_PAYMENT) {
+            inventoryService.releaseOrderReservation(order.getId());
+        }
         eventPublisher.publishEvent(new OrderStatusChangedEvent(
                 order.getId(), order.getCode(),
                 order.getCustomer().getUser().getUserId(),
@@ -540,11 +548,17 @@ public class OrderServiceImpl implements OrderService {
         return orderRepository.findWithItemsById(id)
                 .orElseThrow(() -> new AppException(OrderErrorCode.ORDER_NOT_FOUND));
     }
-
-
     private Order findOwnedOrder(UUID userId, UUID orderId) {
         Customer customer = findCustomerByUserId(userId);
-        Order order = findOrThrow(orderId);
+        return requireOwner(findOrThrow(orderId), customer);
+    }
+
+    private Order findForUpdate(UUID id) {
+        return orderRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new AppException(OrderErrorCode.ORDER_NOT_FOUND));
+    }
+
+    private Order requireOwner(Order order, Customer customer) {
         if (!order.getCustomer().getId().equals(customer.getId())) {
             throw new AppException(OrderErrorCode.ORDER_NOT_FOUND);
         }
@@ -560,9 +574,12 @@ public class OrderServiceImpl implements OrderService {
     }
 
     private void deductStock(Order order) {
-        List<StockLine> lines = order.getItems().stream()
+        inventoryService.deductForOrder(order.getId(), stockLines(order));
+    }
+
+    private List<StockLine> stockLines(Order order) {
+        return order.getItems().stream()
                 .map(i -> new StockLine(i.getProductId(), i.getProductUnitId(), i.getQuantity())).toList();
-        inventoryService.deductForOrder(order.getId(), lines);
     }
 
 }

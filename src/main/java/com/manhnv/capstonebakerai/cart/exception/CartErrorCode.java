@@ -12,6 +12,7 @@ public enum CartErrorCode implements ErrorCode {
     CART_PRODUCT_NOT_FOUND("Product not found", HttpStatus.NOT_FOUND),
     CART_UNIT_NOT_FOUND("Product unit not found", HttpStatus.NOT_FOUND),
     CART_UNIT_NOT_AVAILABLE("Unit is not available for sale", HttpStatus.BAD_REQUEST),
+    CART_INSUFFICIENT_STOCK("Requested quantity exceeds available stock", HttpStatus.CONFLICT),
     ;
 
     private final String message;
