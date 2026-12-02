@@ -389,10 +389,15 @@ public class ProductServiceImpl implements ProductService {
 
     private ProductStatus effectiveStatus(Product product, BigDecimal saleable, List<ProductUnit> productUnits) {
         if (product.getStatus() == ProductStatus.DISCONTINUE) return ProductStatus.DISCONTINUE;
-        boolean canSell = productUnits.stream().anyMatch(unit -> unit.getStatus() == UnitStatus.ACTIVE
-                && unit.isSale() && unit.getWeightGram() != null && unit.getWeightGram() > 0
-                && saleable.compareTo(unit.getConversionFactor()) >= 0);
+        boolean canSell = productUnits.stream().anyMatch(unit -> canSellUnit(unit, saleable));
         return canSell ? ProductStatus.ACTIVE : ProductStatus.INACTIVE;
+    }
+
+    private boolean canSellUnit(ProductUnit unit, BigDecimal saleable) {
+        return unit.getStatus() == UnitStatus.ACTIVE && unit.isSale()
+                && unit.getWeightGram() != null && unit.getWeightGram() > 0
+                && unit.getConversionFactor() != null && unit.getConversionFactor().signum() > 0
+                && saleable.compareTo(unit.getConversionFactor()) >= 0;
     }
 
     private BigDecimal saleableQuantity(Product product, LocalDateTime now) {
@@ -464,12 +469,15 @@ public class ProductServiceImpl implements ProductService {
         return new ProductResponse(product.getProductId(), product.getSku(), product.getName(), product.getDescription(),
                 product.getCategoryId(), product.getImgUrl(), product.getDiscountPercent(), product.getStorageGuide(),
                 product.getMinStock(), product.getMaxStock(), stock, saleableInUnits, responseStatus, product.getBrand(),
-                product.isCombo(), product.getCreatedAt(), product.getUpdatedAt(), productUnits.stream().map(this::toUnitResponse).toList());
+                product.isCombo(), product.getCreatedAt(), product.getUpdatedAt(), productUnits.stream()
+                        .map(unit -> toUnitResponse(unit, saleableInUnits)).toList());
     }
 
-    private ProductUnitResponse toUnitResponse(ProductUnit unit) {
+    private ProductUnitResponse toUnitResponse(ProductUnit unit, BigDecimal saleable) {
+        BigDecimal available = canSellUnit(unit, saleable)
+                ? saleable.divide(unit.getConversionFactor(), 0, RoundingMode.DOWN) : BigDecimal.ZERO;
         return new ProductUnitResponse(unit.getUnitId(), unit.getUnitName(), unit.getConversionFactor(),
-                unit.isBase(), unit.isSale(), unit.getSellingPrice(), unit.getStatus(), unit.getWeightGram());
+                unit.isBase(), unit.isSale(), unit.getSellingPrice(), unit.getStatus(), unit.getWeightGram(), available);
     }
 
     private Product getEntity(UUID id) {

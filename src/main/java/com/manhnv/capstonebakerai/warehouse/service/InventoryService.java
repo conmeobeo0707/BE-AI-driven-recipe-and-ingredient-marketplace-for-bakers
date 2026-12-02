@@ -9,6 +9,7 @@ import java.util.UUID;
 
 public interface InventoryService {
     void reserveForOrder(UUID orderId, List<StockLine> lines, LocalDateTime expiresAt);
+    LocalDateTime prepareOrderReservation(UUID orderId, List<StockLine> lines);
     void releaseOrderReservation(UUID orderId);
     void deductForOrder(UUID orderId, List<StockLine> lines);
 

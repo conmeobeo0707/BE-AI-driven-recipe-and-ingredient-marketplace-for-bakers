@@ -18,6 +18,7 @@ import com.manhnv.capstonebakerai.payment.exception.PaymentErrorCode;
 import com.manhnv.capstonebakerai.payment.repository.PaymentRepository;
 import com.manhnv.capstonebakerai.receipt.enums.ReceiptCategoryType;
 import com.manhnv.capstonebakerai.receipt.service.ReceiptVoucherService;
+import com.manhnv.capstonebakerai.warehouse.service.InventoryService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -40,6 +41,8 @@ import vn.payos.model.webhooks.Webhook;
 import vn.payos.model.webhooks.WebhookData;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -59,6 +62,8 @@ class PaymentServiceImplTest {
     CustomerRepository customerRepository;
     @Mock
     ReceiptVoucherService receiptVoucherService;
+    @Mock
+    InventoryService inventoryService;
     @Mock
     ApplicationEventPublisher eventPublisher;
     @Mock(answer = Answers.RETURNS_DEEP_STUBS)
@@ -80,6 +85,7 @@ class PaymentServiceImplTest {
     private static final String CANCEL_URL = "https://shop.vn/cancel";
     private static final String CANCEL_REASON = "Đơn hàng đã bị hủy";
     private static final BigDecimal AMOUNT = new BigDecimal("150000");
+    private static final LocalDateTime RESERVATION_EXPIRY = LocalDateTime.of(2026, 12, 1, 15, 30);
 
     @BeforeEach
     void setUp() {
@@ -120,17 +126,21 @@ class PaymentServiceImplTest {
     }
 
     private void stubOrder(Order order) {
-        when(orderRepository.findById(ORDER_ID)).thenReturn(Optional.of(order));
+        when(orderRepository.findByIdForUpdate(ORDER_ID)).thenReturn(Optional.of(order));
     }
 
     private void stubPaymentByOrder(Payment payment) {
         when(paymentRepository.findByOrderId(ORDER_ID)).thenReturn(Optional.of(payment));
     }
 
+    private void stubPaymentForUpdate(Payment payment) {
+        when(paymentRepository.findByOrderIdForUpdate(ORDER_ID)).thenReturn(Optional.of(payment));
+    }
+
     private void stubValidContext(Order order, Payment payment) {
         stubCustomer();
         stubOrder(order);
-        stubPaymentByOrder(payment);
+        stubPaymentForUpdate(payment);
     }
 
     private PaymentLink linkWithStatus(PaymentLinkStatus status) {
@@ -152,6 +162,10 @@ class PaymentServiceImplTest {
         CreatePaymentLinkResponse res = mock(CreatePaymentLinkResponse.class);
         when(res.getCheckoutUrl()).thenReturn(url);
         when(payOS.paymentRequests().create(any(CreatePaymentLinkRequest.class))).thenReturn(res);
+    }
+
+    private void stubReservation() {
+        when(inventoryService.prepareOrderReservation(eq(ORDER_ID), anyList())).thenReturn(RESERVATION_EXPIRY);
     }
 
     private void stubCancelFails() {
@@ -223,7 +237,7 @@ class PaymentServiceImplTest {
     @Test
     void createPayosLink_orderNotFound_shouldThrowOrderNotFound() {
         stubCustomer();
-        when(orderRepository.findById(ORDER_ID)).thenReturn(Optional.empty());
+        when(orderRepository.findByIdForUpdate(ORDER_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.createPayosLink(USER_ID, ORDER_ID))
                 .isInstanceOf(AppException.class)
@@ -252,7 +266,7 @@ class PaymentServiceImplTest {
     void createPayosLink_paymentNotFound_shouldThrowPaymentNotFound() {
         stubCustomer();
         stubOrder(order(OrderStatus.AWAITING_PAYMENT));
-        when(paymentRepository.findByOrderId(ORDER_ID)).thenReturn(Optional.empty());
+        when(paymentRepository.findByOrderIdForUpdate(ORDER_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.createPayosLink(USER_ID, ORDER_ID))
                 .isInstanceOf(AppException.class)
@@ -303,6 +317,7 @@ class PaymentServiceImplTest {
         Payment payment = payment(PaymentMethod.PAYOS, PaymentStatus.PENDING);
         stubValidContext(order(OrderStatus.AWAITING_PAYMENT), payment);
         stubCreateLink(NEW_URL);
+        stubReservation();
 
         PayosLinkResponse result = service.createPayosLink(USER_ID, ORDER_ID);
 
@@ -313,6 +328,7 @@ class PaymentServiceImplTest {
         assertThat(req.getDescription()).isEqualTo("Thanh toán ORD-001");
         assertThat(req.getReturnUrl()).isEqualTo(RETURN_URL);
         assertThat(req.getCancelUrl()).isEqualTo(CANCEL_URL);
+        assertThat(req.getExpiredAt()).isEqualTo(RESERVATION_EXPIRY.atZone(ZoneId.systemDefault()).toEpochSecond());
 
         assertThat(payment.getExternalId()).isEqualTo(String.valueOf(req.getOrderCode()));
         assertThat(payment.getCheckoutUrl()).isEqualTo(NEW_URL);
@@ -325,6 +341,7 @@ class PaymentServiceImplTest {
     void createPayosLink_payosCreateFails_shouldThrowCreateLinkFailed() {
         Payment payment = payment(PaymentMethod.PAYOS, PaymentStatus.PENDING);
         stubValidContext(order(OrderStatus.AWAITING_PAYMENT), payment);
+        stubReservation();
         when(payOS.paymentRequests().create(any(CreatePaymentLinkRequest.class)))
                 .thenThrow(new PayOSException("create failed"));
 
@@ -363,6 +380,7 @@ class PaymentServiceImplTest {
         PayosLinkResponse result = service.createPayosLink(USER_ID, ORDER_ID);
 
         assertThat(result).isEqualTo(new PayosLinkResponse(PAYMENT_ID, OLD_URL));
+        verifyNoInteractions(inventoryService);
         verifyNoCreateLink();
         verify(paymentRepository, never()).save(any(Payment.class));
         verifyNoInteractions(receiptVoucherService, eventPublisher);
@@ -392,6 +410,7 @@ class PaymentServiceImplTest {
         stubValidContext(order(OrderStatus.AWAITING_PAYMENT), payment);
         stubGetLink(status);
         stubCreateLink(NEW_URL);
+        stubReservation();
 
         PayosLinkResponse result = service.createPayosLink(USER_ID, ORDER_ID);
 
@@ -431,7 +450,7 @@ class PaymentServiceImplTest {
 
     // UTCID03
     @Test
-    void handlePayosWebhook_paymentNotPending_shouldSkipAndReturnTrue() throws Exception {
+    void handlePayosWebhook_replayedPayment_shouldRetryOrderTransitionWithoutNewReceipt() throws Exception {
         Payment payment = payosPaymentWithLink();
         payment.setStatus(PaymentStatus.PAID);
         stubVerify(webhookData("00", 150000L));
@@ -442,7 +461,8 @@ class PaymentServiceImplTest {
         assertThat(result).isTrue();
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.PAID);
         verify(paymentRepository, never()).save(any(Payment.class));
-        verifyNoInteractions(receiptVoucherService, eventPublisher);
+        verifyNoInteractions(receiptVoucherService);
+        verify(eventPublisher).publishEvent(new PaymentPaidEvent(ORDER_ID));
     }
 
     // UTCID04
@@ -457,6 +477,7 @@ class PaymentServiceImplTest {
         assertThat(result).isTrue();
         assertThat(payment.getStatus()).isEqualTo(PaymentStatus.FAILED);
         verify(paymentRepository).save(payment);
+        verify(inventoryService).releaseOrderReservation(ORDER_ID);
         verifyNoInteractions(receiptVoucherService, eventPublisher);
     }
 
@@ -567,7 +588,7 @@ class PaymentServiceImplTest {
     // UTCID01
     @Test
     void onOrderCancelled_noPayment_shouldDoNothing() {
-        when(paymentRepository.findByOrderId(ORDER_ID)).thenReturn(Optional.empty());
+        when(paymentRepository.findByOrderIdForUpdate(ORDER_ID)).thenReturn(Optional.empty());
 
         service.onOrderCancelled(orderForCancel());
 
@@ -579,7 +600,7 @@ class PaymentServiceImplTest {
     @Test
     void onOrderCancelled_pendingCod_shouldMarkFailedWithoutCallingPayos() {
         Payment payment = payment(PaymentMethod.COD, PaymentStatus.PENDING);
-        stubPaymentByOrder(payment);
+        stubPaymentForUpdate(payment);
 
         service.onOrderCancelled(orderForCancel());
 
@@ -592,7 +613,7 @@ class PaymentServiceImplTest {
     @Test
     void onOrderCancelled_pendingPayosWithoutExternalId_shouldMarkFailedWithoutCallingPayos() {
         Payment payment = payment(PaymentMethod.PAYOS, PaymentStatus.PENDING);
-        stubPaymentByOrder(payment);
+        stubPaymentForUpdate(payment);
 
         service.onOrderCancelled(orderForCancel());
 
@@ -605,7 +626,7 @@ class PaymentServiceImplTest {
     @Test
     void onOrderCancelled_pendingPayosCancelSucceeds_shouldMarkFailed() {
         Payment payment = payosPaymentWithLink();
-        stubPaymentByOrder(payment);
+        stubPaymentForUpdate(payment);
 
         service.onOrderCancelled(orderForCancel());
 
@@ -619,7 +640,7 @@ class PaymentServiceImplTest {
     @EnumSource(value = PaymentLinkStatus.class, names = {"CANCELLED", "EXPIRED"})
     void onOrderCancelled_cancelFailsButLinkAlreadyDead_shouldMarkFailed(PaymentLinkStatus status) {
         Payment payment = payosPaymentWithLink();
-        stubPaymentByOrder(payment);
+        stubPaymentForUpdate(payment);
         stubCancelFails();
         stubGetLink(status);
 
@@ -634,7 +655,7 @@ class PaymentServiceImplTest {
     @EnumSource(value = PaymentLinkStatus.class, names = {"PENDING", "PAID"})
     void onOrderCancelled_cancelFailsAndLinkStillAlive_shouldKeepPending(PaymentLinkStatus status) {
         Payment payment = payosPaymentWithLink();
-        stubPaymentByOrder(payment);
+        stubPaymentForUpdate(payment);
         stubCancelFails();
         stubGetLink(status);
 
@@ -648,7 +669,7 @@ class PaymentServiceImplTest {
     @Test
     void onOrderCancelled_cancelAndGetBothFail_shouldKeepPending() {
         Payment payment = payosPaymentWithLink();
-        stubPaymentByOrder(payment);
+        stubPaymentForUpdate(payment);
         stubCancelFails();
         stubGetLinkFails();
 
@@ -663,7 +684,7 @@ class PaymentServiceImplTest {
     void onOrderCancelled_paidPayment_shouldLeaveUntouched() {
         Payment payment = payosPaymentWithLink();
         payment.setStatus(PaymentStatus.PAID);
-        stubPaymentByOrder(payment);
+        stubPaymentForUpdate(payment);
 
         service.onOrderCancelled(orderForCancel());
 
