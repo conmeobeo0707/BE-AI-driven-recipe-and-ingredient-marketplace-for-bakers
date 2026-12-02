@@ -37,4 +37,6 @@ public class RecipeVideoExtractionProperties {
     private int jobQueueCapacity = 50;
 
     private Duration jobTimeout = Duration.ofMinutes(30);
+
+    private Duration busyRetryAfter = Duration.ofMinutes(2);
 }

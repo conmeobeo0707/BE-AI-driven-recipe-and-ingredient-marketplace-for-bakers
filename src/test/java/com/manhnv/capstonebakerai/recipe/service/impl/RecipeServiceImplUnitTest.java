@@ -1,7 +1,6 @@
 package com.manhnv.capstonebakerai.recipe.service.impl;
 
 import com.manhnv.capstonebakerai.common.exception.AppException;
-import com.manhnv.capstonebakerai.common.exception.CommonErrorCode;
 import com.manhnv.capstonebakerai.common.exception.ErrorCode;
 import com.manhnv.capstonebakerai.media.entity.Media;
 import com.manhnv.capstonebakerai.media.enums.MediaStatus;
@@ -57,7 +56,6 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Expression;
-import jakarta.persistence.criteria.Path;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
@@ -820,6 +818,7 @@ class RecipeServiceImplUnitTest {
 
     @Test
     void SearchRecipes_UTCID01() {
+        TestAuth.login(userB, "ROLE_ADMIN");
         PageResponse<RecipeSummaryResponse> result = search(null, null, null, null, null, 5);
         assertThat(result.getContent()).hasSize(5);
         assertThat(result.getTotalElements()).isEqualTo(5);
@@ -831,10 +830,29 @@ class RecipeServiceImplUnitTest {
     }
 
     @Test
-    void SearchRecipes_HiddenExcludedForCustomer() {
+    void SearchRecipes_CustomerSeesPublishedOrOwnPersonal() {
         TestAuth.login(userA, "ROLE_CUSTOMER");
         search(null, null, null, null, null, 1);
-        verify(cb).notEqual(any(Expression.class), eq(RecipeStatus.HIDDEN));
+        verify(cb).equal(any(Expression.class), eq(RecipeStatus.PUBLISHED));
+        verify(cb).equal(any(Expression.class), eq(RecipeStatus.PERSONAL));
+        verify(cb).equal(any(Expression.class), eq(userA));
+        verify(cb).or(any(), any());
+    }
+
+    @Test
+    void SearchRecipes_AnonymousSeesOnlyPublished() {
+        search(null, null, null, null, null, 1);
+        verify(cb).equal(any(Expression.class), eq(RecipeStatus.PUBLISHED));
+        verify(cb, never()).equal(any(Expression.class), eq(RecipeStatus.PERSONAL));
+        verify(cb, never()).or(any(), any());
+    }
+
+    @Test
+    void SearchRecipes_CustomerCannotSeeOtherUsersPersonal() {
+        TestAuth.login(userA, "ROLE_CUSTOMER");
+        search(userB, null, null, null, RecipeStatus.PERSONAL, 0);
+        verify(cb).equal(any(Expression.class), eq(userA));
+        verify(cb).equal(any(Expression.class), eq(userB));
     }
 
     @Test
@@ -867,6 +885,7 @@ class RecipeServiceImplUnitTest {
 
     @Test
     void SearchRecipes_UTCID05() {
+        TestAuth.login(userB, "ROLE_ADMIN");
         PageResponse<RecipeSummaryResponse> result = search(null, null, null, DifficultyEnum.EASY, RecipeStatus.PUBLISHED, 1);
         assertThat(result.getContent()).hasSize(1);
         verify(cb).equal(any(Expression.class), eq(DifficultyEnum.EASY));
@@ -875,6 +894,7 @@ class RecipeServiceImplUnitTest {
 
     @Test
     void SearchRecipes_UTCID06() {
+        TestAuth.login(userB, "ROLE_ADMIN");
         PageResponse<RecipeSummaryResponse> result = search(userA, categoryId, null, null, null, 0);
         assertThat(result.getContent()).isEmpty();
         assertThat(result.getTotalElements()).isZero();

@@ -39,15 +39,24 @@ public class CustomerRecipeVideoExtractionController {
                     Role CUSTOMER. mediaId là media VIDEO đã upload qua POST /api/v1/media/videos (mp4, mov, webm).
                     Trả 202 ngay với job (status PENDING); AI chạy nền. Client polling
                     GET /api/v1/recipes/video-extractions/jobs/{jobId} (khoảng 3-5 giây một lần) tới khi status là SUCCEEDED hoặc FAILED.
-                    SUCCEEDED: result giống response cũ của API này (recipe + discrepancies).
-                    FAILED: errorCode/errorMessage là các mã lỗi AI bên dưới (AI_TIMEOUT, AI_UNAVAILABLE, NOT_A_RECIPE...).
-                    Idempotent theo mediaId: gửi lại cùng mediaId khi job đang chạy hoặc đã thành công trả lại đúng job đó,
-                    không trừ điểm lần hai. Job FAILED thì gửi lại sẽ tạo job mới (và trừ điểm lại).
-                    Lỗi kiểm tra video, không đủ điểm (402) và hàng đợi đầy (EXTRACTION_BUSY, 503) vẫn trả ngay trong request này.
+                    Response của POST là job, không chứa recipe. Khi job SUCCEEDED, GET job trả result gồm
+                    recipe (giống GET /api/v1/recipes/{id}) và discrepancies.
+                    FAILED: errorCode/errorMessage là các mã lỗi AI (AI_TIMEOUT, AI_UNAVAILABLE, AI_QUOTA_EXCEEDED,
+                    AI_INVALID_RESPONSE, AI_REFUSED, NOT_A_RECIPE, VIDEO_NOT_READABLE, EXTRACTION_FAILED).
+                    Các lỗi này chỉ xuất hiện trong job, POST vẫn trả 202.
+                    Idempotent theo mediaId: gửi lại cùng mediaId khi job đang chạy hoặc đã SUCCEEDED (recipe còn tồn tại)
+                    trả lại đúng job đó với reused = true, vẫn HTTP 202, không trừ điểm lần hai.
+                    Job FAILED, hoặc recipe của job SUCCEEDED đã bị xoá, thì gửi lại sẽ tạo job mới (reused = false, trừ điểm lại).
+                    Lỗi trả ngay trong request này, trước khi tạo job và trước khi trừ điểm:
+                    EXTRACTION_NOT_CONFIGURED (503), CUSTOMER_PROFILE_NOT_FOUND (404), MEDIA_NOT_FOUND (404),
+                    MEDIA_ACCESS_DENIED (403), MEDIA_NOT_VIDEO (400), UNSUPPORTED_VIDEO_TYPE (415),
+                    VIDEO_TOO_LARGE (413, quá app.recipe-video-extraction.max-video-bytes, mặc định 100MB), VIDEO_NOT_READABLE (422).
+                    Không đủ điểm: INSUFFICIENT_POINTS (402), không tạo job.
+                    Hàng đợi đầy: EXTRACTION_BUSY (503) kèm header Retry-After (giây, mặc định 120); điểm đã được hoàn.
                     Job quá app.recipe-video-extraction.job-timeout (mặc định 30 phút) bị đánh FAILED với AI_TIMEOUT và hoàn điểm.
                     Lưu recipe (status PERSONAL), recipe_steps, recipe_ingredients, recipe_tools, recipe_extraction_discrepancy.
-                    Response gồm recipe (giống POST /api/v1/recipes) và discrepancies.
-                    Video không phải hướng dẫn làm món trả lỗi 422 và không lưu gì.
+                    Recipe xuất hiện trong GET /api/v1/recipes/search?recipeStatus=PERSONAL của chính customer đó.
+                    Video không phải hướng dẫn làm món: job FAILED với NOT_A_RECIPE và không lưu recipe.
                     Category: tên trùng (không phân biệt hoa thường, dấu) với category có sẵn thì gắn category đó,
                     không thì gắn category "Khác".
                     Ingredient: so tên với ingredients và ingredient_aliases; Tool: so tên với tools; Unit: so tên với units và unit aliases.
@@ -61,11 +70,10 @@ public class CustomerRecipeVideoExtractionController {
                     Video không đưa tổng thì lấy các bước cộng lại và không báo sai lệch.
                     cause=VIDEO_INCONSISTENT khi mọi số liên quan đều do video nói/hiện ra,
                     AI_ESTIMATE khi có số AI ước lượng hoặc quy đổi. MISSING_DATA khi bước thiếu thời gian/lượng nên không đối chiếu được.
-                    Trừ điểm loyalty theo app.loyalty.recipe-video-price (mặc định 5) trước khi gọi AI; không đủ điểm trả 402.
-                    AI lỗi (quá tải, timeout, kết quả không đọc được) hoặc lưu thất bại thì hoàn điểm.
-                    AI từ chối video hoặc video không phải công thức (422) thì không hoàn điểm.
-                    Video không hợp lệ (không tìm thấy, sai định dạng, quá lớn) bị từ chối trước khi trừ điểm.
-                    Gọi AI có thể mất 30 giây đến vài phút tuỳ độ dài video.
+                    Trừ điểm loyalty theo app.loyalty.recipe-video-price (mặc định 5) khi tạo job mới.
+                    Job FAILED vì AI lỗi (quá tải, timeout, kết quả không đọc được) hoặc lưu thất bại thì hoàn điểm.
+                    Job FAILED với AI_REFUSED hoặc NOT_A_RECIPE thì không hoàn điểm.
+                    Job thường mất 30 giây đến vài phút tuỳ độ dài video.
                     """
     )
     public ApiResponse<RecipeVideoExtractionJobResponse> submit(@Valid @RequestBody RecipeVideoExtractionRequest request) {
@@ -78,7 +86,9 @@ public class CustomerRecipeVideoExtractionController {
             summary = "Xem trạng thái job tóm tắt video",
             description = """
                     Role CUSTOMER, chỉ người tạo job (job của người khác trả 404 JOB_NOT_FOUND).
-                    PENDING/PROCESSING: tiếp tục polling. SUCCEEDED: result có recipe + discrepancies.
+                    Job không tồn tại cũng trả 404 JOB_NOT_FOUND. Field reused luôn là false ở API này.
+                    PENDING/PROCESSING: tiếp tục polling. SUCCEEDED: result có recipe + discrepancies
+                    (result null nếu recipe đã bị xoá). Dừng polling khi SUCCEEDED hoặc FAILED.
                     FAILED: errorCode/errorMessage; điểm đã được hoàn trừ khi lỗi là AI_REFUSED hoặc NOT_A_RECIPE.
                     """
     )
