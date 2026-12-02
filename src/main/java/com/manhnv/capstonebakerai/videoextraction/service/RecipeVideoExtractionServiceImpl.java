@@ -2,6 +2,7 @@ package com.manhnv.capstonebakerai.videoextraction.service;
 
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.common.exception.ErrorCode;
+import com.manhnv.capstonebakerai.common.exception.RetryLaterException;
 import com.manhnv.capstonebakerai.common.security.SecurityUtils;
 import com.manhnv.capstonebakerai.customer.exception.CustomerErrorCode;
 import com.manhnv.capstonebakerai.customer.repository.CustomerRepository;
@@ -56,7 +57,6 @@ public class RecipeVideoExtractionServiceImpl implements RecipeVideoExtractionSe
     private final GeminiVideoClient geminiClient;
     private final ExtractedRecipeSanitizer sanitizer;
     private final ExtractedRecipeMatcher matcher;
-    private final ExtractedRecipePersister persister;
     private final RecipeService recipeService;
     private final CustomerRepository customerRepository;
     private final LoyaltyService loyaltyService;
@@ -77,7 +77,7 @@ public class RecipeVideoExtractionServiceImpl implements RecipeVideoExtractionSe
 
         Optional<RecipeVideoExtractionJob> existing = reusableJob(activeKey);
         if (existing.isPresent()) {
-            return toResponse(existing.get());
+            return toResponse(existing.get(), true);
         }
 
         RecipeVideoExtractionJob job;
@@ -91,7 +91,7 @@ public class RecipeVideoExtractionServiceImpl implements RecipeVideoExtractionSe
                     .build());
         } catch (DataIntegrityViolationException exception) {
             return jobRepository.findByActiveKey(activeKey)
-                    .map(this::toResponse)
+                    .map(reused -> toResponse(reused, true))
                     .orElseThrow(() -> exception);
         }
 
@@ -111,15 +111,15 @@ public class RecipeVideoExtractionServiceImpl implements RecipeVideoExtractionSe
         } catch (RejectedExecutionException exception) {
             log.warn("Recipe video extraction queue is full, rejecting job {}", jobId);
             fail(jobId, RecipeVideoExtractionErrorCode.EXTRACTION_BUSY, true);
-            throw new AppException(RecipeVideoExtractionErrorCode.EXTRACTION_BUSY);
+            throw new RetryLaterException(RecipeVideoExtractionErrorCode.EXTRACTION_BUSY, properties.getBusyRetryAfter());
         }
-        return toResponse(job);
+        return toResponse(job, false);
     }
 
     @Override
     public RecipeVideoExtractionJobResponse getJob(UUID jobId) {
         return jobRepository.findByIdAndUserId(jobId, SecurityUtils.getCurrentUserId())
-                .map(this::toResponse)
+                .map(job -> toResponse(job, false))
                 .orElseThrow(() -> new AppException(RecipeVideoExtractionErrorCode.JOB_NOT_FOUND));
     }
 
@@ -184,7 +184,7 @@ public class RecipeVideoExtractionServiceImpl implements RecipeVideoExtractionSe
         return existing;
     }
 
-    private RecipeVideoExtractionJobResponse toResponse(RecipeVideoExtractionJob job) {
+    private RecipeVideoExtractionJobResponse toResponse(RecipeVideoExtractionJob job, boolean reused) {
         RecipeVideoExtractionSaveResponse result = null;
         if (job.getStatus() == RecipeVideoExtractionJobStatus.SUCCEEDED && job.getRecipeId() != null
                 && recipeRepository.existsById(job.getRecipeId())) {
@@ -195,6 +195,7 @@ public class RecipeVideoExtractionServiceImpl implements RecipeVideoExtractionSe
                 job.getId(),
                 job.getMediaId(),
                 job.getStatus(),
+                reused,
                 job.getRecipeId(),
                 job.getErrorCode(),
                 job.getErrorMessage(),

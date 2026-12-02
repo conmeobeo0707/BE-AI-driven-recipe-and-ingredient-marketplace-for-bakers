@@ -20,6 +20,12 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import com.manhnv.capstonebakerai.recipe.excel.catalog.CatalogExcelSupport;
+import com.manhnv.capstonebakerai.recipe.excel.catalog.MeasurementUnitExcelService;
+import com.manhnv.capstonebakerai.recipe.excel.catalog.dto.CatalogImportResultResponse;
+import org.springframework.http.MediaType;
+import org.springframework.web.multipart.MultipartFile;
+
 import java.util.UUID;
 
 @RestController
@@ -29,6 +35,7 @@ import java.util.UUID;
 public class MeasurementUnitController {
 
     private final MeasurementUnitService unitService;
+    private final MeasurementUnitExcelService unitExcelService;
 
     @Operation(summary = "Lấy danh sách đơn vị", description = """
             status mặc định PUBLISHED. status=AI_GENERATED là danh sách chờ duyệt, chỉ ADMIN/MANAGER/BAKER_STAFF xem được.
@@ -57,6 +64,27 @@ public class MeasurementUnitController {
     @PostMapping
     public ResponseEntity<ApiResponse<MeasurementUnitResponse>> create(@Valid @RequestBody MeasurementUnitRequest request) {
         return ResponseEntity.ok(ApiResponse.success(unitService.create(request)));
+    }
+
+    @Operation(summary = "Tải file Excel mẫu để import đơn vị",
+            description = "Sheet NhapLieu có cột Tên và Alias (cách nhau bằng ;). Sheet DuLieuHienCo liệt kê đơn vị đang có để tham khảo.")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'BAKER_STAFF')")
+    @GetMapping("/import-template")
+    public ResponseEntity<byte[]> downloadImportTemplate() {
+        return CatalogExcelSupport.download(MeasurementUnitExcelService.SPEC.fileName(), unitExcelService.buildTemplate());
+    }
+
+    @Operation(summary = "Import đơn vị từ file Excel", description = """
+            Chỉ thêm mới, không sửa hay xoá dữ liệu cũ. Tên đã có thì bỏ qua (SKIPPED) nhưng vẫn thêm alias mới;
+            đơn vị AI_GENERATED trùng tên thì được duyệt (PUBLISHED). dryRun=true chỉ kiểm tra, không lưu.
+            Có lỗi thì trả 400 kèm danh sách lỗi theo dòng và không lưu gì.
+            """)
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'BAKER_STAFF')")
+    @PostMapping(value = "/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<ApiResponse<CatalogImportResultResponse>> importExcel(
+            @RequestPart("file") MultipartFile file,
+            @RequestParam(defaultValue = "false") boolean dryRun) {
+        return ResponseEntity.ok(ApiResponse.success(unitExcelService.importFile(file, dryRun)));
     }
 
     @Operation(summary = "Cập nhật tên đơn vị")

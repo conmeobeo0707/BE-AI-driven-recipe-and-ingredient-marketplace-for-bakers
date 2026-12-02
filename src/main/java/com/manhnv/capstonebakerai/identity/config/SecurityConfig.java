@@ -219,6 +219,9 @@ public class SecurityConfig {
                                 HttpMethod.DELETE, "/api/v1/recipes/{recipeId}/videos/render"
                         ).hasAnyRole("ADMIN", "MANAGER", "BAKER_STAFF")
                         .requestMatchers(
+                                HttpMethod.GET, "/api/v1/recipes/{recipeId}/export-pdf"
+                        ).authenticated()
+                        .requestMatchers(
                                 HttpMethod.GET, "/api/v1/recipes/search", "/api/v1/recipes/{recipeId}"
                         ).permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/recipes")
@@ -295,7 +298,7 @@ public class SecurityConfig {
         configuration.setAllowedOrigins(List.of(frontendOrigin));
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of(HttpHeaders.AUTHORIZATION, HttpHeaders.CONTENT_TYPE, "X-Auth-Request"));
-        configuration.setExposedHeaders(List.of(HttpHeaders.RETRY_AFTER));
+        configuration.setExposedHeaders(List.of(HttpHeaders.RETRY_AFTER, HttpHeaders.CONTENT_DISPOSITION));
         configuration.setAllowCredentials(true);
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

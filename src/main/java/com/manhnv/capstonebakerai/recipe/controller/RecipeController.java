@@ -8,6 +8,8 @@ import com.manhnv.capstonebakerai.recipe.dto.response.RecipeResponse;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeSummaryResponse;
 import com.manhnv.capstonebakerai.recipe.enums.DifficultyEnum;
 import com.manhnv.capstonebakerai.recipe.enums.RecipeStatus;
+import com.manhnv.capstonebakerai.recipe.pdf.RecipePdfFile;
+import com.manhnv.capstonebakerai.recipe.pdf.RecipePdfService;
 import com.manhnv.capstonebakerai.recipe.service.RecipeService;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
@@ -18,9 +20,13 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.data.web.SortDefault;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 @RestController
@@ -29,11 +35,29 @@ import java.util.UUID;
 public class RecipeController {
 
     private final RecipeService recipeService;
+    private final RecipePdfService recipePdfService;
 
     @Operation(summary = "Lấy recipe theo id")
     @GetMapping("/{recipeId}")
     public ResponseEntity<ApiResponse<RecipeResponse>> getById(@PathVariable UUID recipeId) {
         return ResponseEntity.ok(ApiResponse.success(recipeService.getById(recipeId)));
+    }
+
+    @Operation(summary = "Xuất recipe ra file PDF", description = """
+            Trả về file PDF (A4) gồm thông tin chung, nguyên liệu, dụng cụ, các bước kèm ảnh từng bước.
+            Mọi tài khoản đã đăng nhập xuất được recipe PUBLISHED; recipe PERSONAL chỉ chủ sở hữu;
+            DRAFT/HIDDEN chỉ ADMIN, MANAGER, BAKER_STAFF. Không đủ quyền thì trả 404.
+            """)
+    @GetMapping(value = "/{recipeId}/export-pdf", produces = MediaType.APPLICATION_PDF_VALUE)
+    public ResponseEntity<byte[]> exportPdf(@PathVariable UUID recipeId) {
+        RecipePdfFile file = recipePdfService.export(recipeId);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                        .filename(file.fileName(), StandardCharsets.UTF_8)
+                        .build()
+                        .toString())
+                .contentType(MediaType.APPLICATION_PDF)
+                .body(file.content());
     }
 
     @Operation(summary = "Tạo recipe mới", description = "Request body: title, difficulty và recipeStatus bắt buộc; prepTimeMinutes, cookTimeMinutes, servings có thể bỏ trống. tools nhận danh sách toolId và quantity; ingredients nhận ingredientId, quantity và unit (tùy chọn, tối đa 50 ký tự); steps là các bước hướng dẫn; mỗi step nhận ingredients [{ingredientId, quantity}] và tools [{toolId, quantity}]. Người tạo lấy từ tài khoản đăng nhập.")
