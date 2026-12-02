@@ -14,6 +14,7 @@ public enum IngredientAliasErrorCode implements ErrorCode {
             HttpStatus.BAD_REQUEST
     ),
     INGREDIENT_NOT_FOUND("Ingredient not found", HttpStatus.NOT_FOUND),
+    INGREDIENT_IN_USE("Ingredient is used by recipes and cannot be deleted", HttpStatus.CONFLICT),
     ALIAS_NOT_FOUND("Ingredient alias not found", HttpStatus.NOT_FOUND),
     ALIAS_ALREADY_EXISTS("This alias already exists for the ingredient", HttpStatus.CONFLICT),
     NAME_ALREADY_IN_USE("This name already belongs to another ingredient", HttpStatus.CONFLICT),

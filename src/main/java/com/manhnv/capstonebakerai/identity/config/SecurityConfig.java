@@ -24,6 +24,24 @@ import java.util.List;
 @Configuration
 public class SecurityConfig {
 
+    private static final String[] RECIPE_STAFF_ITEM_PATHS = {
+            "/api/v1/recipe-steps/{id}",
+            "/api/v1/recipe-ingredients/{id}",
+            "/api/v1/recipe-tools/{id}",
+            "/api/v1/recipe-step-ingredients/{id}",
+            "/api/v1/recipe-step-tools/{id}",
+            "/api/v1/ingredients/{id}",
+            "/api/v1/tools/{id}",
+            "/api/v1/units/{id}",
+            "/api/v1/recipe-categories/{id}"
+    };
+
+    private static final String[] CATALOG_APPROVE_PATHS = {
+            "/api/v1/ingredients/{id}/approve",
+            "/api/v1/tools/{id}/approve",
+            "/api/v1/units/{id}/approve"
+    };
+
     @Bean
     JwtAuthenticationConverter jwtAuthenticationConverter() {
         JwtGrantedAuthoritiesConverter authoritiesConverter = new JwtGrantedAuthoritiesConverter();
@@ -42,7 +60,12 @@ public class SecurityConfig {
             JwtAuthenticationConverter jwtAuthenticationConverter,
             SecurityExceptionHandler securityExceptionHandler
     ) throws Exception {
+        // Public auth endpoints ignore any Authorization header, so a stale access token
+        // left in the client cannot turn these calls into a 401.
         var publicAuthEndpoints = new OrRequestMatcher(
+                PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/register"),
+                PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/verify-email"),
+                PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/resend-verification"),
                 PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/login"),
                 PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/refresh"),
                 PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/api/v1/auth/logout"),
@@ -82,6 +105,7 @@ public class SecurityConfig {
                                 "/api/v1/payos/webhook"
                         ).permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/media/videos/webhook").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/recipe-comments", "/api/v1/recipe-comments/**").permitAll()
                         .requestMatchers(
                                 "/ws/**"
                         ).permitAll()
@@ -103,6 +127,10 @@ public class SecurityConfig {
                         .requestMatchers(
                                 "/api/v1/admin/customers",
                                 "/api/v1/admin/customers/**"
+                        ).hasRole("ADMIN")
+                        .requestMatchers(
+                                "/api/v1/admin/dashboard",
+                                "/api/v1/admin/dashboard/**"
                         ).hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/products/low-stock/alerts")
                         .hasAnyRole("MANAGER", "STAFF")
@@ -137,9 +165,21 @@ public class SecurityConfig {
                                 "/api/v1/admin/recommendations/**"
                         ).hasRole("ADMIN")
                         .requestMatchers(
+                                HttpMethod.GET, "/api/v1/ingredients/*/aliases"
+                        ).authenticated()
+                        .requestMatchers(
                                 "/api/v1/ingredients/*/aliases",
                                 "/api/v1/ingredients/*/aliases/**"
-                        ).hasRole("STAFF")
+                        ).hasAnyRole("ADMIN", "MANAGER", "BAKER_STAFF")
+                        .requestMatchers(
+                                HttpMethod.GET, "/api/v1/units/*/aliases"
+                        ).authenticated()
+                        .requestMatchers(
+                                "/api/v1/units/*/aliases",
+                                "/api/v1/units/*/aliases/**"
+                        ).hasAnyRole("ADMIN", "MANAGER", "BAKER_STAFF")
+                        .requestMatchers(HttpMethod.PATCH, CATALOG_APPROVE_PATHS)
+                        .hasAnyRole("ADMIN", "MANAGER", "BAKER_STAFF")
                         .requestMatchers(
                                 "/api/v1/recipe-suggestions",
                                 "/api/v1/recipe-suggestions/**"
@@ -156,16 +196,84 @@ public class SecurityConfig {
                         .requestMatchers(
                                 "/api/v1/admin/recipes/video-extractions",
                                 "/api/v1/admin/recipes/video-extractions/**"
-                        ).hasAnyRole("ADMIN", "MANAGER", "STAFF", "BAKER_STAFF")
+                        ).hasAnyRole("ADMIN", "MANAGER", "BAKER_STAFF")
                         .requestMatchers(
                                 HttpMethod.POST, "/api/v1/recipes/video-extractions"
                         ).hasRole("CUSTOMER")
                         .requestMatchers(
+                                HttpMethod.GET, "/api/v1/recipes/video-extractions/recipes/{recipeId}/discrepancies"
+                        ).hasRole("CUSTOMER")
+                        .requestMatchers(
+                                HttpMethod.GET, "/api/v1/recipes/video-extractions/jobs/{jobId}"
+                        ).hasRole("CUSTOMER")
+                        .requestMatchers(
                                 HttpMethod.GET, "/api/v1/recipes/import-template"
-                        ).hasAnyRole("ADMIN", "MANAGER", "STAFF", "BAKER_STAFF")
+                        ).hasAnyRole("ADMIN", "MANAGER", "BAKER_STAFF")
                         .requestMatchers(
                                 HttpMethod.POST, "/api/v1/recipes/import"
-                        ).hasAnyRole("ADMIN", "MANAGER", "STAFF", "BAKER_STAFF")
+                        ).hasAnyRole("ADMIN", "MANAGER", "BAKER_STAFF")
+                        .requestMatchers(
+                                HttpMethod.POST, "/api/v1/recipes/videos/render"
+                        ).hasAnyRole("ADMIN", "MANAGER", "BAKER_STAFF")
+                        .requestMatchers(
+                                HttpMethod.DELETE, "/api/v1/recipes/{recipeId}/videos/render"
+                        ).hasAnyRole("ADMIN", "MANAGER", "BAKER_STAFF")
+                        .requestMatchers(
+                                HttpMethod.GET, "/api/v1/recipes/search", "/api/v1/recipes/{recipeId}"
+                        ).permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/recipes")
+                        .hasAnyRole("ADMIN", "MANAGER", "BAKER_STAFF")
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/recipes/{recipeId}")
+                        .hasAnyRole("ADMIN", "MANAGER", "BAKER_STAFF")
+                        .requestMatchers(HttpMethod.PATCH, "/api/v1/recipes/{recipeId}/status")
+                        .hasAnyRole("ADMIN", "MANAGER", "BAKER_STAFF")
+                        .requestMatchers(HttpMethod.DELETE, "/api/v1/recipes/{recipeId}/permanent")
+                        .hasAnyRole("ADMIN", "MANAGER", "BAKER_STAFF", "CUSTOMER")
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/recipe-steps", "/api/v1/recipe-steps/**",
+                                "/api/v1/recipe-ingredients", "/api/v1/recipe-ingredients/**",
+                                "/api/v1/recipe-tools", "/api/v1/recipe-tools/**",
+                                "/api/v1/recipe-step-ingredients", "/api/v1/recipe-step-ingredients/**",
+                                "/api/v1/recipe-step-tools", "/api/v1/recipe-step-tools/**",
+                                "/api/v1/ingredients", "/api/v1/ingredients/{ingredientId}",
+                                "/api/v1/tools", "/api/v1/tools/{toolId}",
+                                "/api/v1/units", "/api/v1/units/{unitId}",
+                                "/api/v1/recipe-categories", "/api/v1/recipe-categories/{categoryId}",
+                                "/api/v1/recipe-ratings", "/api/v1/recipe-ratings/**"
+                        ).permitAll()
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/recipe-steps",
+                                "/api/v1/recipe-ingredients",
+                                "/api/v1/recipe-tools",
+                                "/api/v1/recipe-step-ingredients",
+                                "/api/v1/recipe-step-tools",
+                                "/api/v1/ingredients",
+                                "/api/v1/tools",
+                                "/api/v1/units",
+                                "/api/v1/recipe-categories"
+                        ).hasAnyRole("ADMIN", "MANAGER", "BAKER_STAFF")
+                        .requestMatchers(HttpMethod.PUT, RECIPE_STAFF_ITEM_PATHS)
+                        .hasAnyRole("ADMIN", "MANAGER", "BAKER_STAFF")
+                        .requestMatchers(HttpMethod.DELETE, RECIPE_STAFF_ITEM_PATHS)
+                        .hasAnyRole("ADMIN", "MANAGER", "BAKER_STAFF")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/recipe-ratings", "/api/v1/recipe-bookmarks")
+                        .hasRole("CUSTOMER")
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/recipe-ratings/{id}", "/api/v1/recipe-bookmarks/{id}")
+                        .hasRole("CUSTOMER")
+                        .requestMatchers(HttpMethod.DELETE, "/api/v1/recipe-ratings/{id}", "/api/v1/recipe-bookmarks/{id}")
+                        .hasRole("CUSTOMER")
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/recipe-bookmarks",
+                                "/api/v1/recipe-bookmarks/{id}",
+                                "/api/v1/recipe-bookmarks/user/{customerId}"
+                        ).authenticated()
+                        .requestMatchers(
+                                "/api/v1/recipe-comments",
+                                "/api/v1/recipe-comments/{id}"
+                        ).authenticated()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(oauth2 -> oauth2
                         // Public auth endpoints work without the old access token.
@@ -187,6 +295,7 @@ public class SecurityConfig {
         configuration.setAllowedOrigins(List.of(frontendOrigin));
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of(HttpHeaders.AUTHORIZATION, HttpHeaders.CONTENT_TYPE, "X-Auth-Request"));
+        configuration.setExposedHeaders(List.of(HttpHeaders.RETRY_AFTER));
         configuration.setAllowCredentials(true);
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

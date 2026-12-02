@@ -70,7 +70,8 @@ public class AuthenticationServiceImpl implements AuthenticationService{
             throw invalidCredentialsOrRateLimited(email);
         }
 
-        if(!passwordEncoder.matches(request.password(), user.getPassword())) {
+        if (BcryptPasswordLimit.exceeds(request.password())
+                || !passwordEncoder.matches(request.password(), user.getPassword())) {
             throw invalidCredentialsOrRateLimited(email);
         }
         checkUserCanLogin(user);

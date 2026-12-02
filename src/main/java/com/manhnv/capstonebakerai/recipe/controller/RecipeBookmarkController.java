@@ -8,6 +8,7 @@ import com.manhnv.capstonebakerai.recipe.service.RecipeBookmarkService;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -74,12 +75,14 @@ public class RecipeBookmarkController {
     }
 
     @Operation(summary = "Tạo recipe bookmark mới", description = "Request body: recipeId bắt buộc, không được null và phải trỏ tới recipe hiện có. Customer được xác định từ tài khoản đăng nhập, không truyền trong body.")
+    @PreAuthorize("hasRole('CUSTOMER')")
     @PostMapping
     public ResponseEntity<ApiResponse<RecipeBookmarkResponse>> create(@Valid @RequestBody RecipeBookmarkRequest request) {
         return ResponseEntity.ok(ApiResponse.success(recipeBookmarkService.create(request)));
     }
 
     @Operation(summary = "Cập nhật recipe bookmark", description = "Request body: recipeId bắt buộc, không được null và phải trỏ tới recipe hiện có. Bookmark được gán cho customer đang đăng nhập; customerId không nhận từ body.")
+    @PreAuthorize("hasRole('CUSTOMER')")
     @PutMapping("/{recipeBookmarkId}")
     public ResponseEntity<ApiResponse<RecipeBookmarkResponse>> update(@PathVariable UUID recipeBookmarkId,
                                                                       @Valid @RequestBody RecipeBookmarkRequest request) {
@@ -87,6 +90,7 @@ public class RecipeBookmarkController {
     }
 
     @Operation(summary = "Xóa recipe bookmark")
+    @PreAuthorize("hasRole('CUSTOMER')")
     @DeleteMapping("/{recipeBookmarkId}")
     public ResponseEntity<ApiResponse<String>> delete(@PathVariable UUID recipeBookmarkId) {
         recipeBookmarkService.delete(recipeBookmarkId);

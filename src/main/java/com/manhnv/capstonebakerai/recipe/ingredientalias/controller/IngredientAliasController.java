@@ -8,6 +8,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
@@ -23,12 +24,14 @@ public class IngredientAliasController {
 
     private final IngredientAliasService aliasService;
 
+    @PreAuthorize("isAuthenticated()")
     @GetMapping
     @Operation(summary = "Xem alias của nguyên liệu", description = "Nguyên liệu không tồn tại trả 404.")
     public ApiResponse<List<IngredientAliasResponse>> getAll(@PathVariable UUID ingredientId) {
         return ApiResponse.success(aliasService.getAliases(ingredientId));
     }
 
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'BAKER_STAFF')")
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @Operation(summary = "Thêm alias", description = """
@@ -42,6 +45,7 @@ public class IngredientAliasController {
         return ApiResponse.success(aliasService.add(ingredientId, request));
     }
 
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'BAKER_STAFF')")
     @PutMapping("/{aliasId}")
     @Operation(summary = "Sửa alias", description = "Cùng quy tắc với thêm alias. Alias không thuộc nguyên liệu này trả 404.")
     public ApiResponse<IngredientAliasResponse> update(@PathVariable UUID ingredientId, @PathVariable UUID aliasId,
@@ -49,6 +53,7 @@ public class IngredientAliasController {
         return ApiResponse.success(aliasService.update(ingredientId, aliasId, request));
     }
 
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'BAKER_STAFF')")
     @DeleteMapping("/{aliasId}")
     @Operation(summary = "Xoá alias", description = "Chỉ ngừng nhận diện cách gọi đó; công thức không bị ảnh hưởng. "
             + "Alias không thuộc nguyên liệu này trả 404.")

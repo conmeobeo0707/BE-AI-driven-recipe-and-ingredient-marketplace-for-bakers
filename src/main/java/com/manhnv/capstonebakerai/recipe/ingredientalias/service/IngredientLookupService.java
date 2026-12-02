@@ -5,6 +5,7 @@ import com.manhnv.capstonebakerai.recipe.ingredientalias.dto.IngredientCandidate
 import com.manhnv.capstonebakerai.recipe.ingredientalias.dto.IngredientCandidate.MatchType;
 import com.manhnv.capstonebakerai.recipe.ingredientalias.exception.IngredientAliasErrorCode;
 import com.manhnv.capstonebakerai.recipe.ingredientalias.repository.IngredientAliasRepository;
+import com.manhnv.capstonebakerai.recipe.enums.CatalogStatus;
 import com.manhnv.capstonebakerai.recipe.repository.IngredientRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -39,7 +40,7 @@ public class IngredientLookupService {
             throw new AppException(IngredientAliasErrorCode.INVALID_SEARCH);
         }
         if (query.isEmpty()) {
-            return ingredientRepository.findAllByOrderByNameAscIdAsc().stream()
+            return ingredientRepository.findAllByStatusOrderByNameAscIdAsc(CatalogStatus.PUBLISHED).stream()
                     .limit(limit)
                     .map(i -> new IngredientCandidate(i.getId(), i.getName(), i.getName(), 0, null))
                     .toList();
@@ -65,11 +66,14 @@ public class IngredientLookupService {
 
     private List<Term> terms() {
         List<Term> terms = new ArrayList<>();
-        for (var ingredient : ingredientRepository.findAllByOrderByNameAscIdAsc()) {
+        for (var ingredient : ingredientRepository.findAllByStatusOrderByNameAscIdAsc(CatalogStatus.PUBLISHED)) {
             terms.add(new Term(ingredient.getId(), ingredient.getName(),
                     ingredient.getName(), normalizer.normalize(ingredient.getName())));
         }
         for (var alias : aliasRepository.findAll()) {
+            if (alias.getIngredient().getStatus() != CatalogStatus.PUBLISHED) {
+                continue;
+            }
             terms.add(new Term(alias.getIngredient().getId(), alias.getIngredient().getName(),
                     alias.getAlias(), alias.getNormalizedAlias()));
         }

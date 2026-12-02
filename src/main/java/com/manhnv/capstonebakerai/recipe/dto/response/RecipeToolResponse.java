@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.recipe.dto.response;
 
+import com.manhnv.capstonebakerai.recipe.enums.CatalogStatus;
 import lombok.*;
 
 import java.math.BigDecimal;
@@ -15,7 +16,7 @@ public class RecipeToolResponse {
     private UUID recipeId;
     private UUID toolId;
     private String toolName;
-    private String rawName;
+    private CatalogStatus toolStatus;
     private String note;
     private BigDecimal quantity;
 }

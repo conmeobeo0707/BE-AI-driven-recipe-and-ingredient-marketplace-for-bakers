@@ -3,6 +3,7 @@ package com.manhnv.capstonebakerai.identity.dto;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 @Schema(description = "Đăng ký Customer. Role luôn do server gán CUSTOMER; avatar chưa tải khi đăng ký.")
@@ -23,8 +24,9 @@ public record RegisterUserRequest(
         @Size(min = 8, max = 72, message = "Password must contain between 8 and 72 characters")
         String password,
 
-        @Schema(description = "Số điện thoại; tùy chọn", example = "0901234567", nullable = true)
+        @Schema(description = "Số điện thoại Việt Nam (0 hoặc +84 + 9–10 chữ số); tùy chọn", example = "0901234567", nullable = true)
         @Size(max = 20, message = "Phone must not exceed 20 characters")
+        @Pattern(regexp = "^$|^(0|\\+84)\\d{9,10}$", message = "Invalid phone number")
         String phone,
 
         @Schema(description = "Địa chỉ; tùy chọn", example = "Ho Chi Minh City", nullable = true)

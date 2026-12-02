@@ -82,6 +82,8 @@ public class RecipeCategoryServiceImpl implements RecipeCategoryService {
                 .totalElements(page.getTotalElements())
                 .totalPages(page.getTotalPages())
                 .currentPage(page.getNumber())
+                .size(page.getSize())
+                .hasNext(page.hasNext())
                 .build();
     }
 

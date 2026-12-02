@@ -23,6 +23,11 @@ public interface OrderRepository extends JpaRepository<Order, UUID>, JpaSpecific
 
     boolean existsByCode(String code);
 
+    /** Whether the customer has another order in this status (used to find a customer's first delivered order). */
+    boolean existsByCustomer_IdAndStatusAndIdNot(UUID customerId, OrderStatus status, UUID excludedOrderId);
+
+    boolean existsByCustomer_IdAndStatus(UUID customerId, OrderStatus status);
+
     @EntityGraph(attributePaths = {"items", "customer"})
     Optional<Order> findWithItemsById(UUID id);
 

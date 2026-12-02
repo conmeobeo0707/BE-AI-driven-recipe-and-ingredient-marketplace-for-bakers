@@ -33,6 +33,14 @@ public interface UserRepository extends JpaRepository<User, UUID>, JpaSpecificat
             UserStatus status
     );
 
+    @Query("select u.role as role, count(u) as total from User u where u.role in :roles group by u.role")
+    List<RoleCount> countGroupedByRoleIn(@Param("roles") Collection<Role> roles);
+
+    interface RoleCount {
+        Role getRole();
+        long getTotal();
+    }
+
     @Query("select new com.manhnv.capstonebakerai.user.dto.UserSummaryResponse(u.userId, u.fullName, u.avatarUrl) " +
             "from User u where u.userId in :ids")
     List<UserSummaryResponse> findSummariesByIdIn(@Param("ids") Collection<UUID> ids);

@@ -5,6 +5,7 @@ import com.manhnv.capstonebakerai.voucher.enums.VoucherStatus;
 import com.manhnv.capstonebakerai.voucher.enums.VoucherUsageStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
@@ -19,5 +20,6 @@ public interface VoucherUsageRepository extends JpaRepository<VoucherUsage, UUID
 
     Optional<VoucherUsage> findByOrderIdAndStatus(UUID orderId, VoucherUsageStatus status);
 
+    @EntityGraph(attributePaths = {"order", "customer"})
     Page<VoucherUsage> findByVoucherId(UUID voucherId, Pageable pageable);
 }

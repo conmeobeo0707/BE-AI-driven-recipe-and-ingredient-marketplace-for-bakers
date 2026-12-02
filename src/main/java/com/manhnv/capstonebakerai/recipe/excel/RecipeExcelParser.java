@@ -12,6 +12,7 @@ import com.manhnv.capstonebakerai.recipe.excel.dto.ParsedRecipeTool;
 import com.manhnv.capstonebakerai.recipe.excel.dto.ParsedStep;
 import com.manhnv.capstonebakerai.recipe.excel.dto.ParsedStepIngredient;
 import com.manhnv.capstonebakerai.recipe.excel.dto.ParsedStepTool;
+import com.manhnv.capstonebakerai.recipe.unit.entity.MeasurementUnit;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellType;
 import org.apache.poi.ss.usermodel.DataFormatter;
@@ -281,9 +282,13 @@ public class RecipeExcelParser {
                     valid = false;
                 }
             }
-            if (unit == null) {
-                error(rowNumber, COL_INGREDIENT_UNIT, "Thiếu đơn vị của nguyên liệu");
-                valid = false;
+            MeasurementUnit measurementUnit = null;
+            if (unit != null) {
+                measurementUnit = masterData.unit(unit);
+                if (measurementUnit == null) {
+                    error(rowNumber, COL_INGREDIENT_UNIT, "Đơn vị '" + unit + "' không tồn tại trong hệ thống");
+                    valid = false;
+                }
             }
             if (!valid) {
                 return;
@@ -294,7 +299,7 @@ public class RecipeExcelParser {
                         + step.stepNumber);
                 return;
             }
-            step.ingredients.add(new ParsedStepIngredient(rowNumber, ingredient, quantity, unit, note));
+            step.ingredients.add(new ParsedStepIngredient(rowNumber, ingredient, quantity, measurementUnit, note));
         }
 
         private void readTool(StepDraft step, String[] values, int rowNumber) {
@@ -348,11 +353,12 @@ public class RecipeExcelParser {
             List<ParsedRecipeIngredient> result = new ArrayList<>();
             for (List<ParsedStepIngredient> items : byIngredient.values()) {
                 Map<String, List<ParsedStepIngredient>> byUnit = items.stream().collect(Collectors.groupingBy(
-                        item -> item.unit().toLowerCase(Locale.ROOT), LinkedHashMap::new, Collectors.toList()));
+                        item -> item.unit() == null ? "" : item.unit().getId().toString(),
+                        LinkedHashMap::new, Collectors.toList()));
                 Ingredient ingredient = items.get(0).ingredient();
                 if (byUnit.size() > 1) {
                     String detail = byUnit.values().stream()
-                            .map(group -> group.get(0).unit() + " ở dòng " + group.stream()
+                            .map(group -> unitLabel(group.get(0).unit()) + " ở dòng " + group.stream()
                                     .map(item -> String.valueOf(item.rowNumber())).collect(Collectors.joining(", ")))
                             .collect(Collectors.joining(", "));
                     error(items.get(0).rowNumber(), COL_INGREDIENT_UNIT, "Nguyên liệu '" + ingredient.getName()
@@ -444,6 +450,10 @@ public class RecipeExcelParser {
         private void error(Integer rowNumber, Integer column, String message) {
             errors.add(new ImportError(sheetName, rowNumber,
                     column == null ? null : CellReference.convertNumToColString(column), message));
+        }
+
+        private static String unitLabel(MeasurementUnit unit) {
+            return unit == null ? "(không có đơn vị)" : unit.getName();
         }
 
         private static String ambiguous(String name) {

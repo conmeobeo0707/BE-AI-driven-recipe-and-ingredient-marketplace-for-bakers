@@ -6,7 +6,7 @@ import com.manhnv.capstonebakerai.recipe.entity.RecipeTool;
 import com.manhnv.capstonebakerai.recipe.mapper.RecipeToolMapper;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeToolRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeRepository;
-import com.manhnv.capstonebakerai.recipe.repository.ToolRepository;
+import com.manhnv.capstonebakerai.recipe.service.CatalogItemResolver;
 import com.manhnv.capstonebakerai.recipe.service.RecipeToolService;
 import com.manhnv.capstonebakerai.recipe.helper.RecipeStepResourceHelper;
 import lombok.RequiredArgsConstructor;
@@ -24,7 +24,7 @@ public class RecipeToolServiceImpl implements RecipeToolService {
 
     private final RecipeToolRepository repository;
     private final RecipeRepository recipeRepository;
-    private final ToolRepository toolRepository;
+    private final CatalogItemResolver catalogItemResolver;
     private final RecipeStepResourceHelper stepResourceHelper;
 
     @Override
@@ -90,10 +90,8 @@ public class RecipeToolServiceImpl implements RecipeToolService {
     private void apply(RecipeTool entity, RecipeToolRequest request) {
         entity.setRecipe(recipeRepository.findById(request.getRecipeId())
                 .orElseThrow(() -> new RuntimeException("Recipe not found")));
-        entity.setTool(toolRepository.findById(request.getToolId())
-                .orElseThrow(() -> new RuntimeException("Tool not found")));
+        entity.setTool(catalogItemResolver.requirePublishedTool(request.getToolId()));
         entity.setQuantity(request.getQuantity());
-        entity.setRawName(entity.getTool().getName());
         entity.setNote(request.getNote());
     }
 }

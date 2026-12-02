@@ -1,15 +1,19 @@
 package com.manhnv.capstonebakerai.recipe.service.impl;
 
 import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.recipe.dto.request.ApproveCatalogItemRequest;
 import com.manhnv.capstonebakerai.recipe.dto.request.IngredientRequest;
 import com.manhnv.capstonebakerai.recipe.dto.response.IngredientResponse;
 import com.manhnv.capstonebakerai.recipe.dto.response.PageResponse;
 import com.manhnv.capstonebakerai.recipe.entity.Ingredient;
-import com.manhnv.capstonebakerai.recipe.ingredientalias.dto.IngredientAliasResponse;
+import com.manhnv.capstonebakerai.recipe.enums.CatalogStatus;
+import com.manhnv.capstonebakerai.recipe.exception.RecipeCatalogErrorCode;
+import com.manhnv.capstonebakerai.recipe.helper.CatalogStatusGuard;
 import com.manhnv.capstonebakerai.recipe.ingredientalias.service.IngredientAliasService;
 import com.manhnv.capstonebakerai.recipe.ingredientalias.service.IngredientNormalizer;
 import com.manhnv.capstonebakerai.recipe.mapper.IngredientMapper;
 import com.manhnv.capstonebakerai.recipe.repository.IngredientRepository;
+import com.manhnv.capstonebakerai.recipe.repository.RecipeIngredientRepository;
 import com.manhnv.capstonebakerai.recipe.service.IngredientService;
 import com.manhnv.capstonebakerai.recipe.ingredientalias.exception.IngredientAliasErrorCode;
 import lombok.RequiredArgsConstructor;
@@ -21,6 +25,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -28,11 +33,14 @@ import java.util.UUID;
 public class IngredientServiceImpl implements IngredientService {
 
     private final IngredientRepository repository;
+    private final RecipeIngredientRepository recipeIngredientRepository;
     private final IngredientAliasService aliasService;
     private final IngredientNormalizer normalizer;
 
     @Override
-    public PageResponse<IngredientResponse> getAll(String search, Pageable pageable) {
+    @Transactional(readOnly = true)
+    public PageResponse<IngredientResponse> getAll(CatalogStatus requestedStatus, String search, Pageable pageable) {
+        CatalogStatus status = CatalogStatusGuard.viewableStatus(requestedStatus);
         Pageable validatedPageable = PageRequest.of(
                 pageable.getPageNumber(),
                 pageable.getPageSize(),
@@ -40,65 +48,104 @@ public class IngredientServiceImpl implements IngredientService {
         );
 
         Page<Ingredient> page = (search != null && !search.isBlank())
-                ? repository.findByNameContainingIgnoreCase(search.trim(), validatedPageable)
-                : repository.findAll(validatedPageable);
+                ? repository.findByStatusAndNameContainingIgnoreCase(status, search.trim(), validatedPageable)
+                : repository.findByStatus(status, validatedPageable);
 
-        List<IngredientResponse> list = page.map(IngredientMapper::toDTO).toList();
+        Map<UUID, Long> counts = CatalogStatusGuard.toCountMap(recipeIngredientRepository.countByIngredientIds(
+                page.getContent().stream().map(Ingredient::getId).toList()));
+        List<IngredientResponse> list = page.getContent().stream().map(ingredient -> {
+            IngredientResponse response = IngredientMapper.toDTO(ingredient);
+            response.setUsageCount(counts.getOrDefault(ingredient.getId(), 0L));
+            return response;
+        }).toList();
 
         return PageResponse.<IngredientResponse>builder()
                 .content(list)
                 .totalElements(page.getTotalElements())
                 .totalPages(page.getTotalPages())
                 .currentPage(page.getNumber())
+                .size(page.getSize())
+                .hasNext(page.hasNext())
                 .build();
     }
 
     @Override
     @Transactional(readOnly = true)
     public IngredientResponse getById(UUID id) {
-        Ingredient entity = repository.findById(id)
-                .orElseThrow(() -> new AppException(IngredientAliasErrorCode.INGREDIENT_NOT_FOUND));
-        return withAliases(entity, aliasService.getAliases(id));
+        Ingredient entity = find(id);
+        CatalogStatusGuard.viewableStatus(entity.getStatus());
+        return detailed(entity);
     }
 
     @Override
     @Transactional
     public IngredientResponse create(IngredientRequest request) {
         aliasService.lockNameRegistry();
-        Ingredient entity = IngredientMapper.toEntity(request);
-        entity.setName(aliasService.validName(request.getName()));
-        if (repository.existsByNormalizedName(entity.getName())) {
-            throw nameTaken(entity.getName());
-        }
-        aliasService.ensureIngredientNameAvailable(normalizer.normalize(entity.getName()), null);
+        String name = aliasService.validName(request.getName());
+        String normalized = normalizer.normalize(name);
+        Ingredient entity = repository.findAllByOrderByNameAscIdAsc().stream()
+                .filter(existing -> normalized.equals(normalizer.normalize(existing.getName())))
+                .findFirst()
+                .map(existing -> {
+                    if (existing.getStatus() == CatalogStatus.PUBLISHED) {
+                        throw nameTaken(name);
+                    }
+                    return existing;
+                })
+                .orElseGet(() -> IngredientMapper.toEntity(request));
+        aliasService.ensureIngredientNameAvailable(normalized, entity.getId());
+        entity.setName(name);
+        entity.setStatus(CatalogStatus.PUBLISHED);
         Ingredient saved = save(entity);
         aliasService.addAll(saved, request.getAliases());
-        return withAliases(saved, aliasService.getAliases(saved.getId()));
+        return detailed(saved);
     }
 
     @Override
     @Transactional
     public IngredientResponse update(UUID id, IngredientRequest request) {
         aliasService.lockNameRegistry();
-        Ingredient existing = repository.findById(id)
-                .orElseThrow(() -> new AppException(IngredientAliasErrorCode.INGREDIENT_NOT_FOUND));
-
-        String name = aliasService.validName(request.getName());
-        if (repository.existsByNormalizedNameAndIdNot(name, id)) {
-            throw nameTaken(name);
-        }
-        aliasService.ensureIngredientNameAvailable(normalizer.normalize(name), id);
-        existing.setName(name);
-
-        return withAliases(save(existing), aliasService.getAliases(id));
+        Ingredient existing = find(id);
+        rename(existing, aliasService.validName(request.getName()));
+        return detailed(save(existing));
     }
 
     @Override
-    public void delete(UUID id) {
-        if (!repository.existsById(id)) {
-            throw new AppException(IngredientAliasErrorCode.INGREDIENT_NOT_FOUND);
+    @Transactional
+    public IngredientResponse approve(UUID id, ApproveCatalogItemRequest request) {
+        aliasService.lockNameRegistry();
+        Ingredient existing = find(id);
+        if (existing.getStatus() == CatalogStatus.PUBLISHED) {
+            throw new AppException(RecipeCatalogErrorCode.ALREADY_PUBLISHED);
         }
-        repository.deleteById(id);
+        if (request != null && request.getName() != null && !request.getName().isBlank()) {
+            rename(existing, aliasService.validName(request.getName()));
+        }
+        existing.setStatus(CatalogStatus.PUBLISHED);
+        return detailed(save(existing));
+    }
+
+    @Override
+    @Transactional
+    public void delete(UUID id) {
+        Ingredient ingredient = find(id);
+        if (!recipeIngredientRepository.countByIngredientIds(List.of(id)).isEmpty()) {
+            throw new AppException(IngredientAliasErrorCode.INGREDIENT_IN_USE);
+        }
+        repository.delete(ingredient);
+    }
+
+    private void rename(Ingredient ingredient, String name) {
+        if (repository.existsByNormalizedNameAndIdNot(name, ingredient.getId())) {
+            throw nameTaken(name);
+        }
+        aliasService.ensureIngredientNameAvailable(normalizer.normalize(name), ingredient.getId());
+        ingredient.setName(name);
+    }
+
+    private Ingredient find(UUID id) {
+        return repository.findById(id)
+                .orElseThrow(() -> new AppException(IngredientAliasErrorCode.INGREDIENT_NOT_FOUND));
     }
 
     private Ingredient save(Ingredient ingredient) {
@@ -113,9 +160,12 @@ public class IngredientServiceImpl implements IngredientService {
         return new AppException(IngredientAliasErrorCode.NAME_ALREADY_IN_USE, "Ingredient '" + name + "' already exists");
     }
 
-    private static IngredientResponse withAliases(Ingredient ingredient, List<IngredientAliasResponse> aliases) {
+    private IngredientResponse detailed(Ingredient ingredient) {
         IngredientResponse response = IngredientMapper.toDTO(ingredient);
-        response.setAliases(aliases);
+        response.setUsageCount(CatalogStatusGuard.toCountMap(
+                recipeIngredientRepository.countByIngredientIds(List.of(ingredient.getId())))
+                .getOrDefault(ingredient.getId(), 0L));
+        response.setAliases(aliasService.getAliases(ingredient.getId()));
         return response;
     }
 }

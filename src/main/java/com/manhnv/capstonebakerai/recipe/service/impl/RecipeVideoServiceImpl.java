@@ -233,7 +233,7 @@ public class RecipeVideoServiceImpl implements RecipeVideoService {
         List<VideoSlides.Row> ingredients = nullToEmpty(recipe.getIngredients()).stream()
                 .filter(link -> displayName(link) != null)
                 .map(link -> new VideoSlides.Row(displayName(link),
-                        amount(link.getQuantity(), link.getUnit()).trim()))
+                        amount(link.getQuantity(), unitName(link)).trim()))
                 .toList();
         List<VideoSlides.Row> tools = nullToEmpty(recipe.getTools()).stream()
                 .filter(link -> displayName(link) != null)
@@ -246,7 +246,7 @@ public class RecipeVideoServiceImpl implements RecipeVideoService {
                     List<String> stepIngredients = nullToEmpty(step.getIngredients()).stream()
                             .filter(link -> displayName(link.getRecipeIngredient()) != null)
                             .map(link -> (displayName(link.getRecipeIngredient()) + " "
-                                    + amount(link.getQuantity(), link.getRecipeIngredient().getUnit())).trim())
+                                    + amount(link.getQuantity(), unitName(link.getRecipeIngredient()))).trim())
                             .toList();
                     List<String> stepTools = nullToEmpty(step.getTools()).stream()
                             .map(link -> displayName(link.getRecipeTool()))
@@ -416,14 +416,18 @@ public class RecipeVideoServiceImpl implements RecipeVideoService {
         if (link == null) {
             return null;
         }
-        return link.getIngredient() != null ? link.getIngredient().getName() : blankToNull(link.getRawName());
+        return blankToNull(link.getIngredient().getName());
     }
 
     private static String displayName(RecipeTool link) {
         if (link == null) {
             return null;
         }
-        return link.getTool() != null ? link.getTool().getName() : blankToNull(link.getRawName());
+        return blankToNull(link.getTool().getName());
+    }
+
+    private static String unitName(RecipeIngredient link) {
+        return link.getUnit() == null ? null : link.getUnit().getName();
     }
 
     private static String blankToNull(String value) {

@@ -11,6 +11,8 @@ public record VoucherUsageResponse(
         UUID voucherId,
         UUID customerId,
         UUID orderId,
+        String orderCode,
+        String customerName,
         BigDecimal discountAmount,
         VoucherUsageStatus status,
         LocalDateTime usedAt,

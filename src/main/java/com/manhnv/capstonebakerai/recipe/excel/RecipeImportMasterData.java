@@ -5,6 +5,7 @@ import com.manhnv.capstonebakerai.recipe.entity.RecipeCategory;
 import com.manhnv.capstonebakerai.recipe.entity.Tool;
 import com.manhnv.capstonebakerai.recipe.ingredientalias.entity.IngredientAlias;
 import com.manhnv.capstonebakerai.recipe.ingredientalias.service.IngredientNormalizer;
+import com.manhnv.capstonebakerai.recipe.unit.entity.MeasurementUnit;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -20,12 +21,15 @@ public final class RecipeImportMasterData {
     private final Map<String, List<Tool>> tools;
     private final Map<String, List<Ingredient>> ingredientsByName;
     private final Map<String, List<Ingredient>> ingredientsByAlias;
+    private final Map<String, MeasurementUnit> units;
     private final IngredientNormalizer normalizer;
 
     private RecipeImportMasterData(Collection<RecipeCategory> categories, Collection<Ingredient> ingredients,
                                    Collection<IngredientAlias> aliases, Collection<Tool> tools,
+                                   Map<String, MeasurementUnit> units,
                                    IngredientNormalizer normalizer) {
         this.normalizer = normalizer;
+        this.units = units;
         this.categories = group(categories, category -> simpleKey(category.getName()));
         this.tools = group(tools, tool -> simpleKey(tool.getName()));
         this.ingredientsByName = group(ingredients, ingredient -> normalizer.normalize(ingredient.getName()));
@@ -43,8 +47,9 @@ public final class RecipeImportMasterData {
 
     public static RecipeImportMasterData of(Collection<RecipeCategory> categories, Collection<Ingredient> ingredients,
                                             Collection<IngredientAlias> aliases, Collection<Tool> tools,
+                                            Map<String, MeasurementUnit> units,
                                             IngredientNormalizer normalizer) {
-        return new RecipeImportMasterData(categories, ingredients, aliases, tools, normalizer);
+        return new RecipeImportMasterData(categories, ingredients, aliases, tools, units, normalizer);
     }
 
     public Lookup<RecipeCategory> category(String name) {
@@ -65,6 +70,11 @@ public final class RecipeImportMasterData {
             return Lookup.of(byAlias);
         }
         return Lookup.of(ingredientsByName.get(key));
+    }
+
+    public MeasurementUnit unit(String name) {
+        String key = normalizer.normalize(name);
+        return key.isEmpty() ? null : units.get(key);
     }
 
     private static String simpleKey(String name) {

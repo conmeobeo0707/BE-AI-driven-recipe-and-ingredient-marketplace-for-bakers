@@ -18,10 +18,14 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -33,11 +37,27 @@ public class RecipeBookmarkServiceImpl implements RecipeBookmarkService {
     private final CustomerRepository customerRepository;
     private final RecipeInteractionService interactionService;
 
+    private static final Set<String> BOOKMARK_VIEWER_ROLES = Set.of("ROLE_ADMIN", "ROLE_MANAGER");
+
+    private static boolean canViewAllBookmarks() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.getAuthorities().stream()
+                .anyMatch(a -> BOOKMARK_VIEWER_ROLES.contains(a.getAuthority()));
+    }
+
+    private UUID currentCustomerId() {
+        return customerRepository.findByUser_UserId(SecurityUtils.getCurrentUserId())
+                .orElseThrow(() -> new AccessDeniedException("Access denied"))
+                .getId();
+    }
+
     @Override
     public PageResponse<RecipeBookmarkResponse> getAll(Pageable pageable) {
         Pageable validatedPageable = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), pageable.getSort());
 
-        Page<RecipeBookmark> page = repository.findAll(validatedPageable);
+        Page<RecipeBookmark> page = canViewAllBookmarks()
+                ? repository.findAll(validatedPageable)
+                : repository.findByCustomer_Id(currentCustomerId(), validatedPageable);
 
         List<RecipeBookmarkResponse> list = page.map(RecipeBookmarkMapper::toDTO).toList();
 
@@ -46,12 +66,17 @@ public class RecipeBookmarkServiceImpl implements RecipeBookmarkService {
                 .totalElements(page.getTotalElements())
                 .totalPages(page.getTotalPages())
                 .currentPage(page.getNumber())
+                .size(page.getSize())
+                .hasNext(page.hasNext())
                 .build();
     }
 
     @Override
     public RecipeBookmarkResponse getById(UUID id) {
         RecipeBookmark entity = repository.findById(id).orElseThrow(() -> new RuntimeException("RecipeBookmark not found"));
+        if (!canViewAllBookmarks() && !entity.getCustomer().getId().equals(currentCustomerId())) {
+            throw new AccessDeniedException("Access denied");
+        }
         return RecipeBookmarkMapper.toDTO(entity);
     }
 
@@ -136,6 +161,9 @@ public class RecipeBookmarkServiceImpl implements RecipeBookmarkService {
 
     @Override
     public PageResponse<RecipeBookmarkResponse> getByCustomerId(UUID customerId, Pageable pageable) {
+        if (!canViewAllBookmarks() && !customerId.equals(currentCustomerId())) {
+            throw new AccessDeniedException("Access denied");
+        }
         Pageable validatedPageable = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), pageable.getSort());
 
         Page<RecipeBookmark> page = repository.findByCustomer_Id(customerId, validatedPageable);
@@ -147,6 +175,8 @@ public class RecipeBookmarkServiceImpl implements RecipeBookmarkService {
                 .totalElements(page.getTotalElements())
                 .totalPages(page.getTotalPages())
                 .currentPage(page.getNumber())
+                .size(page.getSize())
+                .hasNext(page.hasNext())
                 .build();
     }
 
@@ -163,6 +193,8 @@ public class RecipeBookmarkServiceImpl implements RecipeBookmarkService {
                 .totalElements(page.getTotalElements())
                 .totalPages(page.getTotalPages())
                 .currentPage(page.getNumber())
+                .size(page.getSize())
+                .hasNext(page.hasNext())
                 .build();
     }
 }

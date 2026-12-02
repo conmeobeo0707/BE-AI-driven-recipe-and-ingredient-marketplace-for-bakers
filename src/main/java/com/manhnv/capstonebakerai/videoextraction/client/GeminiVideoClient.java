@@ -136,11 +136,16 @@ public class GeminiVideoClient {
         }
         int attemptsPerModel = Math.max(1, properties.getMaxAttemptsPerModel());
 
-        RetryableStatusException last = null;
+        Exception last = null;
         for (String model : models) {
             for (int attempt = 1; attempt <= attemptsPerModel; attempt++) {
                 try {
                     return generate(file, prompt, model);
+                } catch (HttpTimeoutException exception) {
+                    last = exception;
+                    log.warn("Gemini model {} attempt {}/{} timed out, switching model",
+                            model, attempt, attemptsPerModel);
+                    break;
                 } catch (RetryableStatusException exception) {
                     last = exception;
                     log.warn("Gemini model {} attempt {}/{} failed with HTTP {}",
@@ -154,7 +159,10 @@ public class GeminiVideoClient {
                 }
             }
         }
-        throw last;
+        if (last instanceof HttpTimeoutException timeout) {
+            throw timeout;
+        }
+        throw (RetryableStatusException) last;
     }
 
     private String generate(GeminiFile file, String prompt, String model) throws IOException, InterruptedException {
