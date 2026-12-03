@@ -20,9 +20,9 @@ jobs:
           service_account: github-deployer@project-7f99c68a-e1a1-41cd-b7f.iam.gserviceaccount.com
 
       - name: Deploy
-        run: >
-          gcloud run deploy bakerai
-                    --source .
-                    --region asia-southeast1
-                    --project project-7f99c68a-e1a1-41cd-b7f
-                    --quiet
+        run: |
+          gcloud run deploy bakerai \
+            --source . \
+            --region asia-southeast1 \
+            --project project-7f99c68a-e1a1-41cd-b7f \
+            --quiet
