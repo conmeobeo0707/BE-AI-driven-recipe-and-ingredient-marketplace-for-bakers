@@ -26,6 +26,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
@@ -41,11 +42,16 @@ public class StaffOrderController {
 
     private final OrderService service;
 
-    @Operation(summary = "API tạo đơn hàng cho customer, trong trường hợp khách đặt sỉ", description = "Cần truyền customerId và discountPercent")
+    @Operation(summary = "API tạo đơn hàng cho customer, trong trường hợp khách đặt sỉ", description = "Cần truyền customerId và discountPercent. requestQuoteId (không bắt buộc): yêu cầu phải đang IN_PROGRESS, cùng customer, và do người gọi xử lý (hoặc manager); tạo đơn xong yêu cầu tự chuyển ORDERED, không cần gọi /ordered")
     @PostMapping
     public ResponseEntity<ApiResponse<OrderResponse>> create(@Valid @RequestBody StaffCreateOrderRequest request) {
         return ResponseEntity.ok(ApiResponse.success(
-                service.createByStaff(SecurityUtils.getCurrentUserId(), request)));
+                service.createByStaff(SecurityUtils.getCurrentUserId(), isManager(), request)));
+    }
+
+    private boolean isManager() {
+        return SecurityContextHolder.getContext().getAuthentication().getAuthorities().stream()
+                .anyMatch(a -> a.getAuthority().equals("ROLE_MANAGER"));
     }
 
     @Operation(summary = "API lấy tất cả đơn hàng", description = "Có thể filter theo status(cho phép null -> lấy tất cả),  và paymentMethod(cho phép null -> lấy tất cả) và có phân trang(mặc định page là 0 và size là 20")

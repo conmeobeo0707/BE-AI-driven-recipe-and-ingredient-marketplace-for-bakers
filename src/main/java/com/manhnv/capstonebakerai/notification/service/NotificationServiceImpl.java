@@ -12,17 +12,21 @@ import com.manhnv.capstonebakerai.notification.repository.NotificationRepository
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @FieldDefaults(level = AccessLevel.PRIVATE, makeFinal = true)
@@ -99,12 +103,34 @@ public class NotificationServiceImpl implements NotificationService {
     }
 
     /** Fan the saved notification out over WebSocket so it shows up live;
-     * the REST endpoints above remain the source of truth/history. */
+     * the REST endpoints above remain the source of truth/history.
+     * Inside a transaction the send waits for the commit: createdAt is only set once
+     * the INSERT is flushed, and a rolled-back notification must never be delivered. */
     private void pushToUser(Notification notification) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            send(notification);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                try {
+                    send(notification);
+                } catch (RuntimeException e) {
+                    // Already committed: failing here would report an error for work that succeeded.
+                    log.error("Failed to push notification {} over WebSocket", notification.getId(), e);
+                }
+            }
+        });
+    }
+
+    private void send(Notification notification) {
         messagingTemplate.convertAndSendToUser(
                 notification.getUserId().toString(),
                 "/queue/notifications",
                 mapper.toResponse(notification));
+        log.info("[WS] PUSH notification={} user={} createdAt={}",
+                notification.getId(), notification.getUserId(), notification.getCreatedAt());
     }
 
     @Override

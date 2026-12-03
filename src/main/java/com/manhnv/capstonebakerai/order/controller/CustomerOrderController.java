@@ -55,7 +55,8 @@ public class CustomerOrderController {
         return ResponseEntity.ok(ApiResponse.success(
                 service.getMyOrder(SecurityUtils.getCurrentUserId(), id)));
     }
-    @Operation(summary = "API theo dõi chi tiết đơn hàng của customer")
+    @Operation(summary = "API theo dõi chi tiết đơn hàng của customer",
+            description = "Chỉ là bản rút gọn trạng thái đơn; không có mã vận đơn, link tra cứu hay hành trình vận chuyển. Timeline dùng GET /{id}/history")
     @GetMapping("/{id}/tracking")
     public ResponseEntity<ApiResponse<OrderTrackingResponse>> tracking(@PathVariable UUID id) {
         return ResponseEntity.ok(ApiResponse.success(
