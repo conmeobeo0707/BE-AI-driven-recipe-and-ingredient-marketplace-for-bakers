@@ -22,6 +22,18 @@ jobs:
       - name: Build and test
         run: mvn -B clean verify
 
+  enforce-flow:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Only dev can merge into master
+        if: github.base_ref == 'master' && github.head_ref != 'dev'
+        run: |
+          echo "PR vào master chỉ được đến từ nhánh dev (hiện tại: ${{ github.head_ref }})"
+          exit 1
+
+      - name: Ok
+        run: echo "Flow hợp lệ"
+
   docker-build:
     runs-on: ubuntu-latest
     steps:
