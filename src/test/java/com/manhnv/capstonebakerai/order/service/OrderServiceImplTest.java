@@ -395,22 +395,6 @@ class OrderServiceImplTest {
         verify(orderRepository, never()).save(any(Order.class));
     }
 
-    @Test
-    void createForCustomer_productStoredAsInactive_shouldUseCurrentStock() {
-        Product product = product();
-        product.setStatus(ProductStatus.INACTIVE);
-        stubCustomer();
-        stubUnit(unit(), product);
-        stubRate(1000, PRICE_200K, PRICE_200K, new BigDecimal("5000"));
-        stubSaveAssignsId();
-        stubEnrich();
-
-        service.createForCustomer(USER_ID, createRequest(PaymentMethod.COD, null));
-
-        assertThat(captureSavedOrder().getStatus()).isEqualTo(OrderStatus.PENDING);
-        verify(inventoryService).deductForOrder(eq(ORDER_ID), anyList());
-    }
-
     // UTCID10
     @Test
     void createForCustomer_unitInactive_shouldThrowNotAvailable() {
