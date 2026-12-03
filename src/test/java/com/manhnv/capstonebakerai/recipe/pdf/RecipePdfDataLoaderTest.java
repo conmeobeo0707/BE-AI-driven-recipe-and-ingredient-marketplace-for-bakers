@@ -36,7 +36,8 @@ class RecipePdfDataLoaderTest {
         RecipePdfModel model = RecipePdfDataLoader.toModel(RecipePdfTestData.recipe(RecipeStatus.PUBLISHED));
 
         assertEquals("Bánh bông lan trứng muối", model.title());
-        assertEquals("Bánh bông lan · Tác giả: Nguyễn Thị Bếp", model.subtitle());
+        assertEquals("Bánh bông lan", model.category());
+        assertEquals("Nguyễn Thị Bếp", model.author());
         assertEquals("https://cdn.test/cover.jpg", model.coverImage());
         assertEquals(List.of(
                 new RecipePdfFact("Chuẩn bị", "30 phút"),
@@ -52,16 +53,16 @@ class RecipePdfDataLoaderTest {
     }
 
     @Test
-    void splitsStepsByTypeAndKeepsStepDetails() {
+    void listsStepsInOneSequenceAndKeepsStepDetails() {
         RecipePdfModel model = RecipePdfDataLoader.toModel(RecipePdfTestData.recipe(RecipeStatus.PUBLISHED));
 
-        assertEquals(List.of("Chuẩn bị", "Thực hiện"), model.stepGroups().stream().map(RecipePdfStepGroup::title).toList());
-        RecipePdfStep mix = model.stepGroups().get(0).steps().getFirst();
+        assertEquals(List.of(1, 2), model.steps().stream().map(RecipePdfStep::number).toList());
+        RecipePdfStep mix = model.steps().get(0);
         assertEquals(1, mix.number());
         assertEquals("Bột mì số 8 (250 g)", mix.ingredients());
         assertEquals("Phới lồng", mix.tools());
 
-        RecipePdfStep bake = model.stepGroups().get(1).steps().getFirst();
+        RecipePdfStep bake = model.steps().get(1);
         assertEquals("45 phút", bake.duration());
         assertEquals("Đặt khay nước bên dưới để mặt bánh không nứt.", bake.notes());
         assertEquals(List.of("https://cdn.test/step-2a.jpg", "https://cdn.test/step-2b.jpg"), bake.images());
@@ -69,13 +70,16 @@ class RecipePdfDataLoaderTest {
     }
 
     @Test
-    void usesSingleGroupTitleWhenRecipeHasNoPreparationSteps() {
+    void ordersStepsByNumberRegardlessOfType() {
         Recipe recipe = RecipePdfTestData.recipe(RecipeStatus.PUBLISHED);
-        recipe.getSteps().removeIf(step -> step.getRecipeStepType() == RecipeStepType.PREPARATION);
+        recipe.setSteps(new ArrayList<>(List.of(
+                RecipePdfTestData.step(recipe, 3, RecipeStepType.PREPARATION, "Bước 3", null),
+                RecipePdfTestData.step(recipe, 1, RecipeStepType.COOKING, "Bước 1", null),
+                RecipePdfTestData.step(recipe, 2, RecipeStepType.PREPARATION, "Bước 2", null))));
 
         RecipePdfModel model = RecipePdfDataLoader.toModel(recipe);
 
-        assertEquals(List.of("Các bước thực hiện"), model.stepGroups().stream().map(RecipePdfStepGroup::title).toList());
+        assertEquals(List.of(1, 2, 3), model.steps().stream().map(RecipePdfStep::number).toList());
     }
 
     @Test
@@ -94,7 +98,7 @@ class RecipePdfDataLoaderTest {
 
         RecipePdfModel model = RecipePdfDataLoader.toModel(recipe);
 
-        List<RecipePdfStep> pdfSteps = model.stepGroups().getFirst().steps();
+        List<RecipePdfStep> pdfSteps = model.steps();
         assertEquals(RecipePdfDataLoader.MAX_IMAGES_PER_STEP, pdfSteps.getFirst().images().size());
         assertEquals(RecipePdfDataLoader.MAX_STEP_IMAGES, model.stepImageUrls().size());
         assertEquals(0, pdfSteps.getLast().images().size());
