@@ -25,8 +25,11 @@ public class AdminRecommendationController {
             Học trọng số của 5 đặc trưng (content, skill, hobby, collaborative, quality) bằng logistic regression
             từ lượt thích thật (bookmark hoặc rating 4-5 sao).
             Đánh giá: với customer có từ 3 lượt thích, giấu lượt cuối và kiểm tra recipe đó có nằm trong top k không.
-            So sánh baseline (chỉ đánh giá + độ phổ biến), defaultWeights (cấu hình) và trained (vừa học).
-            Nếu trained tốt hơn defaultWeights (Hit@k, rồi MRR) thì model được kích hoạt ngay (active = true).
+            So sánh baseline (chỉ đánh giá + độ phổ biến), defaultWeights (cấu hình), trained (vừa học)
+            và current (trọng số đang dùng: model đang bật, hoặc defaultWeights nếu chưa có;
+            comparedWithVersion = null nghĩa là đang dùng mặc định).
+            Nếu trained tốt hơn hẳn current (Hit@k, rồi MRR) thì model mới được kích hoạt ngay (active = true);
+            bằng nhau thì giữ trọng số đang dùng.
             k từ 1 đến 20, mặc định 10. Thiếu dữ liệu (mặc định cần 20 customer có từ 3 lượt thích
             và 100 lượt thích để học) trả 400 kèm số liệu hiện có.
             """)

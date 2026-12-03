@@ -95,14 +95,22 @@ public class RecommendationAdminService {
         }
 
         // 4. Evaluate
+        // "current" is what customers get now: the active model, or the default weights when none is active.
         Weights defaults = properties.defaultWeights();
-        List<Metrics> metrics = evaluate(snapshot, testLikes, k,
-                List.of(Weights.qualityOnly(), defaults, learned));
+        Optional<RecommendationModel> active = modelRepository.findFirstByActiveTrue();
+        Integer currentVersion = active.map(RecommendationModel::getVersion).orElse(null);
+        List<Weights> variants = new ArrayList<>(List.of(Weights.qualityOnly(), defaults, learned));
+        active.ifPresent(model -> variants.add(model.weights()));
+        List<Metrics> metrics = evaluate(snapshot, testLikes, k, variants);
         Metrics baseline = metrics.get(0);
         Metrics defaultMetrics = metrics.get(1);
         Metrics trained = metrics.get(2);
-        boolean better = trained.hitRate() > defaultMetrics.hitRate()
-                || (trained.hitRate() == defaultMetrics.hitRate() && trained.mrr() >= defaultMetrics.mrr());
+        Metrics currentMetrics = active.isPresent() ? metrics.get(3) : defaultMetrics;
+        // The new model replaces what is running only when it is strictly better on Hit@k, then MRR
+        // (a tie keeps the weights in use, so training again on the same data changes nothing).
+        boolean better = trained.hitRate() > currentMetrics.hitRate()
+                || (trained.hitRate() == currentMetrics.hitRate() && trained.mrr() > currentMetrics.mrr());
+        String running = currentVersion == null ? "trọng số mặc định" : "model v" + currentVersion + " đang dùng";
 
         RecommendationModel model = transactionTemplate.execute(status -> {
             RecommendationModel saved = new RecommendationModel();
@@ -131,8 +139,9 @@ public class RecommendationAdminService {
 
         return new TrainingResponse(model.getId(), model.getVersion(), better, samples.size(), positives,
                 testLikes.size(), k, model.getFinalLoss(), learned, baseline, defaultMetrics, trained,
-                better ? "Model mới tốt hơn trọng số mặc định nên đã được kích hoạt."
-                        : "Model mới không tốt hơn trọng số mặc định nên chưa được kích hoạt; hệ thống giữ cấu hình đang dùng.");
+                currentMetrics, currentVersion,
+                better ? "Model mới tốt hơn " + running + " nên đã được kích hoạt."
+                        : "Model mới không tốt hơn " + running + " nên chưa được kích hoạt; hệ thống giữ cấu hình đang dùng.");
     }
 
     // First like of each published recipe, oldest first (likes dated before the recipe existed are ignored).
