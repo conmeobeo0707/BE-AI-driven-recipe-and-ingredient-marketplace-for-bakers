@@ -27,4 +27,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Check Docker image builds
-        run: docker build -t bakerai-ci
+        run: docker build -t bakerai-ci .
