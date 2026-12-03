@@ -7,30 +7,32 @@ import java.util.Set;
 
 public record RecipePdfModel(
         String title,
-        String subtitle,
+        String category,
+        String author,
         String description,
         String coverImage,
         List<RecipePdfFact> facts,
         List<RecipePdfItem> ingredients,
         List<RecipePdfItem> tools,
-        List<RecipePdfStepGroup> stepGroups
+        List<RecipePdfStep> steps
 ) {
 
     public Set<String> stepImageUrls() {
         Set<String> urls = new LinkedHashSet<>();
-        stepGroups.forEach(group -> group.steps().forEach(step -> urls.addAll(step.images())));
+        steps.forEach(step -> urls.addAll(step.images()));
         return urls;
     }
 
     public RecipePdfModel resolveImages(Map<String, String> dataUris) {
         return new RecipePdfModel(
                 title,
-                subtitle,
+                category,
+                author,
                 description,
                 coverImage == null ? null : dataUris.get(coverImage),
                 facts,
                 ingredients,
                 tools,
-                stepGroups.stream().map(group -> group.resolveImages(dataUris)).toList());
+                steps.stream().map(step -> step.resolveImages(dataUris)).toList());
     }
 }

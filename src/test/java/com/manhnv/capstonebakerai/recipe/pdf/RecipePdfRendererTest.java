@@ -59,7 +59,7 @@ class RecipePdfRendererTest {
 
     @Test
     void rendersRecipeWithoutOptionalData() throws IOException {
-        RecipePdfModel model = new RecipePdfModel("Công thức trống", null, null, null,
+        RecipePdfModel model = new RecipePdfModel("Công thức trống", null, null, null, null,
                 java.util.List.of(), java.util.List.of(), java.util.List.of(), java.util.List.of());
 
         byte[] pdf = renderer.render(model);
@@ -75,7 +75,7 @@ class RecipePdfRendererTest {
 
     @Test
     void escapesUserContentInHtml() {
-        RecipePdfModel model = new RecipePdfModel("<script>alert(1)</script> & co", null, null, null,
+        RecipePdfModel model = new RecipePdfModel("<script>alert(1)</script> & co", null, null, null, null,
                 java.util.List.of(), java.util.List.of(), java.util.List.of(), java.util.List.of());
 
         String html = renderer.renderHtml(model);

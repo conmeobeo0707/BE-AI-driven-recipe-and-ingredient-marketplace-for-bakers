@@ -13,10 +13,8 @@ import com.manhnv.capstonebakerai.recipe.entity.RecipeStepIngredient;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeStepTool;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeTool;
 import com.manhnv.capstonebakerai.recipe.enums.RecipeStatus;
-import com.manhnv.capstonebakerai.recipe.enums.RecipeStepType;
 import com.manhnv.capstonebakerai.recipe.exception.RecipeErrorCode;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeRepository;
-import com.manhnv.capstonebakerai.user.entity.User;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -32,7 +30,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 @Component
 @RequiredArgsConstructor
@@ -70,42 +67,26 @@ public class RecipePdfDataLoader {
                 .sorted(Comparator.comparing(RecipeStep::getStepNumber, Comparator.nullsLast(Integer::compareTo)))
                 .toList();
         StepImageBudget budget = new StepImageBudget(MAX_STEP_IMAGES);
-        List<RecipePdfStep> preparation = new ArrayList<>();
-        List<RecipePdfStep> cooking = new ArrayList<>();
-        for (RecipeStep step : steps) {
-            RecipePdfStep pdfStep = toStep(step, budget);
-            if (step.getRecipeStepType() == RecipeStepType.PREPARATION) {
-                preparation.add(pdfStep);
-            } else {
-                cooking.add(pdfStep);
-            }
-        }
-        List<RecipePdfStepGroup> groups = new ArrayList<>();
-        if (!preparation.isEmpty()) {
-            groups.add(new RecipePdfStepGroup("Chuẩn bị", preparation));
-        }
-        if (!cooking.isEmpty()) {
-            groups.add(new RecipePdfStepGroup(preparation.isEmpty() ? "Các bước thực hiện" : "Thực hiện", cooking));
-        }
+        List<RecipePdfStep> pdfSteps = steps.stream().map(step -> toStep(step, budget)).toList();
 
         return new RecipePdfModel(
                 recipe.getTitle(),
-                subtitle(recipe),
+                categoryName(recipe),
+                authorName(recipe),
                 blankToNull(recipe.getDescription()),
                 coverImageUrl(recipe),
                 facts(recipe),
                 nullToEmpty(recipe.getIngredients()).stream().map(RecipePdfDataLoader::toItem).toList(),
                 nullToEmpty(recipe.getTools()).stream().map(RecipePdfDataLoader::toItem).toList(),
-                groups);
+                pdfSteps);
     }
 
-    private static String subtitle(Recipe recipe) {
-        String category = recipe.getRecipeCategory() == null ? null : blankToNull(recipe.getRecipeCategory().getName());
-        User author = recipe.getUser();
-        String authorName = author == null ? null : blankToNull(author.getFullName());
-        return blankToNull(Stream.of(category, authorName == null ? null : "Tác giả: " + authorName)
-                .filter(Objects::nonNull)
-                .collect(Collectors.joining(" · ")));
+    private static String categoryName(Recipe recipe) {
+        return recipe.getRecipeCategory() == null ? null : blankToNull(recipe.getRecipeCategory().getName());
+    }
+
+    private static String authorName(Recipe recipe) {
+        return recipe.getUser() == null ? null : blankToNull(recipe.getUser().getFullName());
     }
 
     private static List<RecipePdfFact> facts(Recipe recipe) {
