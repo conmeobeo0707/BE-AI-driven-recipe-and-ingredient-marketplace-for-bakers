@@ -75,10 +75,14 @@
     color: #111827;
   }
 
-  .subtitle {
+  .byline {
     color: #b45309;
     font-size: 9pt;
     margin: 0 0 8pt 0;
+  }
+
+  .byline div {
+    margin: 0;
   }
 
   .description {
@@ -170,18 +174,14 @@
     font-style: italic;
   }
 
-  .group {
-    margin-bottom: 10pt;
-  }
-
-  .group h2 {
+  .steps-title {
     page-break-after: avoid;
   }
 
   .step {
     width: 100%;
     border-collapse: collapse;
-    margin-bottom: 8pt;
+    margin-bottom: 10pt;
     page-break-inside: avoid;
   }
 
@@ -231,15 +231,16 @@
     white-space: pre-line;
   }
 
-  .step-images {
-    margin-top: 5pt;
+  .step .image-cell {
+    width: 62mm;
+    padding-left: 6mm;
   }
 
   .step-image {
-    display: inline-block;
-    width: 52mm;
-    height: 39mm;
-    margin: 0 3mm 3mm 0;
+    display: block;
+    width: 62mm;
+    height: 46.5mm;
+    margin: 0 0 3mm 0;
     border-radius: 4pt;
   }
 </style>
@@ -252,7 +253,10 @@
   <tr>
     <td>
       <h1 th:text="${recipe.title}">Tên công thức</h1>
-      <p class="subtitle" th:if="${recipe.subtitle != null}" th:text="${recipe.subtitle}">Danh mục · Tác giả</p>
+      <div class="byline" th:if="${recipe.category != null or recipe.author != null}">
+        <div th:if="${recipe.category != null}">Danh mục: <span th:text="${recipe.category}">Tart</span></div>
+        <div th:if="${recipe.author != null}">Tác giả: <span th:text="${recipe.author}">Tên tác giả</span></div>
+      </div>
       <p class="description" th:if="${recipe.description != null}" th:text="${recipe.description}">Mô tả</p>
     </td>
     <td class="cover-cell" th:if="${recipe.coverImage != null}">
@@ -300,24 +304,22 @@
   </tr>
 </table>
 
-<div class="group" th:each="group : ${recipe.stepGroups}">
-  <h2 th:text="${group.title}">Các bước thực hiện</h2>
-  <table class="step" th:each="step : ${group.steps}">
-    <tr>
-      <td class="number-cell"><div class="number" th:text="${step.number}">1</div></td>
-      <td>
-        <p class="instruction" th:if="${step.instruction != null}" th:text="${step.instruction}">Hướng dẫn</p>
-        <p class="meta" th:if="${step.duration != null}"><b>Thời gian:</b> <span th:text="${step.duration}">10 phút</span></p>
-        <p class="meta" th:if="${step.ingredients != null}"><b>Nguyên liệu:</b> <span th:text="${step.ingredients}">Bơ (100 g)</span></p>
-        <p class="meta" th:if="${step.tools != null}"><b>Dụng cụ:</b> <span th:text="${step.tools}">Phới lồng</span></p>
-        <p class="tip" th:if="${step.notes != null}" th:text="${step.notes}">Mẹo</p>
-        <div class="step-images" th:if="${!step.images.isEmpty()}">
-          <img class="step-image" th:each="image : ${step.images}" th:src="${image}" alt="Ảnh bước"/>
-        </div>
-      </td>
-    </tr>
-  </table>
-</div>
-<p class="empty" th:if="${recipe.stepGroups.isEmpty()}">Chưa có bước thực hiện.</p>
+<h2 class="steps-title">Các bước thực hiện</h2>
+<table class="step" th:each="step : ${recipe.steps}">
+  <tr>
+    <td class="number-cell"><div class="number" th:text="${step.number}">1</div></td>
+    <td>
+      <p class="instruction" th:if="${step.instruction != null}" th:text="${step.instruction}">Hướng dẫn</p>
+      <p class="meta" th:if="${step.duration != null}"><b>Thời gian:</b> <span th:text="${step.duration}">10 phút</span></p>
+      <p class="meta" th:if="${step.ingredients != null}"><b>Nguyên liệu:</b> <span th:text="${step.ingredients}">Bơ (100 g)</span></p>
+      <p class="meta" th:if="${step.tools != null}"><b>Dụng cụ:</b> <span th:text="${step.tools}">Phới lồng</span></p>
+      <p class="tip" th:if="${step.notes != null}" th:text="${step.notes}">Mẹo</p>
+    </td>
+    <td class="image-cell" th:if="${!step.images.isEmpty()}">
+      <img class="step-image" th:each="image : ${step.images}" th:src="${image}" alt="Ảnh bước"/>
+    </td>
+  </tr>
+</table>
+<p class="empty" th:if="${recipe.steps.isEmpty()}">Chưa có bước thực hiện.</p>
 </body>
 </html>
