@@ -7,7 +7,8 @@ import java.util.UUID;
 
 // Result of POST /api/v1/admin/recommendations/models/train.
 // baseline = rating + popularity only, defaultWeights = configured weights, trained = learned weights.
-// active = true when the learned weights beat the default weights and were switched on.
+// current = the weights in use before training (comparedWithVersion = that model's version, null = default weights).
+// active = true when the learned weights beat the current weights and were switched on.
 public record TrainingResponse(
         UUID modelId,
         int modelVersion,
@@ -21,6 +22,8 @@ public record TrainingResponse(
         Metrics baseline,
         Metrics defaultWeights,
         Metrics trained,
+        Metrics current,
+        Integer comparedWithVersion,
         String note
 ) {
 }
