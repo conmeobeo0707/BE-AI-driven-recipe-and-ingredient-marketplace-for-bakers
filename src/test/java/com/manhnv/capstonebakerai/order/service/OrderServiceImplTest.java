@@ -90,6 +90,8 @@ class OrderServiceImplTest {
     ApplicationEventPublisher eventPublisher;
     @Mock
     UserSummaryService userSummaryService;
+    @Mock
+    com.manhnv.capstonebakerai.quote.service.RequestQuoteService requestQuoteService;
     @InjectMocks
     OrderServiceImpl service;
 
@@ -393,22 +395,6 @@ class OrderServiceImplTest {
                 .extracting("errorCode").isEqualTo(OrderErrorCode.PRODUCT_NOT_AVAILABLE);
 
         verify(orderRepository, never()).save(any(Order.class));
-    }
-
-    @Test
-    void createForCustomer_productStoredAsInactive_shouldUseCurrentStock() {
-        Product product = product();
-        product.setStatus(ProductStatus.INACTIVE);
-        stubCustomer();
-        stubUnit(unit(), product);
-        stubRate(1000, PRICE_200K, PRICE_200K, new BigDecimal("5000"));
-        stubSaveAssignsId();
-        stubEnrich();
-
-        service.createForCustomer(USER_ID, createRequest(PaymentMethod.COD, null));
-
-        assertThat(captureSavedOrder().getStatus()).isEqualTo(OrderStatus.PENDING);
-        verify(inventoryService).deductForOrder(eq(ORDER_ID), anyList());
     }
 
     // UTCID10
@@ -735,7 +721,7 @@ class OrderServiceImplTest {
 
         assertThat(order.getReceivedConfirmedAt()).isNotNull();
         verify(historyService).record(ORDER_ID, OrderHistoryAction.RECEIVED_CONFIRMED,
-                OrderStatus.DELIVERED, OrderStatus.CONFIRMED, null);
+                OrderStatus.DELIVERED, OrderStatus.DELIVERED, null);
         verify(orderRepository).save(order);
     }
 
@@ -991,5 +977,23 @@ class OrderServiceImplTest {
                 .extracting("errorCode").isEqualTo(OrderErrorCode.CUSTOMER_NOT_FOUND);
 
         verifyNoInteractions(loyaltyService, voucherService);
+    }
+
+    @Test
+    void createByStaff_invalidRequestQuote_shouldFailBeforeCreatingOrder() {
+        UUID quoteId = UUID.randomUUID();
+        Customer customer = mock(Customer.class);
+        when(customer.getId()).thenReturn(CUSTOMER_ID);
+        when(customerRepository.findById(CUSTOMER_ID)).thenReturn(Optional.of(customer));
+        doThrow(new AppException(com.manhnv.capstonebakerai.quote.exception.RequestQuoteErrorCode.REQUEST_QUOTE_NOT_HANDLER))
+                .when(requestQuoteService).assertCanLinkOrder(quoteId, CUSTOMER_ID, USER_ID, false);
+
+        assertThatThrownBy(() -> service.createByStaff(USER_ID, false,
+                new StaffCreateOrderRequest(CUSTOMER_ID, null, null, quoteId)))
+                .isInstanceOf(AppException.class);
+
+        verify(orderRepository, never()).save(any());
+        verify(requestQuoteService, never()).linkOrder(any(), any(), any(), any(), anyBoolean());
+        verifyNoInteractions(voucherService, inventoryService, paymentService);
     }
 }

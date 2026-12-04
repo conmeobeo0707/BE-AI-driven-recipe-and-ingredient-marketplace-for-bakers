@@ -405,12 +405,23 @@ public class RecipeServiceImpl implements RecipeService {
             RecipeStatus recipeStatus,
             Pageable pageable
     ) {
-        boolean canSeeHidden = hasAnyRole(RECIPE_MANAGER_ROLES);
+        boolean isManager = hasAnyRole(RECIPE_MANAGER_ROLES);
+        UUID personalOwnerId = !isManager && hasAnyRole(CUSTOMER_ROLES)
+                ? SecurityUtils.getCurrentUserId()
+                : null;
         Specification<Recipe> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
 
-            if (!canSeeHidden) {
-                predicates.add(cb.notEqual(root.get("recipeStatus"), RecipeStatus.HIDDEN));
+            if (!isManager) {
+                Predicate published = cb.equal(root.get("recipeStatus"), RecipeStatus.PUBLISHED);
+                if (personalOwnerId != null) {
+                    Predicate ownPersonal = cb.and(
+                            cb.equal(root.get("recipeStatus"), RecipeStatus.PERSONAL),
+                            cb.equal(root.get("user").get("userId"), personalOwnerId));
+                    predicates.add(cb.or(published, ownPersonal));
+                } else {
+                    predicates.add(published);
+                }
             }
 
             if (userId != null) {

@@ -114,7 +114,7 @@ class VideoExtractionServicesUnitTest {
     private final RecipeVideoExtractionJobFixture jobs = new RecipeVideoExtractionJobFixture();
     private final RecipeRepository extractionRecipes = mock(RecipeRepository.class);
     private final RecipeVideoExtractionServiceImpl service = new RecipeVideoExtractionServiceImpl(properties, mediaRepository,
-            storage, gemini, sanitizer, matcher, mockPersister, recipeService, customerRepository, loyaltyService,
+            storage, gemini, sanitizer, matcher, recipeService, customerRepository, loyaltyService,
             extractionRecipes, discrepancyRepository, jobs.repository, jobs.completer(mockPersister), jobs.dispatcher);
 
     private final UUID userId = UUID.randomUUID();
@@ -734,7 +734,7 @@ class VideoExtractionServicesUnitTest {
                 RecipeExtractionDiscrepancy.builder().id(UUID.randomUUID()).recipe(recipe).recipeIngredient(link)
                         .type(ExtractionDiscrepancyType.INGREDIENT_QUANTITY).targetKey("i1").message("lệch").build()));
         RecipeVideoExtractionServiceImpl owned = new RecipeVideoExtractionServiceImpl(properties, mediaRepository,
-                storage, gemini, sanitizer, matcher, mockPersister, recipeService, customerRepository,
+                storage, gemini, sanitizer, matcher, recipeService, customerRepository,
                 loyaltyService, recipes, discrepancyRepository, jobs.repository, jobs.completer(mockPersister), jobs.dispatcher);
 
         assertThat(owned.discrepancies(recipeId)).singleElement().satisfies(d -> {

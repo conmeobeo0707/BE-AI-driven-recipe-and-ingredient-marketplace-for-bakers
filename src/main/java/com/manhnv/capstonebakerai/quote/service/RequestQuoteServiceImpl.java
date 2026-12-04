@@ -3,6 +3,8 @@ package com.manhnv.capstonebakerai.quote.service;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.customer.entity.Customer;
 import com.manhnv.capstonebakerai.customer.repository.CustomerRepository;
+import com.manhnv.capstonebakerai.order.entity.Order;
+import com.manhnv.capstonebakerai.order.repository.OrderRepository;
 import com.manhnv.capstonebakerai.product.entities.Product;
 import com.manhnv.capstonebakerai.product.entities.ProductUnit;
 import com.manhnv.capstonebakerai.product.entities.UnitStatus;
@@ -20,6 +22,7 @@ import com.manhnv.capstonebakerai.quote.entity.RequestQuote;
 import com.manhnv.capstonebakerai.quote.entity.RequestQuoteDetail;
 import com.manhnv.capstonebakerai.quote.enums.RequestQuoteStatus;
 import com.manhnv.capstonebakerai.quote.event.RequestQuoteCreatedEvent;
+import com.manhnv.capstonebakerai.quote.event.RequestQuoteReopenedEvent;
 import com.manhnv.capstonebakerai.quote.event.RequestQuoteStatusChangedEvent;
 import com.manhnv.capstonebakerai.quote.exception.RequestQuoteErrorCode;
 import com.manhnv.capstonebakerai.quote.mapper.QuoteLookup;
@@ -55,6 +58,7 @@ public class RequestQuoteServiceImpl implements RequestQuoteService {
     RequestQuoteMapper mapper;
     ApplicationEventPublisher eventPublisher;
     UserSummaryService userSummaryService;
+    OrderRepository orderRepository;
 
 
     @Override
@@ -165,6 +169,36 @@ public class RequestQuoteServiceImpl implements RequestQuoteService {
 
     @Override
     @Transactional
+    public void assertCanLinkOrder(UUID id, UUID customerId, UUID staffUserId, boolean manager) {
+        loadForOrderLink(id, customerId, staffUserId, manager);
+    }
+
+    @Override
+    @Transactional
+    public void linkOrder(UUID id, UUID orderId, UUID customerId, UUID staffUserId, boolean manager) {
+        RequestQuote q = loadForOrderLink(id, customerId, staffUserId, manager);
+        transition(q, RequestQuoteStatus.ORDERED);
+        q.setOrderId(orderId);
+        publishStatusChanged(repository.save(q), false);
+    }
+
+    @Override
+    @Transactional
+    public void reopenForCancelledOrder(UUID orderId, boolean cancelledByCustomer) {
+        repository.findByOrderId(orderId).ifPresent(q -> {
+            // Not in the status transition table on purpose: only an order cancellation may reopen a quote
+            q.setStatus(RequestQuoteStatus.IN_PROGRESS);
+            q.setOrderId(null);
+            RequestQuote saved = repository.save(q);
+            // Own event, not StatusChanged: the generic IN_PROGRESS text ("staff will contact you") misleads here
+            eventPublisher.publishEvent(new RequestQuoteReopenedEvent(
+                    saved.getId(), saved.getCustomer().getUser().getUserId(),
+                    saved.getHandledBy(), cancelledByCustomer));
+        });
+    }
+
+    @Override
+    @Transactional
     public RequestQuoteResponse reject(UUID id, UUID staffUserId, boolean manager, RejectRequestQuoteRequest request) {
         RequestQuote q = findOrThrow(id);
         assertHandler(q, staffUserId, manager);
@@ -200,6 +234,19 @@ public class RequestQuoteServiceImpl implements RequestQuoteService {
                 q.getRejectReason(),
                 byCustomer
         ));
+    }
+
+    private RequestQuote loadForOrderLink(UUID id, UUID customerId, UUID staffUserId, boolean manager) {
+        RequestQuote q = repository.findByIdForUpdate(id)
+                .orElseThrow(() -> new AppException(RequestQuoteErrorCode.REQUEST_QUOTE_NOT_FOUND));
+        if (!q.getCustomer().getId().equals(customerId)) {
+            throw new AppException(RequestQuoteErrorCode.REQUEST_QUOTE_CUSTOMER_MISMATCH);
+        }
+        assertHandler(q, staffUserId, manager);
+        if (!q.getStatus().canTransitionTo(RequestQuoteStatus.ORDERED)) {
+            throw new AppException(RequestQuoteErrorCode.REQUEST_QUOTE_INVALID_STATUS_TRANSITION);
+        }
+        return q;
     }
 
     private void transition(RequestQuote q, RequestQuoteStatus next) {
@@ -245,9 +292,11 @@ public class RequestQuoteServiceImpl implements RequestQuoteService {
                 q.getDetails().stream().map(RequestQuoteDetail::getProductUnitId).toList());
         RequestQuoteResponse base = mapper.toResponse(q, new QuoteLookup(units, loadProducts(units)));
         UserSummaryResponse handler = userSummaryService.getSummary(q.getHandledBy());
+        String orderCode = q.getOrderId() == null ? null
+                : orderRepository.findById(q.getOrderId()).map(Order::getCode).orElse(null);
         return new RequestQuoteResponse(base.id(), base.customerId(), base.contactPhone(), base.contactName(),
                 base.content(), base.status(), handler, base.handledAt(), base.rejectReason(), base.resultNote(),
-                base.createdAt(), base.items());
+                base.createdAt(), base.items(), q.getOrderId(), orderCode);
     }
 
     private Page<RequestQuoteSummaryResponse> toSummaryPage(Page<RequestQuote> page) {
@@ -258,7 +307,8 @@ public class RequestQuoteServiceImpl implements RequestQuoteService {
             UUID handledBy = q.getHandledBy();
             UserSummaryResponse handler = handledBy == null ? null : handlers.getOrDefault(handledBy, new UserSummaryResponse(handledBy, null, null));
             return new RequestQuoteSummaryResponse(base.id(), base.customerId(), base.contactPhone(), base.contactName(),
-                    base.status(), base.itemCount(), handler, base.createdAt());
+                    base.status(), base.itemCount(), handler, base.createdAt(),
+                    base.rejectReason(), base.resultNote());
         });
     }
 

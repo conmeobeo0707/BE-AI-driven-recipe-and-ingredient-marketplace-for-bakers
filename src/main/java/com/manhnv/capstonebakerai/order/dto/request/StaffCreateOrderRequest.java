@@ -11,6 +11,7 @@ import java.util.UUID;
 public record StaffCreateOrderRequest(
         @NotNull UUID customerId,
         @DecimalMin("0") @DecimalMax("100")BigDecimal discountPercent,
-        @NotNull @Valid CreateOrderRequest order
+        @NotNull @Valid CreateOrderRequest order,
+        UUID requestQuoteId
         ) {
 }

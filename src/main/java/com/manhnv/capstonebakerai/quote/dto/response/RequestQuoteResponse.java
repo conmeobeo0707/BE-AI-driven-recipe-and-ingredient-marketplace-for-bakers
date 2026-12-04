@@ -19,6 +19,8 @@ public record RequestQuoteResponse(
         String rejectReason,
         String resultNote,
         LocalDateTime createdAt,
-        List<RequestQuoteItemResponse> items
+        List<RequestQuoteItemResponse> items,
+        UUID orderId,
+        String orderCode
 ) {
 }

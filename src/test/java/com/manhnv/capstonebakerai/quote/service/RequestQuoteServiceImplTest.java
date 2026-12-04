@@ -19,6 +19,7 @@ import com.manhnv.capstonebakerai.quote.entity.RequestQuote;
 import com.manhnv.capstonebakerai.quote.entity.RequestQuoteDetail;
 import com.manhnv.capstonebakerai.quote.enums.RequestQuoteStatus;
 import com.manhnv.capstonebakerai.quote.event.RequestQuoteCreatedEvent;
+import com.manhnv.capstonebakerai.quote.event.RequestQuoteReopenedEvent;
 import com.manhnv.capstonebakerai.quote.event.RequestQuoteStatusChangedEvent;
 import com.manhnv.capstonebakerai.quote.exception.RequestQuoteErrorCode;
 import com.manhnv.capstonebakerai.quote.mapper.QuoteLookup;
@@ -635,6 +636,75 @@ public class RequestQuoteServiceImplTest {
         assertThat(statusEventCaptor.getValue()).usingRecursiveComparison()
                 .isEqualTo(new RequestQuoteStatusChangedEvent(
                         quoteId, userId, RequestQuoteStatus.ORDERED, staffId, null, false));
+    }
+
+    @Test
+    void linkOrder_inProgressQuote_shouldStoreOrderAndMarkOrdered() {
+        RequestQuote q = quoteOf(customer, RequestQuoteStatus.IN_PROGRESS);
+        q.setHandledBy(staffId);
+        UUID orderId = UUID.randomUUID();
+        UUID customerId = UUID.randomUUID();
+        when(customer.getId()).thenReturn(customerId);
+        when(repository.findByIdForUpdate(quoteId)).thenReturn(Optional.of(q));
+        stubCustomerUser();
+        when(repository.save(q)).thenReturn(q);
+
+        service.linkOrder(quoteId, orderId, customerId, staffId, false);
+
+        assertThat(q.getOrderId()).isEqualTo(orderId);
+        assertThat(q.getStatus()).isEqualTo(RequestQuoteStatus.ORDERED);
+    }
+
+    @Test
+    void linkOrder_otherCustomer_shouldThrow() {
+        when(customer.getId()).thenReturn(UUID.randomUUID());
+        RequestQuote q = quoteOf(customer, RequestQuoteStatus.IN_PROGRESS);
+        when(repository.findByIdForUpdate(quoteId)).thenReturn(Optional.of(q));
+
+        assertThatThrownBy(() -> service.linkOrder(quoteId, UUID.randomUUID(), UUID.randomUUID(), staffId, true))
+                .isInstanceOf(AppException.class)
+                .extracting("errorCode").isEqualTo(RequestQuoteErrorCode.REQUEST_QUOTE_CUSTOMER_MISMATCH);
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void assertCanLinkOrder_orderedQuote_shouldThrowInvalidTransition() {
+        UUID customerId = UUID.randomUUID();
+        when(customer.getId()).thenReturn(customerId);
+        RequestQuote q = quoteOf(customer, RequestQuoteStatus.ORDERED);
+        when(repository.findByIdForUpdate(quoteId)).thenReturn(Optional.of(q));
+
+        assertThatThrownBy(() -> service.assertCanLinkOrder(quoteId, customerId, staffId, true))
+                .isInstanceOf(AppException.class)
+                .extracting("errorCode").isEqualTo(RequestQuoteErrorCode.REQUEST_QUOTE_INVALID_STATUS_TRANSITION);
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void reopenForCancelledOrder_linkedQuote_shouldReturnToInProgress() {
+        RequestQuote q = quoteOf(customer, RequestQuoteStatus.ORDERED);
+        UUID orderId = UUID.randomUUID();
+        q.setOrderId(orderId);
+        when(repository.findByOrderId(orderId)).thenReturn(Optional.of(q));
+        stubCustomerUser();
+        when(repository.save(q)).thenReturn(q);
+        q.setHandledBy(staffId);
+
+        service.reopenForCancelledOrder(orderId, true);
+
+        assertThat(q.getStatus()).isEqualTo(RequestQuoteStatus.IN_PROGRESS);
+        assertThat(q.getOrderId()).isNull();
+        verify(eventPublisher).publishEvent(
+                new RequestQuoteReopenedEvent(q.getId(), userId, staffId, true));
+        verify(eventPublisher, never()).publishEvent(any(RequestQuoteStatusChangedEvent.class));
+    }
+
+    @Test
+    void reopenForCancelledOrder_noLinkedQuote_shouldDoNothing() {
+        service.reopenForCancelledOrder(UUID.randomUUID(), false);
+
+        verify(repository, never()).save(any());
+        verifyNoInteractions(eventPublisher);
     }
 
     // UTCID02

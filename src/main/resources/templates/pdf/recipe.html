@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:th="http://www.thymeleaf.org" lang="vi">
+<head>
+<meta charset="UTF-8"/>
+<title th:text="${recipe.title}">Recipe</title>
+<style>
+  @page {
+    size: A4;
+    margin: 16mm 15mm 18mm 15mm;
+    @bottom-left {
+      content: element(footer);
+    }
+    @bottom-right {
+      content: "Trang " counter(page) " / " counter(pages);
+      font-family: 'Be Vietnam Pro', sans-serif;
+      font-size: 8pt;
+      color: #9ca3af;
+    }
+  }
+
+  body {
+    font-family: 'Be Vietnam Pro', sans-serif;
+    font-size: 10pt;
+    line-height: 1.5;
+    color: #1f2937;
+    margin: 0;
+  }
+
+  .footer {
+    position: running(footer);
+    font-size: 8pt;
+    color: #9ca3af;
+  }
+
+  .watermark {
+    position: fixed;
+    top: 105mm;
+    left: 0;
+    width: 180mm;
+    text-align: center;
+    font-size: 54pt;
+    font-weight: 700;
+    color: #6b7280;
+    opacity: 0.07;
+    z-index: -1;
+    transform: rotate(-30deg);
+  }
+
+  .header {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 10pt;
+  }
+
+  .header td {
+    vertical-align: top;
+    padding: 0;
+  }
+
+  .header .cover-cell {
+    width: 72mm;
+    padding-left: 8mm;
+  }
+
+  .cover {
+    width: 72mm;
+    height: 54mm;
+    border-radius: 6pt;
+  }
+
+  h1 {
+    font-size: 20pt;
+    line-height: 1.25;
+    margin: 0 0 4pt 0;
+    color: #111827;
+  }
+
+  .byline {
+    color: #b45309;
+    font-size: 9pt;
+    margin: 0 0 8pt 0;
+  }
+
+  .byline div {
+    margin: 0;
+  }
+
+  .description {
+    margin: 0;
+    color: #374151;
+    white-space: pre-line;
+  }
+
+  .facts {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 4pt 0;
+    margin: 4pt -4pt 14pt -4pt;
+  }
+
+  .facts td {
+    background-color: #fef3e2;
+    border-radius: 4pt;
+    padding: 5pt 7pt;
+    vertical-align: top;
+  }
+
+  .fact-label {
+    font-size: 7.5pt;
+    color: #92400e;
+    text-transform: uppercase;
+  }
+
+  .fact-value {
+    font-weight: 700;
+    font-size: 10pt;
+  }
+
+  h2 {
+    font-size: 13pt;
+    margin: 0 0 6pt 0;
+    padding-bottom: 3pt;
+    border-bottom: 1.5pt solid #f59e0b;
+    color: #111827;
+  }
+
+  .materials {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 14pt;
+  }
+
+  .materials-cell {
+    vertical-align: top;
+    padding: 0;
+  }
+
+  .tools-cell {
+    width: 38%;
+    padding-left: 8mm;
+  }
+
+  .items {
+    width: 100%;
+    border-collapse: collapse;
+    page-break-inside: auto;
+  }
+
+  .items tr {
+    page-break-inside: avoid;
+  }
+
+  .items td {
+    padding: 3pt 0;
+    border-bottom: 0.5pt solid #e5e7eb;
+    vertical-align: top;
+  }
+
+  .items .amount {
+    text-align: right;
+    white-space: nowrap;
+    font-weight: 700;
+    padding-left: 8pt;
+  }
+
+  .note {
+    display: block;
+    font-size: 8pt;
+    color: #6b7280;
+  }
+
+  .empty {
+    color: #9ca3af;
+    font-style: italic;
+  }
+
+  .steps-title {
+    page-break-after: avoid;
+  }
+
+  .step {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 10pt;
+    page-break-inside: avoid;
+  }
+
+  .step td {
+    vertical-align: top;
+    padding: 0;
+  }
+
+  .step .number-cell {
+    width: 9mm;
+  }
+
+  .number {
+    width: 6.5mm;
+    height: 6.5mm;
+    line-height: 6.5mm;
+    border-radius: 3.25mm;
+    background-color: #f59e0b;
+    color: #ffffff;
+    font-weight: 700;
+    font-size: 9pt;
+    text-align: center;
+  }
+
+  .instruction {
+    margin: 0 0 2pt 0;
+    white-space: pre-line;
+  }
+
+  .meta {
+    font-size: 8.5pt;
+    color: #4b5563;
+    margin: 0 0 1pt 0;
+  }
+
+  .meta b {
+    color: #92400e;
+  }
+
+  .tip {
+    margin: 4pt 0 0 0;
+    padding: 4pt 7pt;
+    background-color: #f9fafb;
+    border-left: 2pt solid #f59e0b;
+    font-size: 8.5pt;
+    color: #374151;
+    white-space: pre-line;
+  }
+
+  .step .image-cell {
+    width: 62mm;
+    padding-left: 6mm;
+  }
+
+  .step-image {
+    display: block;
+    width: 62mm;
+    height: 46.5mm;
+    margin: 0 0 3mm 0;
+    border-radius: 4pt;
+  }
+</style>
+</head>
+<body>
+<div class="footer"><span th:text="${watermark}">Baker AI</span> · Xuất ngày <span th:text="${exportedAt}">01/01/2026 00:00</span></div>
+<div class="watermark" th:text="${watermark}">Baker AI</div>
+
+<table class="header">
+  <tr>
+    <td>
+      <h1 th:text="${recipe.title}">Tên công thức</h1>
+      <div class="byline" th:if="${recipe.category != null or recipe.author != null}">
+        <div th:if="${recipe.category != null}">Danh mục: <span th:text="${recipe.category}">Tart</span></div>
+        <div th:if="${recipe.author != null}">Tác giả: <span th:text="${recipe.author}">Tên tác giả</span></div>
+      </div>
+      <p class="description" th:if="${recipe.description != null}" th:text="${recipe.description}">Mô tả</p>
+    </td>
+    <td class="cover-cell" th:if="${recipe.coverImage != null}">
+      <img class="cover" th:src="${recipe.coverImage}" alt="Ảnh công thức"/>
+    </td>
+  </tr>
+</table>
+
+<table class="facts" th:if="${!recipe.facts.isEmpty()}">
+  <tr>
+    <td th:each="fact : ${recipe.facts}">
+      <div class="fact-label" th:text="${fact.label}">Nhãn</div>
+      <div class="fact-value" th:text="${fact.value}">Giá trị</div>
+    </td>
+  </tr>
+</table>
+
+<table class="materials">
+  <tr>
+    <td class="materials-cell">
+      <h2>Nguyên liệu</h2>
+      <table class="items" th:if="${!recipe.ingredients.isEmpty()}">
+        <tr th:each="item : ${recipe.ingredients}">
+          <td>
+            <span th:text="${item.name}">Bột mì</span>
+            <span class="note" th:if="${item.note != null}" th:text="${item.note}">Ghi chú</span>
+          </td>
+          <td class="amount" th:text="${item.amount}">250 g</td>
+        </tr>
+      </table>
+      <p class="empty" th:if="${recipe.ingredients.isEmpty()}">Chưa có nguyên liệu.</p>
+    </td>
+    <td class="materials-cell tools-cell" th:if="${!recipe.tools.isEmpty()}">
+      <h2>Dụng cụ</h2>
+      <table class="items">
+        <tr th:each="item : ${recipe.tools}">
+          <td>
+            <span th:text="${item.name}">Phới lồng</span>
+            <span class="note" th:if="${item.note != null}" th:text="${item.note}">Ghi chú</span>
+          </td>
+          <td class="amount" th:text="${item.amount}">1</td>
+        </tr>
+      </table>
+    </td>
+  </tr>
+</table>
+
+<h2 class="steps-title">Các bước thực hiện</h2>
+<table class="step" th:each="step : ${recipe.steps}">
+  <tr>
+    <td class="number-cell"><div class="number" th:text="${step.number}">1</div></td>
+    <td>
+      <p class="instruction" th:if="${step.instruction != null}" th:text="${step.instruction}">Hướng dẫn</p>
+      <p class="meta" th:if="${step.duration != null}"><b>Thời gian:</b> <span th:text="${step.duration}">10 phút</span></p>
+      <p class="meta" th:if="${step.ingredients != null}"><b>Nguyên liệu:</b> <span th:text="${step.ingredients}">Bơ (100 g)</span></p>
+      <p class="meta" th:if="${step.tools != null}"><b>Dụng cụ:</b> <span th:text="${step.tools}">Phới lồng</span></p>
+      <p class="tip" th:if="${step.notes != null}" th:text="${step.notes}">Mẹo</p>
+    </td>
+    <td class="image-cell" th:if="${!step.images.isEmpty()}">
+      <img class="step-image" th:each="image : ${step.images}" th:src="${image}" alt="Ảnh bước"/>
+    </td>
+  </tr>
+</table>
+<p class="empty" th:if="${recipe.steps.isEmpty()}">Chưa có bước thực hiện.</p>
+</body>
+</html>
