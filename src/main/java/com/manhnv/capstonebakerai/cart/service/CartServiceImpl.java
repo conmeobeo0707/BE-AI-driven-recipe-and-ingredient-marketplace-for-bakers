@@ -1,6 +1,7 @@
 package com.manhnv.capstonebakerai.cart.service;
 
 import com.manhnv.capstonebakerai.cart.dto.request.AddCartItemRequest;
+import com.manhnv.capstonebakerai.cart.dto.request.RemoveCartItemsRequest;
 import com.manhnv.capstonebakerai.cart.dto.request.UpdateCartItemQuantityRequest;
 import com.manhnv.capstonebakerai.cart.dto.response.CartItemResponse;
 import com.manhnv.capstonebakerai.cart.dto.response.CartResponse;
@@ -12,12 +13,14 @@ import com.manhnv.capstonebakerai.cart.repository.CartItemRepository;
 import com.manhnv.capstonebakerai.cart.repository.CartRepository;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.product.dtos.ProductResponse;
+import com.manhnv.capstonebakerai.product.dtos.ProductUnitResponse;
 import com.manhnv.capstonebakerai.product.entities.Product;
 import com.manhnv.capstonebakerai.product.enums.ProductStatus;
 import com.manhnv.capstonebakerai.product.entities.ProductUnit;
 import com.manhnv.capstonebakerai.product.entities.UnitStatus;
 import com.manhnv.capstonebakerai.product.repository.ProductRepository;
 import com.manhnv.capstonebakerai.product.repository.ProductUnitRepository;
+import com.manhnv.capstonebakerai.product.service.ProductPricing;
 import com.manhnv.capstonebakerai.product.service.ProductService;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -26,7 +29,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -104,6 +109,20 @@ public class CartServiceImpl implements CartService{
         return buildResponse(cart);
     }
 
+    @Override
+    @Transactional
+    public CartResponse removeItems(UUID userId, RemoveCartItemsRequest request) {
+        Cart cart = getOrCreateCart(userId);
+        List<UUID> itemIds = request == null ? null : request.itemIds();
+        if (itemIds == null || itemIds.isEmpty()) {
+            cartItemRepository.deleteAllByCartId(cart.getId());
+        } else {
+            // chỉ xóa item thuộc giỏ của user; id lạ/đã xóa bị bỏ qua để client gọi lại an toàn
+            cartItemRepository.deleteByCartIdAndIdIn(cart.getId(), itemIds);
+        }
+        return buildResponse(cart);
+    }
+
     private Cart getOrCreateCart(UUID userId) {
         return cartRepository.findByUserId(userId)
                 .orElseGet(() -> cartRepository.save(Cart.builder()
@@ -124,13 +143,17 @@ public class CartServiceImpl implements CartService{
     }
 
     private BigDecimal requireSaleUnit(Product product, ProductUnit unit) {
-        BigDecimal factor = unit.getConversionFactor();
-        if (!product.getProductId().equals(unit.getProductId()) || !unit.isSale()
-                || unit.getStatus() != UnitStatus.ACTIVE || unit.getWeightGram() == null || unit.getWeightGram() <= 0
-                || factor == null || factor.signum() <= 0) {
+        if (!isSaleUnit(product, unit)) {
             throw new AppException(CartErrorCode.CART_UNIT_NOT_AVAILABLE);
         }
-        return factor;
+        return unit.getConversionFactor();
+    }
+
+    private boolean isSaleUnit(Product product, ProductUnit unit) {
+        BigDecimal factor = unit.getConversionFactor();
+        return product.getProductId().equals(unit.getProductId()) && unit.isSale()
+                && unit.getStatus() == UnitStatus.ACTIVE && unit.getWeightGram() != null && unit.getWeightGram() > 0
+                && factor != null && factor.signum() > 0;
     }
 
     private void requireAvailableQuantity(Product product, BigDecimal conversionFactor, BigDecimal quantity) {
@@ -142,13 +165,44 @@ public class CartServiceImpl implements CartService{
     }
 
     private CartResponse buildResponse(Cart cart) {
-        List<CartItemResponse> items = cartItemRepository.findAllByCartId(cart.getId())
-                .stream().map(cartMapper::toItemResponse).toList();
+        Map<UUID, ProductResponse> availability = new HashMap<>();
+        List<CartItemResponse> items = cartItemRepository.findAllByCartId(cart.getId()).stream()
+                .map(item -> cartMapper.toItemResponse(item, itemState(item, availability)))
+                .toList();
 
         BigDecimal totalAmount = items.stream()
                 .map(CartItemResponse::subtotal)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         return new CartResponse(cart.getId(), items, items.size(), totalAmount);
+    }
+
+    private CartMapper.ItemState itemState(CartItem item, Map<UUID, ProductResponse> availability) {
+        Product product = item.getProduct();
+        ProductUnit unit = item.getUom();
+
+        BigDecimal originalPrice = unit.getSellingPrice();
+        BigDecimal discountPercent = product.getDiscountPercent() != null ? product.getDiscountPercent() : BigDecimal.ZERO;
+        BigDecimal unitPrice = originalPrice == null
+                ? BigDecimal.ZERO
+                : ProductPricing.discountedUnitPrice(originalPrice, discountPercent);
+
+        ProductResponse stock = availability.computeIfAbsent(product.getProductId(), productService::get);
+        BigDecimal availableQuantity = stock.units() == null ? BigDecimal.ZERO : stock.units().stream()
+                .filter(u -> u.unitId().equals(unit.getUnitId()))
+                .map(ProductUnitResponse::availableQuantity)
+                .findFirst()
+                .orElse(BigDecimal.ZERO);
+
+        // cùng điều kiện với lúc tạo đơn (OrderServiceImpl.resolveLines) và kiểm tra tồn kho của giỏ
+        boolean purchasable = originalPrice != null
+                && product.getStatus() == ProductStatus.ACTIVE
+                && isSaleUnit(product, unit)
+                && stock.saleableQuantity() != null
+                && stock.saleableQuantity().compareTo(
+                        item.getQuantity().max(BigDecimal.ONE).multiply(unit.getConversionFactor())) >= 0;
+
+        return new CartMapper.ItemState(originalPrice, discountPercent, unitPrice,
+                unitPrice.multiply(item.getQuantity()), availableQuantity, purchasable);
     }
 }
