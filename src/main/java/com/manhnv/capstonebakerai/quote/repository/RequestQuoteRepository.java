@@ -2,6 +2,7 @@ package com.manhnv.capstonebakerai.quote.repository;
 
 import com.manhnv.capstonebakerai.quote.entity.RequestQuote;
 import com.manhnv.capstonebakerai.quote.enums.RequestQuoteStatus;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.*;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -14,6 +15,13 @@ import java.util.UUID;
 public interface RequestQuoteRepository extends JpaRepository<RequestQuote, UUID>, JpaSpecificationExecutor<RequestQuote> {
     @EntityGraph(attributePaths = {"details", "customer"})
     Optional<RequestQuote> findWithDetailsById(UUID id);
+
+    // Khóa dòng để 2 đơn không cùng liên kết vào một yêu cầu
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select q from RequestQuote q where q.id = :id")
+    Optional<RequestQuote> findByIdForUpdate(@Param("id") UUID id);
+
+    Optional<RequestQuote> findByOrderId(UUID orderId);
 
     long countByStatus(RequestQuoteStatus status);
 

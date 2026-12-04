@@ -65,6 +65,10 @@ public class RequestQuote {
     @Column(name = "result_note", length = 500)
     private String resultNote;
 
+    // Đơn hàng staff tạo từ yêu cầu này (null nếu chưa liên kết)
+    @Column(name = "order_id", unique = true)
+    private UUID orderId;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;

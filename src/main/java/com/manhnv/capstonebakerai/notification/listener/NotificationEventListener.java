@@ -7,6 +7,7 @@ import com.manhnv.capstonebakerai.order.event.OrderCreatedEvent;
 import com.manhnv.capstonebakerai.order.event.OrderStatusChangedEvent;
 import com.manhnv.capstonebakerai.quote.enums.RequestQuoteStatus;
 import com.manhnv.capstonebakerai.quote.event.RequestQuoteCreatedEvent;
+import com.manhnv.capstonebakerai.quote.event.RequestQuoteReopenedEvent;
 import com.manhnv.capstonebakerai.quote.event.RequestQuoteStatusChangedEvent;
 import com.manhnv.capstonebakerai.recipe.event.CommentCreatedEvent;
 import com.manhnv.capstonebakerai.recipe.event.RatingCreatedEvent;
@@ -150,6 +151,25 @@ public class NotificationEventListener {
                 NotificationRefType.REQUEST_QUOTE, e.requestQuoteId());
     }
 
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void onRequestQuoteReopened(RequestQuoteReopenedEvent e) {
+        // Khách tự hủy đơn: khách đã nhận thông báo hủy đơn, chỉ cần báo người đang xử lý
+        if (e.orderCancelledByCustomer()) {
+            if (e.handledBy() == null) return;
+            notificationService.create(e.handledBy(),
+                    "Khách hủy đơn từ yêu cầu đặt sỉ",
+                    "Khách đã hủy đơn hàng tạo từ yêu cầu đặt sỉ bạn xử lý, yêu cầu đã được mở lại",
+                    NotificationRefType.REQUEST_QUOTE, e.requestQuoteId());
+            return;
+        }
+        notificationService.create(e.customerUserId(),
+                "Cập nhật yêu cầu đặt sỉ",
+                "Đơn hàng từ yêu cầu đặt sỉ của bạn đã bị hủy, yêu cầu được mở lại để nhân viên tiếp tục xử lý",
+                NotificationRefType.REQUEST_QUOTE, e.requestQuoteId());
+    }
+
     private String describe(RequestQuoteStatus s, String reason) {
         return switch (s) {
             case IN_PROGRESS -> "Yêu cầu đặt sỉ của bạn đang được xử lý, nhân viên sẽ liên hệ với bạn";
@@ -169,6 +189,8 @@ public class NotificationEventListener {
         return switch (s) {
             case PENDING -> "đã được ghi nhận và đang chờ xác nhận";
             case CONFIRMED -> "đã được xác nhận";
+            case READY_TO_SHIP -> "đã sẵn sàng giao cho đơn vị vận chuyển";
+            case SHIPPING -> "đang được giao";
             case DELIVERED -> "đã giao thành công";
             case CANCELLED -> "đã bị hủy";
             default -> "đã chuyển sang trạng thái " + s.name();
