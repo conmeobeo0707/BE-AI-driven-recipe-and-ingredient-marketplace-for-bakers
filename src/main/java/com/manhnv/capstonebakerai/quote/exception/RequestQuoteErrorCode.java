@@ -17,7 +17,8 @@ public enum RequestQuoteErrorCode implements ErrorCode {
     REQUEST_QUOTE_CANNOT_EDIT("Request quote can only be edited while pending", HttpStatus.BAD_REQUEST),
     REQUEST_QUOTE_CANNOT_CANCEL("Request quote cannot be cancelled in its current status", HttpStatus.BAD_REQUEST),
     REQUEST_QUOTE_ALREADY_HANDLED("Request quote is already being handled", HttpStatus.CONFLICT),
-    REQUEST_QUOTE_NOT_HANDLER("Only the handler or a manager can perform this action", HttpStatus.FORBIDDEN);
+    REQUEST_QUOTE_NOT_HANDLER("Only the handler or a manager can perform this action", HttpStatus.FORBIDDEN),
+    REQUEST_QUOTE_CUSTOMER_MISMATCH("Request quote belongs to another customer", HttpStatus.BAD_REQUEST);
 
     private final String message;
     private final HttpStatus httpStatus;

@@ -20,6 +20,8 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -322,5 +324,54 @@ public class NotificationServiceImplTest {
 
         verify(repository).saveAll(listCaptor.capture());
         assertThat(listCaptor.getValue()).isEmpty();
+    }
+
+    // WebSocket push
+    // UTCID01
+    @Test
+    void create_inTransaction_shouldPushOnlyAfterCommitWithCreatedAt() {
+        UUID userId = UUID.randomUUID();
+        LocalDateTime createdAt = LocalDateTime.of(2026, 12, 4, 8, 0);
+        when(repository.save(any(Notification.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(mapper.toResponse(any(Notification.class))).thenAnswer(inv -> {
+            Notification n = inv.getArgument(0);
+            NotificationResponse r = mock(NotificationResponse.class);
+            when(r.createdAt()).thenReturn(n.getCreatedAt());
+            return r;
+        });
+
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            notificationService.create(userId, "Title", "Content", null, null);
+            verifyNoInteractions(messagingTemplate);
+
+            // Hibernate assigns @CreationTimestamp when it flushes, before the commit.
+            ArgumentCaptor<Notification> saved = ArgumentCaptor.forClass(Notification.class);
+            verify(repository).save(saved.capture());
+            saved.getValue().setCreatedAt(createdAt);
+            TransactionSynchronizationManager.getSynchronizations()
+                    .forEach(TransactionSynchronization::afterCommit);
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+
+        ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
+        verify(messagingTemplate).convertAndSendToUser(
+                eq(userId.toString()), eq("/queue/notifications"), payload.capture());
+        assertThat(((NotificationResponse) payload.getValue()).createdAt()).isEqualTo(createdAt);
+    }
+
+    // UTCID02
+    @Test
+    void create_withoutTransaction_shouldPushImmediately() {
+        UUID userId = UUID.randomUUID();
+        NotificationResponse response = mock(NotificationResponse.class);
+        when(repository.save(any(Notification.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(mapper.toResponse(any(Notification.class))).thenReturn(response);
+
+        notificationService.create(userId, "Title", "Content", null, null);
+
+        verify(messagingTemplate).convertAndSendToUser(
+                userId.toString(), "/queue/notifications", (Object) response);
     }
 }

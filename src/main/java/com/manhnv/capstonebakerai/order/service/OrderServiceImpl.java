@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.order.service;
 
+import com.manhnv.capstonebakerai.quote.service.RequestQuoteService;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.customer.entity.Customer;
 import com.manhnv.capstonebakerai.customer.repository.CustomerRepository;
@@ -77,6 +78,7 @@ public class OrderServiceImpl implements OrderService {
     LoyaltyService loyaltyService;
     ApplicationEventPublisher eventPublisher;
     UserSummaryService userSummaryService;
+    RequestQuoteService requestQuoteService;
 
     private OrderResponse enrich(Order order) {
         OrderResponse base = mapper.toResponse(order);
@@ -139,7 +141,7 @@ public class OrderServiceImpl implements OrderService {
         }
         if (order.getReceivedConfirmedAt() == null) {
             order.setReceivedConfirmedAt(LocalDateTime.now());
-            historyService.record(order.getId(), OrderHistoryAction.RECEIVED_CONFIRMED, OrderStatus.DELIVERED, OrderStatus.CONFIRMED, null);
+            historyService.record(order.getId(), OrderHistoryAction.RECEIVED_CONFIRMED, OrderStatus.DELIVERED, OrderStatus.DELIVERED, null);
         }
         return enrich(orderRepository.save(order));
     }
@@ -231,14 +233,21 @@ public class OrderServiceImpl implements OrderService {
 
     @Override
     @Transactional
-    public OrderResponse createByStaff(UUID staffUserId, StaffCreateOrderRequest request) {
+    public OrderResponse createByStaff(UUID staffUserId, boolean manager, StaffCreateOrderRequest request) {
         Customer customer = customerRepository.findById(request.customerId())
                 .orElseThrow(() -> new AppException(OrderErrorCode.CUSTOMER_NOT_FOUND));
+        if (request.requestQuoteId() != null) {
+            // Fail fast before any order/voucher/stock work; also locks the quote row for linkOrder below
+            requestQuoteService.assertCanLinkOrder(request.requestQuoteId(), customer.getId(), staffUserId, manager);
+        }
         BigDecimal discount = request.discountPercent() != null
                 ? request.discountPercent()
                 : BigDecimal.ZERO;
         Order order = buildOrder(customer, staffUserId, request.order(), discount);
         Order saved = saveWithPayment(order);
+        if (request.requestQuoteId() != null) {
+            requestQuoteService.linkOrder(request.requestQuoteId(), saved.getId(), customer.getId(), staffUserId, manager);
+        }
         return enrich(saved);
     }
 
@@ -513,6 +522,7 @@ public class OrderServiceImpl implements OrderService {
             shipmentService.cancelForOrder(order.getId());
         }
         voucherService.refund(order.getId());
+        requestQuoteService.reopenForCancelledOrder(order.getId(), byCustomer);
         paymentService.onOrderCancelled(order);
         if (previous == OrderStatus.AWAITING_PAYMENT) {
             inventoryService.releaseOrderReservation(order.getId());

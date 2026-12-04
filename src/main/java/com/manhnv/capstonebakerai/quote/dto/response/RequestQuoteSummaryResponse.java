@@ -14,6 +14,8 @@ public record RequestQuoteSummaryResponse(
         RequestQuoteStatus status,
         int itemCount,
         UserSummaryResponse handledBy,
-        LocalDateTime createdAt
+        LocalDateTime createdAt,
+        String rejectReason,
+        String resultNote
 ) {
 }

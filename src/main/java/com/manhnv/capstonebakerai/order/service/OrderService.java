@@ -32,7 +32,7 @@ public interface OrderService {
     ExpectedPointsResponse previewExpectedPoints(UUID userId, PreviewPointsRequest request);
 
     // Staff/Manager
-    OrderResponse createByStaff(UUID staffUserId, StaffCreateOrderRequest request);
+    OrderResponse createByStaff(UUID staffUserId, boolean manager, StaffCreateOrderRequest request);
     Page<OrderSummaryResponse> getAllForStaff(OrderStatus status, PaymentMethod paymentMethod, Pageable pageable);
     OrderResponse getForStaff(UUID orderId);
     OrderResponse updateStatus(UUID orderId, OrderStatus next);
