@@ -1,6 +1,7 @@
 package com.manhnv.capstonebakerai.cart.service;
 
 import com.manhnv.capstonebakerai.cart.dto.request.AddCartItemRequest;
+import com.manhnv.capstonebakerai.cart.dto.request.RemoveCartItemsRequest;
 import com.manhnv.capstonebakerai.cart.dto.request.UpdateCartItemQuantityRequest;
 import com.manhnv.capstonebakerai.cart.dto.response.CartItemResponse;
 import com.manhnv.capstonebakerai.cart.dto.response.CartResponse;
@@ -12,9 +13,11 @@ import com.manhnv.capstonebakerai.cart.repository.CartItemRepository;
 import com.manhnv.capstonebakerai.cart.repository.CartRepository;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.product.dtos.ProductResponse;
+import com.manhnv.capstonebakerai.product.dtos.ProductUnitResponse;
 import com.manhnv.capstonebakerai.product.entities.Product;
 import com.manhnv.capstonebakerai.product.entities.ProductUnit;
 import com.manhnv.capstonebakerai.product.entities.UnitStatus;
+import com.manhnv.capstonebakerai.product.enums.ProductStatus;
 import com.manhnv.capstonebakerai.product.repository.ProductRepository;
 import com.manhnv.capstonebakerai.product.repository.ProductUnitRepository;
 import com.manhnv.capstonebakerai.product.service.ProductService;
@@ -33,6 +36,8 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -70,6 +75,41 @@ public class CartServiceImplTest {
         ProductResponse availability = mock(ProductResponse.class);
         when(availability.saleableQuantity()).thenReturn(new BigDecimal(saleableQuantity));
         when(productService.get(productId)).thenReturn(availability);
+    }
+
+    /** CartItem thật với product/unit mock, đủ để buildResponse tính giá và tồn kho. */
+    private CartItem pricedItem(String sellingPrice, String discountPercent, String quantity,
+                                ProductStatus status, String saleableQuantity) {
+        Product p = mock(Product.class);
+        ProductUnit u = mock(ProductUnit.class);
+        UUID pid = UUID.randomUUID();
+        UUID uid = UUID.randomUUID();
+        lenient().when(p.getProductId()).thenReturn(pid);
+        lenient().when(p.getDiscountPercent()).thenReturn(new BigDecimal(discountPercent));
+        lenient().when(p.getStatus()).thenReturn(status);
+        lenient().when(u.getUnitId()).thenReturn(uid);
+        lenient().when(u.getProductId()).thenReturn(pid);
+        lenient().when(u.getSellingPrice()).thenReturn(new BigDecimal(sellingPrice));
+        lenient().when(u.isSale()).thenReturn(true);
+        lenient().when(u.getStatus()).thenReturn(UnitStatus.ACTIVE);
+        lenient().when(u.getWeightGram()).thenReturn(500);
+        lenient().when(u.getConversionFactor()).thenReturn(BigDecimal.ONE);
+        ProductResponse stock = mock(ProductResponse.class);
+        lenient().when(stock.saleableQuantity()).thenReturn(new BigDecimal(saleableQuantity));
+        lenient().when(stock.units()).thenReturn(List.of(new ProductUnitResponse(uid, "goi", BigDecimal.ONE,
+                true, true, new BigDecimal(sellingPrice), UnitStatus.ACTIVE, 500, new BigDecimal(saleableQuantity))));
+        lenient().when(productService.get(pid)).thenReturn(stock);
+        return CartItem.builder().cart(cart).product(p).uom(u).quantity(new BigDecimal(quantity)).build();
+    }
+
+    private CartItemResponse responseWithSubtotal() {
+        CartItemResponse response = mock(CartItemResponse.class);
+        when(response.subtotal()).thenReturn(BigDecimal.ZERO);
+        return response;
+    }
+
+    private CartItem pricedItem() {
+        return pricedItem("50000", "0", "1", ProductStatus.ACTIVE, "100");
     }
 
     // UTCID01
@@ -227,16 +267,16 @@ public class CartServiceImplTest {
     @Test
     void getMyCart_cartWithItems_shouldReturnItemsAndTotal() {
         // Arrange
-        CartItem item1 = mock(CartItem.class);
-        CartItem item2 = mock(CartItem.class);
+        CartItem item1 = pricedItem();
+        CartItem item2 = pricedItem();
         CartItemResponse response1 = mock(CartItemResponse.class);
         CartItemResponse response2 = mock(CartItemResponse.class);
 
         when(cartRepository.findByUserId(userId)).thenReturn(Optional.of(cart));
         when(cart.getId()).thenReturn(cartId);
         when(cartItemRepository.findAllByCartId(cartId)).thenReturn(List.of(item1, item2));
-        when(cartMapper.toItemResponse(item1)).thenReturn(response1);
-        when(cartMapper.toItemResponse(item2)).thenReturn(response2);
+        when(cartMapper.toItemResponse(eq(item1), any())).thenReturn(response1);
+        when(cartMapper.toItemResponse(eq(item2), any())).thenReturn(response2);
         when(response1.subtotal()).thenReturn(new BigDecimal("50000"));
         when(response2.subtotal()).thenReturn(new BigDecimal("100000"));
 
@@ -286,13 +326,13 @@ public class CartServiceImplTest {
     @Test
     void getMyCart_singleItem_shouldReturnOneItem() {
         // Arrange
-        CartItem item = mock(CartItem.class);
+        CartItem item = pricedItem();
         CartItemResponse itemResponse = mock(CartItemResponse.class);
 
         when(cartRepository.findByUserId(userId)).thenReturn(Optional.of(cart));
         when(cart.getId()).thenReturn(cartId);
         when(cartItemRepository.findAllByCartId(cartId)).thenReturn(List.of(item));
-        when(cartMapper.toItemResponse(item)).thenReturn(itemResponse);
+        when(cartMapper.toItemResponse(eq(item), any())).thenReturn(itemResponse);
         when(itemResponse.subtotal()).thenReturn(new BigDecimal("75000"));
 
         // Act
@@ -405,16 +445,13 @@ public class CartServiceImplTest {
                 .cart(cart)
                 .quantity(new BigDecimal("2"))
                 .build();
-        CartItem remainingItem = CartItem.builder()
-                .cart(cart)
-                .quantity(new BigDecimal("3"))
-                .build();
+        CartItem remainingItem = pricedItem();
         CartItemResponse remainingResponse = mock(CartItemResponse.class);
 
         when(cartItemRepository.findByIdAndCartUserId(itemId, userId)).thenReturn(Optional.of(item));
         when(cart.getId()).thenReturn(cartId);
         when(cartItemRepository.findAllByCartId(cartId)).thenReturn(List.of(remainingItem));
-        when(cartMapper.toItemResponse(remainingItem)).thenReturn(remainingResponse);
+        when(cartMapper.toItemResponse(eq(remainingItem), any())).thenReturn(remainingResponse);
         when(remainingResponse.subtotal()).thenReturn(new BigDecimal("30000"));
 
         // Action
@@ -477,6 +514,87 @@ public class CartServiceImplTest {
         assertThatThrownBy(() -> cartService.removeItem(otherUserId, itemId))
                 .isInstanceOf(AppException.class);
         verify(cartItemRepository, never()).delete(any());
+    }
+
+    // Giá trong giỏ phải khớp giá lúc tạo đơn
+    @Test
+    void getMyCart_discountedProduct_shouldUseDiscountedPrice() {
+        CartItem item = pricedItem("33333", "15", "2", ProductStatus.ACTIVE, "100");
+        when(cartRepository.findByUserId(userId)).thenReturn(Optional.of(cart));
+        when(cart.getId()).thenReturn(cartId);
+        when(cartItemRepository.findAllByCartId(cartId)).thenReturn(List.of(item));
+        CartItemResponse itemResponse = responseWithSubtotal();
+        ArgumentCaptor<CartMapper.ItemState> state = ArgumentCaptor.forClass(CartMapper.ItemState.class);
+        when(cartMapper.toItemResponse(eq(item), state.capture())).thenReturn(itemResponse);
+
+        cartService.getMyCart(userId);
+
+        // 33333 * 85 / 100 = 28333.05 -> 28333 (HALF_UP, như OrderServiceImpl)
+        assertThat(state.getValue().originalUnitPrice()).isEqualByComparingTo("33333");
+        assertThat(state.getValue().discountPercent()).isEqualByComparingTo("15");
+        assertThat(state.getValue().unitPrice()).isEqualByComparingTo("28333");
+        assertThat(state.getValue().subtotal()).isEqualByComparingTo("56666");
+        assertThat(state.getValue().availableQuantity()).isEqualByComparingTo("100");
+        assertThat(state.getValue().purchasable()).isTrue();
+    }
+
+    @Test
+    void getMyCart_discontinuedProduct_shouldNotBePurchasable() {
+        CartItem item = pricedItem("50000", "0", "1", ProductStatus.DISCONTINUE, "0");
+        when(cartRepository.findByUserId(userId)).thenReturn(Optional.of(cart));
+        when(cart.getId()).thenReturn(cartId);
+        when(cartItemRepository.findAllByCartId(cartId)).thenReturn(List.of(item));
+        CartItemResponse itemResponse = responseWithSubtotal();
+        ArgumentCaptor<CartMapper.ItemState> state = ArgumentCaptor.forClass(CartMapper.ItemState.class);
+        when(cartMapper.toItemResponse(eq(item), state.capture())).thenReturn(itemResponse);
+
+        cartService.getMyCart(userId);
+
+        assertThat(state.getValue().purchasable()).isFalse();
+    }
+
+    @Test
+    void getMyCart_quantityAboveStock_shouldNotBePurchasable() {
+        CartItem item = pricedItem("50000", "0", "5", ProductStatus.ACTIVE, "3");
+        when(cartRepository.findByUserId(userId)).thenReturn(Optional.of(cart));
+        when(cart.getId()).thenReturn(cartId);
+        when(cartItemRepository.findAllByCartId(cartId)).thenReturn(List.of(item));
+        CartItemResponse itemResponse = responseWithSubtotal();
+        ArgumentCaptor<CartMapper.ItemState> state = ArgumentCaptor.forClass(CartMapper.ItemState.class);
+        when(cartMapper.toItemResponse(eq(item), state.capture())).thenReturn(itemResponse);
+
+        cartService.getMyCart(userId);
+
+        assertThat(state.getValue().availableQuantity()).isEqualByComparingTo("3");
+        assertThat(state.getValue().purchasable()).isFalse();
+    }
+
+    // Xóa nhiều item
+    @Test
+    void removeItems_withIds_shouldDeleteOnlyThoseInUsersCart() {
+        List<UUID> ids = List.of(UUID.randomUUID(), UUID.randomUUID());
+        when(cartRepository.findByUserId(userId)).thenReturn(Optional.of(cart));
+        when(cart.getId()).thenReturn(cartId);
+        when(cartItemRepository.findAllByCartId(cartId)).thenReturn(List.of());
+
+        CartResponse response = cartService.removeItems(userId, new RemoveCartItemsRequest(ids));
+
+        verify(cartItemRepository).deleteByCartIdAndIdIn(cartId, ids);
+        verify(cartItemRepository, never()).deleteAllByCartId(any());
+        assertThat(response.items()).isEmpty();
+    }
+
+    @Test
+    void removeItems_noBody_shouldClearCart() {
+        when(cartRepository.findByUserId(userId)).thenReturn(Optional.of(cart));
+        when(cart.getId()).thenReturn(cartId);
+        when(cartItemRepository.findAllByCartId(cartId)).thenReturn(List.of());
+
+        cartService.removeItems(userId, null);
+        cartService.removeItems(userId, new RemoveCartItemsRequest(List.of()));
+
+        verify(cartItemRepository, times(2)).deleteAllByCartId(cartId);
+        verify(cartItemRepository, never()).deleteByCartIdAndIdIn(any(), any());
     }
 
 }

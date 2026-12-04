@@ -1,6 +1,7 @@
 package com.manhnv.capstonebakerai.cart.controller;
 
 import com.manhnv.capstonebakerai.cart.dto.request.AddCartItemRequest;
+import com.manhnv.capstonebakerai.cart.dto.request.RemoveCartItemsRequest;
 import com.manhnv.capstonebakerai.cart.dto.request.UpdateCartItemQuantityRequest;
 import com.manhnv.capstonebakerai.cart.dto.response.CartResponse;
 import com.manhnv.capstonebakerai.cart.service.CartService;
@@ -63,5 +64,19 @@ public class CartController {
     ) {
         UUID userId = SecurityUtils.getCurrentUserId();
         return ResponseEntity.ok(ApiResponse.success(service.removeItem(userId, itemId)));
+    }
+
+    @Operation(
+            summary = "Xóa nhiều item hoặc cả giỏ",
+            description = "Body {\"itemIds\": [...]} xóa các item đó; itemId không thuộc giỏ bị bỏ qua. "
+                    + "Không gửi body hoặc itemIds rỗng thì xóa toàn bộ giỏ."
+    )
+    @DeleteMapping("/items")
+    @PreAuthorize("hasAnyRole('CUSTOMER', 'STAFF', 'MANAGER')")
+    public ResponseEntity<ApiResponse<CartResponse>> removeItems(
+            @RequestBody(required = false) RemoveCartItemsRequest request
+    ) {
+        UUID userId = SecurityUtils.getCurrentUserId();
+        return ResponseEntity.ok(ApiResponse.success(service.removeItems(userId, request)));
     }
 }
