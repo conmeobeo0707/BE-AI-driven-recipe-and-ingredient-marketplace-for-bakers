@@ -1,6 +1,11 @@
 package com.manhnv.capstonebakerai.product.service;
 
 import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.media.entity.Media;
+import com.manhnv.capstonebakerai.media.enums.MediaStatus;
+import com.manhnv.capstonebakerai.media.enums.MediaType;
+import com.manhnv.capstonebakerai.media.repository.MediaRepository;
+import com.manhnv.capstonebakerai.media.service.R2StorageService;
 import com.manhnv.capstonebakerai.product.dtos.*;
 import com.manhnv.capstonebakerai.product.entities.*;
 import com.manhnv.capstonebakerai.product.enums.ProductStatus;
@@ -32,16 +37,21 @@ public class ProductServiceImpl implements ProductService {
     private final UnitPriceHistoryRepository priceHistory;
     private final ProductCategoryRepository categories;
     private final StockLotRepository stockLots;
+    private final MediaRepository mediaRepository;
+    private final R2StorageService storageService;
 
     public ProductServiceImpl(ProductRepository products, ProductUnitRepository units,
             ChildProductRepository children, UnitPriceHistoryRepository priceHistory,
-            ProductCategoryRepository categories, StockLotRepository stockLots) {
+            ProductCategoryRepository categories, StockLotRepository stockLots,
+            MediaRepository mediaRepository, R2StorageService storageService) {
         this.products = products;
         this.units = units;
         this.children = children;
         this.priceHistory = priceHistory;
         this.categories = categories;
         this.stockLots = stockLots;
+        this.mediaRepository = mediaRepository;
+        this.storageService = storageService;
     }
 
     @Override
@@ -55,6 +65,7 @@ public class ProductServiceImpl implements ProductService {
             throw new AppException(ProductErrorCode.DUPLICATE_SKU);
         validateCategory(request.categoryId());
         Product product = new Product();
+        attachProductImage(request.imgUrl(), null);
         apply(product, request, true);
         Product savedProduct = products.save(product);
         synchronizeUnits(savedProduct.getProductId(), request.units());
@@ -72,6 +83,7 @@ public class ProductServiceImpl implements ProductService {
             throw new AppException(ProductErrorCode.DUPLICATE_SKU);
         validateCategory(request.categoryId());
         boolean creatingCombo = !product.isCombo() && Boolean.TRUE.equals(request.combo());
+        attachProductImage(request.imgUrl(), product.getImgUrl());
         apply(product, request, false);
         Product updatedProduct = products.save(product);
         if (request.units() != null) {
@@ -81,6 +93,27 @@ public class ProductServiceImpl implements ProductService {
         applyComboItems(updatedProduct, request.comboItems(), creatingCombo);
         synchronizeComboWeights(updatedProduct);
         return toResponse(updatedProduct);
+    }
+
+    private void attachProductImage(String url, String previousUrl) {
+        if (url == null || url.isBlank()) return;
+
+        Media media = mediaRepository.findByUrlForUpdate(url).orElse(null);
+        boolean replacingImage = !url.equals(previousUrl);
+        if (media == null) {
+            if (replacingImage && storageService.publicObjectKey(url).filter(key -> key.startsWith("media/images/")).isPresent()) {
+                throw invalid("Product image no longer exists. Upload it again.");
+            }
+            return;
+        }
+        if (media.getType() != MediaType.IMAGE || media.getStatus() == MediaStatus.DELETING) {
+            if (replacingImage) throw invalid("Product image is unavailable. Upload it again.");
+            return;
+        }
+        if (media.getStatus() == MediaStatus.TEMP) {
+            media.setStatus(MediaStatus.ATTACHED);
+            media.setTempSince(null);
+        }
     }
 
     @Override @Transactional(readOnly = true)

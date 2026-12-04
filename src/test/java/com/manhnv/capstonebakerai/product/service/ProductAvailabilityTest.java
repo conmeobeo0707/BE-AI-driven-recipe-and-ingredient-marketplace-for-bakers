@@ -1,6 +1,8 @@
 package com.manhnv.capstonebakerai.product.service;
 
 import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.media.repository.MediaRepository;
+import com.manhnv.capstonebakerai.media.service.R2StorageService;
 import com.manhnv.capstonebakerai.product.entities.ChildProduct;
 import com.manhnv.capstonebakerai.product.entities.Product;
 import com.manhnv.capstonebakerai.product.entities.ProductUnit;
@@ -30,7 +32,7 @@ class ProductAvailabilityTest {
         var components = mock(ChildProductRepository.class);
         var service = new ProductServiceImpl(products, units, components,
                 mock(UnitPriceHistoryRepository.class), mock(ProductCategoryRepository.class),
-                mock(StockLotRepository.class));
+                mock(StockLotRepository.class), mock(MediaRepository.class), mock(R2StorageService.class));
         Product combo = product(true, BigDecimal.ZERO);
         Product ingredient = product(false, BigDecimal.ZERO);
         var base = new ProductUnit();
@@ -68,7 +70,8 @@ class ProductAvailabilityTest {
         var units = mock(ProductUnitRepository.class);
         var lots = mock(StockLotRepository.class);
         var service = new ProductServiceImpl(products, units, mock(ChildProductRepository.class),
-                mock(UnitPriceHistoryRepository.class), mock(ProductCategoryRepository.class), lots);
+                mock(UnitPriceHistoryRepository.class), mock(ProductCategoryRepository.class), lots,
+                mock(MediaRepository.class), mock(R2StorageService.class));
         UUID productId = UUID.randomUUID();
         var product = new Product();
         product.setProductId(productId);
@@ -115,7 +118,8 @@ class ProductAvailabilityTest {
         var components = mock(ChildProductRepository.class);
         var lots = mock(StockLotRepository.class);
         var service = new ProductServiceImpl(products, units, components,
-                mock(UnitPriceHistoryRepository.class), mock(ProductCategoryRepository.class), lots);
+                mock(UnitPriceHistoryRepository.class), mock(ProductCategoryRepository.class), lots,
+                mock(MediaRepository.class), mock(R2StorageService.class));
 
         Product bundle = product(true, BigDecimal.ZERO);
         Product first = product(true, BigDecimal.ZERO);
