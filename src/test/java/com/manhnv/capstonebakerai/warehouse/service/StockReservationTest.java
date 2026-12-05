@@ -127,6 +127,7 @@ class StockReservationTest {
 
         reservation.setExpiresAt(LocalDateTime.now().minusSeconds(1));
         var oldAllocation = new StockReservationItem();
+        oldAllocation.setProductId(productId);
         when(reservationItems.findByReservationReservationIdOrderByProductIdAscLotIdAsc(reservation.getReservationId()))
                 .thenReturn(List.of(oldAllocation));
         var unit = new InventoryUnit(unitId, productId, BigDecimal.ONE, true);
@@ -187,7 +188,10 @@ class StockReservationTest {
             assertEquals(firstOrder, allocation.getReservation().getOrderId());
             assertEquals(lot.getLotId(), allocation.getLotId());
             assertEquals(quantity, allocation.getQuantity());
+            allocation.getReservation().setReservationId(UUID.randomUUID());
             when(reservations.lockByOrderId(firstOrder)).thenReturn(Optional.of(allocation.getReservation()));
+            when(reservationItems.findByReservationReservationIdOrderByProductIdAscLotIdAsc(
+                    allocation.getReservation().getReservationId())).thenReturn(allocations);
             when(reservationItems.sumHeldQuantity(eq(lot.getLotId()), eq(StockReservationStatus.ACTIVE), any()))
                     .thenReturn(quantity);
             return allocations;
@@ -201,5 +205,7 @@ class StockReservationTest {
         assertEquals(StockReservationStatus.RELEASED, reservation.getStatus());
         assertEquals(quantity, lot.getCurrentQuantity());
         verify(reservationItems, times(1)).saveAll(anyList());
+        verify(support).refreshProductStatuses(java.util.Set.of(productId));
+        verify(support).refreshProductStatuses(List.of(productId));
     }
 }

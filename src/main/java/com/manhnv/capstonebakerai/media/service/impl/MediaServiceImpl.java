@@ -13,6 +13,7 @@ import com.manhnv.capstonebakerai.media.service.R2StorageService;
 import com.manhnv.capstonebakerai.common.security.SecurityUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -21,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -91,8 +93,9 @@ public class MediaServiceImpl implements MediaService {
         if (!canDeleteAnyMedia() && !SecurityUtils.getCurrentUserId().equals(media.getUploadedBy())) {
             throw new AccessDeniedException("Only the uploader can delete this media");
         }
-        if (media.getStatus() == MediaStatus.ATTACHED) {
-            throw new IllegalArgumentException("Cannot delete a media attached to a recipe");
+        if (media.getStatus() == MediaStatus.ATTACHED
+                || (media.getUrl() != null && mediaRepository.isReferencedByProduct(media.getUrl()))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Cannot delete media that is in use");
         }
 
         media.setStatus(MediaStatus.DELETING);

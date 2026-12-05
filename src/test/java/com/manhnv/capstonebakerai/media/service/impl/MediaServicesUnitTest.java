@@ -21,6 +21,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -327,8 +328,9 @@ class MediaServicesUnitTest {
     @Test
     void DeleteMedia_UTCID05() {
         Media media = stored(MediaStatus.ATTACHED);
-        assertThatThrownBy(() -> mediaService.deleteMedia(media.getId())).isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Cannot delete a media attached to a recipe");
+        assertThatThrownBy(() -> mediaService.deleteMedia(media.getId()))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .hasMessageContaining("Cannot delete media that is in use");
         verify(mediaRepository, never()).saveAndFlush(any());
         verify(cleanupService, never()).deleteIfTempOrDeleting(any());
     }
@@ -367,8 +369,9 @@ class MediaServicesUnitTest {
     void DeleteMedia_UTCID09() {
         Media media = stored(MediaStatus.ATTACHED);
         TestAuth.login(UUID.randomUUID(), "ROLE_ADMIN");
-        assertThatThrownBy(() -> mediaService.deleteMedia(media.getId())).isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("Cannot delete a media attached to a recipe");
+        assertThatThrownBy(() -> mediaService.deleteMedia(media.getId()))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .hasMessageContaining("Cannot delete media that is in use");
         verify(cleanupService, never()).deleteIfTempOrDeleting(any());
     }
 
@@ -378,6 +381,18 @@ class MediaServicesUnitTest {
         TestAuth.login(UUID.randomUUID(), "ROLE_BAKER_STAFF");
         assertThatThrownBy(() -> mediaService.deleteMedia(media.getId()))
                 .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        verify(cleanupService, never()).deleteIfTempOrDeleting(any());
+    }
+
+    @Test
+    void deleteMedia_rejectsProductImageStillMarkedTemp() {
+        Media media = stored(MediaStatus.TEMP);
+        when(mediaRepository.isReferencedByProduct(media.getUrl())).thenReturn(true);
+
+        assertThatThrownBy(() -> mediaService.deleteMedia(media.getId()))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .hasMessageContaining("Cannot delete media that is in use");
+        verify(mediaRepository, never()).saveAndFlush(any());
         verify(cleanupService, never()).deleteIfTempOrDeleting(any());
     }
 
@@ -404,7 +419,7 @@ class MediaServicesUnitTest {
 
     private Media storedWithUrl(MediaStatus status, String url) {
         Media media = Media.builder().id(UUID.randomUUID()).type(MediaType.IMAGE).status(status).url(url).build();
-        when(mediaRepository.findById(media.getId())).thenReturn(Optional.of(media));
+        when(mediaRepository.findByIdForUpdate(media.getId())).thenReturn(Optional.of(media));
         return media;
     }
 
@@ -453,6 +468,19 @@ class MediaServicesUnitTest {
     }
 
     private final MediaCleanupScheduler scheduler = new MediaCleanupScheduler(mediaRepository, cleanupService);
+
+    @Test
+    void cleanup_preservesAndRepairsReferencedProductImage() {
+        Media media = storedWithUrl(MediaStatus.TEMP, "https://cdn.example.com/media/images/old.jpg");
+        media.setTempSince(Instant.now().minus(Duration.ofHours(48)));
+        when(mediaRepository.isReferencedByProduct(media.getUrl())).thenReturn(true);
+
+        assertThat(cleanup("https://cdn.example.com").deleteIfTempOrDeleting(media.getId())).isFalse();
+        assertThat(media.getStatus()).isEqualTo(MediaStatus.ATTACHED);
+        assertThat(media.getTempSince()).isNull();
+        verify(storage, never()).delete(any(), any());
+        verify(mediaRepository, never()).delete(any());
+    }
 
     private static List<UUID> ids(int count) {
         List<UUID> ids = new ArrayList<>();
@@ -506,5 +534,20 @@ class MediaServicesUnitTest {
         verify(cleanupService).deleteIfTempOrDeleting(batch.get(2));
         verify(cleanupService, times(2)).deleteIfTempOrDeleting(failing);
         verify(mediaRepository, times(2)).findCleanupIds(any(), any(), any(), any());
+    }
+
+    @Test
+    void cleanupScheduler_continuesAfterBatchOfPreservedImages() {
+        UUID referenced = UUID.randomUUID();
+        UUID unused = UUID.randomUUID();
+        when(mediaRepository.findCleanupIds(any(), any(), any(), any()))
+                .thenReturn(List.of(referenced), List.of(unused), List.of());
+        when(cleanupService.deleteIfTempOrDeleting(referenced)).thenReturn(false);
+        when(cleanupService.deleteIfTempOrDeleting(unused)).thenReturn(true);
+
+        scheduler.run();
+
+        verify(cleanupService).deleteIfTempOrDeleting(referenced);
+        verify(cleanupService).deleteIfTempOrDeleting(unused);
     }
 }

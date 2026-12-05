@@ -25,9 +25,14 @@ public class MediaCleanupServiceImpl implements MediaCleanupService {
     @Override
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean deleteIfTempOrDeleting(UUID id) {
-        Media media = mediaRepository.findById(id).orElse(null);
+        Media media = mediaRepository.findByIdForUpdate(id).orElse(null);
         if (media == null
                 || (media.getStatus() != MediaStatus.TEMP && media.getStatus() != MediaStatus.DELETING)) {
+            return false;
+        }
+        if (media.getUrl() != null && mediaRepository.isReferencedByProduct(media.getUrl())) {
+            media.setStatus(MediaStatus.ATTACHED);
+            media.setTempSince(null);
             return false;
         }
         r2StorageService.delete(R2BucketType.PUBLIC, extractObjectKey(media.getUrl()));

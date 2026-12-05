@@ -35,15 +35,17 @@ public class MediaCleanupScheduler {
             if (ids.isEmpty()) break;
 
             int deleted = 0;
+            int processed = 0;
             for (UUID id : ids) {
                 try {
                     if (cleanupService.deleteIfTempOrDeleting(id)) deleted++;
+                    processed++;
                 } catch (Exception e) {
                     log.warn("Không xóa được media {}; sẽ thử lại ở lần chạy sau", id, e);
                 }
             }
             total += deleted;
-            if (deleted == 0) break;
+            if (processed == 0) break;
         }
         log.info("Media cleanup: đã xóa {} file", total);
     }

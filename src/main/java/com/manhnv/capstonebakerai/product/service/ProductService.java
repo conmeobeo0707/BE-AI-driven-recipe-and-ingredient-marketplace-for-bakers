@@ -25,5 +25,6 @@ public interface ProductService {
     InventoryUnit getActiveInventoryUnit(UUID productId, UUID unitId);
     InventoryUnit getActiveBaseInventoryUnit(UUID productId);
     void adjustInventoryStock(Map<UUID, BigDecimal> stockDeltas);
+    void refreshStatuses(Collection<UUID> productIds);
     List<ProductResponse> listLowStockProducts();
 }

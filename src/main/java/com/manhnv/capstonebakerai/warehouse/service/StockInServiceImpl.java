@@ -227,6 +227,7 @@ public class StockInServiceImpl implements StockInService {
         support.adjustStock(stockDeltas);
         stockInNote.setStatus(NoteStatus.COMPLETED);
         stockInNote.setUpdatedAt(LocalDateTime.now());
+        support.refreshProductStatuses(productIds);
         return notes.save(stockInNote);
     }
 

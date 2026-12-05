@@ -85,6 +85,15 @@ public interface StockLotRepository extends JpaRepository<StockLot, UUID>, JpaSp
     BigDecimal sumSaleableQuantity(@Param("productId") UUID productId,
             @Param("today") LocalDate today, @Param("now") LocalDateTime now);
 
+    @Query("""
+            select distinct l.productId from StockLot l
+            where l.status = :status and l.currentQuantity > 0
+                and l.expiryDate >= :from and l.expiryDate < :today
+            """)
+    List<UUID> findProductIdsWithNewlyExpiredLots(@Param("status") LotStatus status,
+                                                   @Param("from") LocalDate from,
+                                                   @Param("today") LocalDate today);
+
     @Query("select l from StockLot l where " + SALEABLE_LOT + " " +
             "order by case when l.expiryDate is null then 1 else 0 end, l.expiryDate asc, l.createdAt asc, l.lotId asc")
     List<StockLot> findSaleableLots(@Param("productId") UUID productId,
