@@ -210,7 +210,14 @@ public class StockOutServiceImpl implements StockOutService {
         if (existing != null && isActive(existing, LocalDateTime.now())) return existing.getExpiresAt();
 
         List<StockOutItemRequest> orderLines = expandOrderItems(orderItems);
-        support.lockProducts(orderLines.stream().map(StockOutItemRequest::productId).toList()).forEach(this::requireSaleProduct);
+        List<StockReservationItem> previousAllocations = existing == null ? List.of() : reservationItems
+                .findByReservationReservationIdOrderByProductIdAscLotIdAsc(existing.getReservationId());
+        Set<UUID> productIds = new HashSet<>();
+        orderLines.forEach(line -> productIds.add(line.productId()));
+        Set<UUID> requestedProductIds = Set.copyOf(productIds);
+        previousAllocations.forEach(item -> productIds.add(item.getProductId()));
+        support.lockProducts(productIds).stream().filter(product -> requestedProductIds.contains(product.productId()))
+                .forEach(this::requireSaleProduct);
         LocalDateTime now = LocalDateTime.now();
         if (expiresAt == null || !expiresAt.isAfter(now)) throw WarehouseSupport.error("Reservation expiry must be in the future");
 
@@ -222,8 +229,7 @@ public class StockOutServiceImpl implements StockOutService {
                 throw new AppException(WarehouseErrorCode.CONFLICT, "Order reservation is no longer active");
             }
             reservation = existing;
-            reservationItems.deleteAll(reservationItems
-                    .findByReservationReservationIdOrderByProductIdAscLotIdAsc(reservation.getReservationId()));
+            reservationItems.deleteAll(previousAllocations);
         } else {
             reservation = new StockReservation();
             reservation.setOrderId(orderId);
@@ -256,6 +262,7 @@ public class StockOutServiceImpl implements StockOutService {
             }
         }
         reservationItems.saveAll(allocations);
+        support.refreshProductStatuses(productIds);
         return expiresAt;
     }
 
@@ -265,23 +272,33 @@ public class StockOutServiceImpl implements StockOutService {
         reservations.lockByOrderId(orderId).ifPresent(reservation -> {
             if (reservation.getStatus() != StockReservationStatus.ACTIVE
                     && reservation.getStatus() != StockReservationStatus.EXPIRED) return;
+            List<UUID> productIds = reservationItems
+                    .findByReservationReservationIdOrderByProductIdAscLotIdAsc(reservation.getReservationId())
+                    .stream().map(StockReservationItem::getProductId).distinct().toList();
+            if (!productIds.isEmpty()) support.lockProducts(productIds);
             LocalDateTime now = LocalDateTime.now();
             reservation.setStatus(StockReservationStatus.RELEASED);
             reservation.setUpdatedAt(now);
+            support.refreshProductStatuses(productIds);
         });
     }
 
     private List<StockOutItemRequest> consumeReservation(StockReservation reservation) {
         List<StockReservationItem> allocations = reservationItems
                 .findByReservationReservationIdOrderByProductIdAscLotIdAsc(reservation.getReservationId());
-        support.lockProducts(allocations.stream().map(StockReservationItem::getProductId).distinct().toList());
+        if (allocations.isEmpty()) {
+            throw new AppException(WarehouseErrorCode.CONFLICT, "Order reservation has no allocated stock");
+        }
+        List<UUID> productIds = allocations.stream().map(StockReservationItem::getProductId).distinct().toList();
+        support.lockProducts(productIds);
         LocalDateTime now = LocalDateTime.now();
         if (isExpired(reservation, now)) {
             reservation.setStatus(StockReservationStatus.EXPIRED);
             reservation.setUpdatedAt(now);
+            support.refreshProductStatuses(productIds);
             return List.of();
         }
-        if (!isActive(reservation, now) || allocations.isEmpty()) {
+        if (!isActive(reservation, now)) {
             throw new AppException(WarehouseErrorCode.CONFLICT, "Order reservation is no longer active");
         }
         reservation.setStatus(StockReservationStatus.CONSUMED);
@@ -380,6 +397,7 @@ public class StockOutServiceImpl implements StockOutService {
         support.adjustStock(stockDeltas);
         stockOutNote.setStatus(NoteStatus.CANCELLED);
         stockOutNote.setUpdatedAt(LocalDateTime.now());
+        support.refreshProductStatuses(productIds);
         notes.save(stockOutNote);
     }
 
@@ -433,7 +451,8 @@ public class StockOutServiceImpl implements StockOutService {
         }
         List<StockOutItem> requests = items.findByNoteIdOrderByItemId(noteId);
         if (requests.isEmpty()) throw WarehouseSupport.error("Disposal must contain items");
-        support.lockProducts(requests.stream().map(StockOutItem::getProductId).distinct().sorted().toList());
+        List<UUID> productIds = requests.stream().map(StockOutItem::getProductId).distinct().sorted().toList();
+        support.lockProducts(productIds);
         Map<UUID, BigDecimal> quantities = new HashMap<>();
         requests.forEach(item -> quantities.merge(item.getLotId(), item.getQuantity(), BigDecimal::add));
         List<UUID> lotIds = quantities.keySet().stream().sorted().toList();
@@ -450,6 +469,7 @@ public class StockOutServiceImpl implements StockOutService {
         note.setApprovedBy(SecurityUtils.getCurrentUserId());
         note.setApprovedAt(now);
         note.setUpdatedAt(now);
+        support.refreshProductStatuses(productIds);
         return notes.save(note);
     }
 
@@ -606,6 +626,7 @@ public class StockOutServiceImpl implements StockOutService {
         stockOutNote.setTotalCost(totalCost);
         stockOutNote.setStatus(NoteStatus.COMPLETED);
         stockOutNote.setUpdatedAt(LocalDateTime.now());
+        support.refreshProductStatuses(productIds);
         return notes.save(stockOutNote);
     }
 

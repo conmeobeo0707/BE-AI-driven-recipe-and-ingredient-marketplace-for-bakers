@@ -10,8 +10,9 @@ import com.manhnv.capstonebakerai.product.enums.ProductStatus;
 import com.manhnv.capstonebakerai.product.repository.*;
 import com.manhnv.capstonebakerai.warehouse.repository.StockLotRepository;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.math.BigDecimal;
@@ -19,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -44,6 +46,8 @@ class ProductAvailabilityTest {
         box.setSellingPrice(new BigDecimal("30000"));
         var ingredientBase = new ProductUnit();
         ingredientBase.setWeightGram(251);
+        when(products.lockProducts(Stream.of(combo.getProductId(), ingredient.getProductId()).sorted().toList()))
+                .thenReturn(List.of(combo, ingredient));
         when(products.lockProducts(List.of(combo.getProductId()))).thenReturn(List.of(combo));
         when(products.findById(combo.getProductId())).thenReturn(Optional.of(combo));
         when(products.findById(ingredient.getProductId())).thenReturn(Optional.of(ingredient));
@@ -85,6 +89,7 @@ class ProductAvailabilityTest {
         smallPack.setSale(false);
 
         when(products.findById(productId)).thenReturn(Optional.of(product));
+        when(products.lockProducts(List.of(productId))).thenReturn(List.of(product));
         when(units.findByProductId(productId)).thenReturn(List.of(bag, smallPack));
         when(lots.sumSaleableQuantity(eq(productId), any(), any())).thenReturn(new BigDecimal("2"));
 
@@ -93,19 +98,27 @@ class ProductAvailabilityTest {
         assertEquals(BigDecimal.ZERO, unavailable.units().getFirst().availableQuantity());
 
         smallPack.setSale(true);
+        assertEquals(ProductStatus.INACTIVE, service.get(productId).status());
+        service.refreshStatuses(List.of(productId));
         var available = service.get(productId);
         assertEquals(ProductStatus.ACTIVE, available.status());
         assertEquals(BigDecimal.ZERO, available.units().getFirst().availableQuantity());
         assertEquals(new BigDecimal("2"), available.units().get(1).availableQuantity());
+        assertEquals(ProductStatus.ACTIVE, product.getStatus());
+
+        when(lots.sumSaleableQuantity(eq(productId), any(), any())).thenReturn(BigDecimal.ZERO);
+        service.refreshStatuses(List.of(productId));
         assertEquals(ProductStatus.INACTIVE, product.getStatus());
 
         when(lots.sumSaleableQuantity(eq(productId), any(), any())).thenReturn(new BigDecimal("12"));
+        service.refreshStatuses(List.of(productId));
         var replenished = service.get(productId);
         assertEquals(ProductStatus.ACTIVE, replenished.status());
         assertEquals(new BigDecimal("2"), replenished.units().getFirst().availableQuantity());
         assertEquals(new BigDecimal("12"), replenished.units().get(1).availableQuantity());
 
         product.setStatus(ProductStatus.DISCONTINUE);
+        service.refreshStatuses(List.of(productId));
         var discontinued = service.get(productId);
         assertEquals(ProductStatus.DISCONTINUE, discontinued.status());
         assertEquals(BigDecimal.ZERO, discontinued.units().get(1).availableQuantity());
@@ -131,6 +144,12 @@ class ProductAvailabilityTest {
         when(components.findByParentProductId(bundle.getProductId())).thenReturn(List.of(part(first), part(second)));
         when(components.findByParentProductId(first.getProductId())).thenReturn(List.of(part(butter)));
         when(components.findByParentProductId(second.getProductId())).thenReturn(List.of(part(butter)));
+        when(components.findParentProductIds(List.of(butter.getProductId())))
+                .thenReturn(List.of(first.getProductId(), second.getProductId()));
+        when(components.findParentProductIds(List.of(first.getProductId(), second.getProductId())))
+                .thenReturn(List.of(bundle.getProductId()));
+        when(products.lockProducts(Stream.of(bundle, first, second, butter).map(Product::getProductId).sorted().toList()))
+                .thenReturn(List.of(bundle, first, second, butter));
 
         var unit = new ProductUnit();
         unit.setConversionFactor(BigDecimal.ONE);
@@ -138,6 +157,7 @@ class ProductAvailabilityTest {
         when(units.findByProductId(bundle.getProductId())).thenReturn(List.of(unit));
 
         when(lots.sumSaleableQuantity(eq(butter.getProductId()), any(), any())).thenReturn(BigDecimal.ONE);
+        service.refreshStatuses(List.of(butter.getProductId()));
         assertEquals(Map.of(butter.getProductId(), new BigDecimal("2")), service.getSaleRequirements(bundle.getProductId()));
         var outOfStock = service.get(bundle.getProductId());
         assertEquals(ProductStatus.INACTIVE, outOfStock.status());
@@ -145,18 +165,22 @@ class ProductAvailabilityTest {
         assertEquals(BigDecimal.ZERO, service.calculateComboStock(bundle.getProductId()));
 
         var page = PageRequest.of(0, 10);
-        when(products.findAll(org.mockito.ArgumentMatchers.<Specification<Product>>any(), any(Sort.class)))
-                .thenReturn(List.of(bundle));
-        assertEquals(1, service.list(null, null, null, null, ProductStatus.INACTIVE, page).getTotalElements());
-        assertEquals(0, service.list(null, null, null, null, ProductStatus.ACTIVE, page).getTotalElements());
+        when(products.findAll(org.mockito.ArgumentMatchers.<Specification<Product>>any(), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(bundle)));
+        assertEquals(bundle.getStatus(),
+                service.list(null, null, null, null, ProductStatus.INACTIVE, page).getContent().getFirst().status());
 
         butter.setStockQuantity(new BigDecimal("2"));
         when(lots.sumSaleableQuantity(eq(butter.getProductId()), any(), any())).thenReturn(new BigDecimal("2"));
+        service.refreshStatuses(List.of(butter.getProductId()));
         var inStock = service.get(bundle.getProductId());
         assertEquals(ProductStatus.ACTIVE, inStock.status());
         assertEquals(0, BigDecimal.ONE.compareTo(inStock.saleableQuantity()));
 
         second.setStatus(ProductStatus.DISCONTINUE);
+        service.refreshStatuses(List.of(butter.getProductId()));
+        assertEquals(ProductStatus.DISCONTINUE, second.getStatus());
+        assertEquals(ProductStatus.INACTIVE, bundle.getStatus());
         assertEquals(BigDecimal.ZERO, service.calculateComboStock(bundle.getProductId()));
         assertThrows(AppException.class, () -> service.getSaleRequirements(bundle.getProductId()));
     }
