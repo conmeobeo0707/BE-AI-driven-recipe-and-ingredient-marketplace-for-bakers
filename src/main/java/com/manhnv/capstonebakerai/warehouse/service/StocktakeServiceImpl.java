@@ -100,6 +100,7 @@ public class StocktakeServiceImpl implements StocktakeService {
             stocktakeItems.add(stocktakeItem);
         }
         items.saveAll(stocktakeItems);
+        support.refreshProductStatuses(productIds);
         return detail(savedNote, stocktakeItems);
     }
 
@@ -213,6 +214,7 @@ public class StocktakeServiceImpl implements StocktakeService {
         stocktakeNote.setCountsSubmittedAt(now);
         stocktakeNote.setUpdatedAt(now);
         notes.save(stocktakeNote);
+        if (!requiresReview) support.refreshProductStatuses(productIds);
         return detail(stocktakeNote, stocktakeItems);
     }
 
@@ -221,7 +223,8 @@ public class StocktakeServiceImpl implements StocktakeService {
         StocktakeNote note = lockPendingReview(noteId);
         List<StocktakeItem> counts = items.findByNoteIdOrderByItemId(noteId);
         if (counts.isEmpty()) throw WarehouseSupport.error("Stocktake must contain at least one lot");
-        support.lockProducts(counts.stream().map(StocktakeItem::getProductId).distinct().sorted().toList());
+        List<UUID> productIds = counts.stream().map(StocktakeItem::getProductId).distinct().sorted().toList();
+        support.lockProducts(productIds);
         List<UUID> lotIds = counts.stream().map(StocktakeItem::getLotId).toList();
         Map<UUID, StockLot> lockedLots = new HashMap<>();
         lots.lockByLotIds(lotIds).forEach(lot -> lockedLots.put(lot.getLotId(), lot));
@@ -244,6 +247,7 @@ public class StocktakeServiceImpl implements StocktakeService {
         note.setReviewedAt(now);
         note.setUpdatedAt(now);
         if (!hasDamage) note.setStatus(StocktakeStatus.COMPLETED);
+        support.refreshProductStatuses(productIds);
         return detail(notes.save(note), counts);
     }
 
@@ -280,8 +284,12 @@ public class StocktakeServiceImpl implements StocktakeService {
             disposal.setStatus(NoteStatus.CANCELLED);
             disposal.setUpdatedAt(LocalDateTime.now());
         });
+        List<UUID> productIds = items.findByNoteIdOrderByItemId(noteId).stream()
+                .map(StocktakeItem::getProductId).distinct().toList();
+        if (!productIds.isEmpty()) support.lockProducts(productIds);
         stocktakeNote.setStatus(StocktakeStatus.CANCELLED);
         stocktakeNote.setUpdatedAt(LocalDateTime.now());
+        support.refreshProductStatuses(productIds);
         return notes.save(stocktakeNote);
     }
 

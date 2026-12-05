@@ -1,6 +1,11 @@
 package com.manhnv.capstonebakerai.product.service;
 
 import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.media.entity.Media;
+import com.manhnv.capstonebakerai.media.enums.MediaStatus;
+import com.manhnv.capstonebakerai.media.enums.MediaType;
+import com.manhnv.capstonebakerai.media.repository.MediaRepository;
+import com.manhnv.capstonebakerai.media.service.R2StorageService;
 import com.manhnv.capstonebakerai.product.dtos.*;
 import com.manhnv.capstonebakerai.product.entities.*;
 import com.manhnv.capstonebakerai.product.enums.ProductStatus;
@@ -9,7 +14,6 @@ import com.manhnv.capstonebakerai.product.repository.*;
 import com.manhnv.capstonebakerai.common.security.SecurityUtils;
 import com.manhnv.capstonebakerai.warehouse.repository.StockLotRepository;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -32,16 +36,21 @@ public class ProductServiceImpl implements ProductService {
     private final UnitPriceHistoryRepository priceHistory;
     private final ProductCategoryRepository categories;
     private final StockLotRepository stockLots;
+    private final MediaRepository mediaRepository;
+    private final R2StorageService storageService;
 
     public ProductServiceImpl(ProductRepository products, ProductUnitRepository units,
             ChildProductRepository children, UnitPriceHistoryRepository priceHistory,
-            ProductCategoryRepository categories, StockLotRepository stockLots) {
+            ProductCategoryRepository categories, StockLotRepository stockLots,
+            MediaRepository mediaRepository, R2StorageService storageService) {
         this.products = products;
         this.units = units;
         this.children = children;
         this.priceHistory = priceHistory;
         this.categories = categories;
         this.stockLots = stockLots;
+        this.mediaRepository = mediaRepository;
+        this.storageService = storageService;
     }
 
     @Override
@@ -54,24 +63,29 @@ public class ProductServiceImpl implements ProductService {
         if (products.existsBySkuIgnoreCase(request.sku().trim()))
             throw new AppException(ProductErrorCode.DUPLICATE_SKU);
         validateCategory(request.categoryId());
+        Set<UUID> componentIds = componentIds(request.comboItems());
+        if (!componentIds.isEmpty()) lockProductsAndParentCombos(componentIds);
         Product product = new Product();
+        attachProductImage(request.imgUrl(), null);
         apply(product, request, true);
         Product savedProduct = products.save(product);
         synchronizeUnits(savedProduct.getProductId(), request.units());
         applyComboItems(savedProduct, request.comboItems(), savedProduct.isCombo());
         synchronizeComboWeights(savedProduct);
+        refreshStatuses(List.of(savedProduct.getProductId()));
         return toResponse(savedProduct);
     }
 
     @Override
     public ProductResponse update(UUID productId, ProductUpsertRequest request) {
         validateProductRequest(request);
-        Product product = lockEntity(productId);
+        Product product = lockEntity(productId, request.comboItems());
         if (!product.getSku().equalsIgnoreCase(request.sku().trim())
                 && products.existsBySkuIgnoreCase(request.sku().trim()))
             throw new AppException(ProductErrorCode.DUPLICATE_SKU);
         validateCategory(request.categoryId());
         boolean creatingCombo = !product.isCombo() && Boolean.TRUE.equals(request.combo());
+        attachProductImage(request.imgUrl(), product.getImgUrl());
         apply(product, request, false);
         Product updatedProduct = products.save(product);
         if (request.units() != null) {
@@ -80,7 +94,29 @@ public class ProductServiceImpl implements ProductService {
         }
         applyComboItems(updatedProduct, request.comboItems(), creatingCombo);
         synchronizeComboWeights(updatedProduct);
+        refreshStatuses(List.of(productId));
         return toResponse(updatedProduct);
+    }
+
+    private void attachProductImage(String url, String previousUrl) {
+        if (url == null || url.isBlank()) return;
+
+        Media media = mediaRepository.findByUrlForUpdate(url).orElse(null);
+        boolean replacingImage = !url.equals(previousUrl);
+        if (media == null) {
+            if (replacingImage && storageService.publicObjectKey(url).filter(key -> key.startsWith("media/images/")).isPresent()) {
+                throw invalid("Product image no longer exists. Upload it again.");
+            }
+            return;
+        }
+        if (media.getType() != MediaType.IMAGE || media.getStatus() == MediaStatus.DELETING) {
+            if (replacingImage) throw invalid("Product image is unavailable. Upload it again.");
+            return;
+        }
+        if (media.getStatus() == MediaStatus.TEMP) {
+            media.setStatus(MediaStatus.ATTACHED);
+            media.setTempSince(null);
+        }
     }
 
     @Override @Transactional(readOnly = true)
@@ -118,35 +154,11 @@ public class ProductServiceImpl implements ProductService {
                     cb.like(cb.lower(root.get("name")), search, '!'),
                     cb.like(cb.lower(root.get("sku")), search, '!')));
         }
-        if (status == ProductStatus.DISCONTINUE) {
-            spec = spec.and((root, query, cb) -> cb.equal(root.get("status"), ProductStatus.DISCONTINUE));
-        } else if (status != null) {
-            spec = spec.and((root, query, cb) -> cb.notEqual(root.get("status"), ProductStatus.DISCONTINUE));
-        }
+        if (status != null)
+            spec = spec.and((root, query, cb) -> cb.equal(root.get("status"), status));
 
         LocalDateTime now = LocalDateTime.now();
-        Sort.Order statusOrder = sort.getOrderFor("status");
-        if ((status == null || status == ProductStatus.DISCONTINUE) && statusOrder == null) {
-            return products.findAll(spec, stablePage).map(product -> toResponse(product, saleableQuantity(product, now)));
-        }
-
-        Sort otherSort = Sort.by(sort.stream().filter(order -> !order.getProperty().equals("status")).toList());
-        List<ProductAvailability> matches = new ArrayList<>();
-        for (Product product : products.findAll(spec, otherSort)) {
-            BigDecimal quantity = saleableQuantity(product, now);
-            ProductStatus effectiveStatus = effectiveStatus(product, quantity, unitsForAvailability(product, quantity));
-            if (status == null || status == effectiveStatus) {
-                matches.add(new ProductAvailability(product, quantity, effectiveStatus));
-            }
-        }
-        if (statusOrder != null) {
-            Comparator<ProductAvailability> byStatus = Comparator.comparing(item -> item.status().name());
-            matches.sort(statusOrder.isAscending() ? byStatus : byStatus.reversed());
-        }
-        int start = (int) Math.min(pageable.getOffset(), matches.size());
-        int end = (int) Math.min((long) start + pageable.getPageSize(), matches.size());
-        return new PageImpl<>(matches.subList(start, end).stream()
-                .map(item -> toResponse(item.product(), item.quantity(), item.status())).toList(), stablePage, matches.size());
+        return products.findAll(spec, stablePage).map(product -> toResponse(product, saleableQuantity(product, now)));
     }
 
     /** Soft delete: the schema has status values but no deleted_at column. */
@@ -155,6 +167,7 @@ public class ProductServiceImpl implements ProductService {
         Product product = lockEntity(productId);
         product.setStatus(ProductStatus.DISCONTINUE);
         products.save(product);
+        refreshStatuses(List.of(productId));
     }
 
     private void synchronizeUnits(UUID productId, List<ProductUnitRequest> requests) {
@@ -228,9 +241,10 @@ public class ProductServiceImpl implements ProductService {
 
     @Override
     public List<ComboItemRequest> setComboItems(UUID productId, List<ComboItemRequest> items) {
-        Product parent = lockEntity(productId);
+        Product parent = lockEntity(productId, items);
         replaceComboItems(parent, items);
         synchronizeComboWeights(parent);
+        refreshStatuses(List.of(productId));
         return List.copyOf(items);
     }
 
@@ -328,9 +342,10 @@ public class ProductServiceImpl implements ProductService {
     @Override
     public List<InventoryProduct> lockInventoryProducts(Collection<UUID> productIds) {
         if (productIds == null || productIds.isEmpty()) throw invalid("At least one product is required");
-        List<UUID> sorted = productIds.stream().distinct().sorted().toList();
-        List<Product> locked = products.lockProducts(sorted);
-        if (locked.size() != sorted.size()) throw new AppException(ProductErrorCode.NOT_FOUND, "One or more products were not found");
+        Set<UUID> requestedIds = new HashSet<>(productIds);
+        List<Product> locked = lockProductsAndParentCombos(productIds).stream()
+                .filter(product -> requestedIds.contains(product.getProductId())).toList();
+        if (locked.size() != requestedIds.size()) throw new AppException(ProductErrorCode.NOT_FOUND, "One or more products were not found");
         return locked.stream().map(product -> new InventoryProduct(product.getProductId(), nz(product.getStockQuantity()), product.isCombo(), product.getStatus())).toList();
     }
 
@@ -359,12 +374,12 @@ public class ProductServiceImpl implements ProductService {
     public void adjustInventoryStock(Map<UUID, BigDecimal> stockDeltas) {
         if(stockDeltas==null||stockDeltas.isEmpty())return;
         List<UUID> productIds = stockDeltas.keySet().stream().sorted().toList();
-        List<Product> lockedProducts = products.lockProducts(productIds);
-        if (lockedProducts.size() != productIds.size()) throw new AppException(ProductErrorCode.NOT_FOUND, "One or more products were not found");
+        List<Product> lockedProducts = lockProductsAndParentCombos(productIds);
         Map<UUID, Product> productsById = new HashMap<>();
         lockedProducts.forEach(product -> productsById.put(product.getProductId(), product));
         for (UUID productId : productIds) {
             Product product = productsById.get(productId);
+            if (product == null) throw new AppException(ProductErrorCode.NOT_FOUND, "One or more products were not found");
             BigDecimal delta = stockDeltas.get(productId);
             if(product.isCombo())throw invalid("Inventory cannot be adjusted directly for combo products");
             if(delta==null)continue;
@@ -375,12 +390,36 @@ public class ProductServiceImpl implements ProductService {
         }
     }
 
+    @Override
+    public void refreshStatuses(Collection<UUID> productIds) {
+        if (productIds.isEmpty()) return;
+        List<Product> affectedProducts = lockProductsAndParentCombos(productIds);
+        // Warehouse writes must be visible to the native saleable-stock query.
+        products.flush();
+        LocalDateTime now = LocalDateTime.now();
+        Map<UUID, BigDecimal> saleableByProduct = new HashMap<>();
+        for (Product product : affectedProducts) {
+            if (product.getStatus() == ProductStatus.DISCONTINUE) continue;
+            BigDecimal saleable = calculateStock(product,
+                    item -> saleableByProduct.computeIfAbsent(item.getProductId(), id -> saleableStock(item, now)), true);
+            ProductStatus status = effectiveStatus(product, saleable, unitsForAvailability(product, saleable));
+            if (product.getStatus() != status) product.setStatus(status);
+        }
+    }
+
+    private List<Product> lockProductsAndParentCombos(Collection<UUID> productIds) {
+        Set<UUID> affectedIds = new HashSet<>(productIds);
+        List<UUID> pending = List.copyOf(affectedIds);
+        while (!pending.isEmpty()) {
+            pending = children.findParentProductIds(pending).stream().filter(affectedIds::add).toList();
+        }
+        return products.lockProducts(affectedIds.stream().sorted().toList());
+    }
+
     @Override @Transactional(readOnly = true)
     public List<ProductResponse> listLowStockProducts() {
         return products.findLowStockProducts(ProductStatus.DISCONTINUE).stream().map(this::toResponse).toList();
     }
-
-    private record ProductAvailability(Product product, BigDecimal quantity, ProductStatus status) { }
 
     private List<ProductUnit> unitsForAvailability(Product product, BigDecimal saleable) {
         if (saleable.signum() <= 0 || product.getStatus() == ProductStatus.DISCONTINUE) return List.of();
@@ -458,13 +497,9 @@ public class ProductServiceImpl implements ProductService {
     }
 
     private ProductResponse toResponse(Product product, BigDecimal saleable) {
-        return toResponse(product, saleable, null);
-    }
-
-    private ProductResponse toResponse(Product product, BigDecimal saleable, ProductStatus status) {
         BigDecimal stock = calculateStock(product, item -> nz(item.getStockQuantity()), false);
         List<ProductUnit> productUnits = units.findByProductId(product.getProductId());
-        ProductStatus responseStatus = status == null ? effectiveStatus(product, saleable, productUnits) : status;
+        ProductStatus responseStatus = product.getStatus();
         BigDecimal saleableInUnits = product.isCombo() && responseStatus != ProductStatus.ACTIVE ? BigDecimal.ZERO : saleable;
         return new ProductResponse(product.getProductId(), product.getSku(), product.getName(), product.getDescription(),
                 product.getCategoryId(), product.getImgUrl(), product.getDiscountPercent(), product.getStorageGuide(),
@@ -484,8 +519,24 @@ public class ProductServiceImpl implements ProductService {
         return products.findById(id).orElseThrow(() -> new AppException(ProductErrorCode.NOT_FOUND));
     }
     private Product lockEntity(UUID id) {
-        return products.lockProducts(List.of(id)).stream().findFirst()
+        return lockEntity(id, null);
+    }
+
+    private Product lockEntity(UUID id, List<ComboItemRequest> components) {
+        Set<UUID> ids = componentIds(components);
+        ids.add(id);
+        return lockProductsAndParentCombos(ids).stream().filter(product -> id.equals(product.getProductId())).findFirst()
                 .orElseThrow(() -> new AppException(ProductErrorCode.NOT_FOUND));
+    }
+
+    private Set<UUID> componentIds(List<ComboItemRequest> components) {
+        Set<UUID> ids = new HashSet<>();
+        if (components != null) {
+            for (ComboItemRequest item : components) {
+                if (item != null && item.productId() != null) ids.add(item.productId());
+            }
+        }
+        return ids;
     }
 
     private void validateCategory(UUID id) {

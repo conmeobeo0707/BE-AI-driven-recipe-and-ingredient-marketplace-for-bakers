@@ -37,6 +37,7 @@ class WarehouseSupport {
         return locked;
     }
     void adjustStock(Map<UUID, java.math.BigDecimal> deltas) { products.adjustInventoryStock(deltas); }
+    void refreshProductStatuses(Collection<UUID> ids) { products.refreshStatuses(ids); }
     void ensureLotsNotInDraftStocktake(Collection<UUID> lotIds) {
         for(UUID lotId:lotIds) if(stocktakes.hasDraftStocktakeForLot(lotId))
             throw new AppException(WarehouseErrorCode.CONFLICT,"Lot is locked by an active stocktake: "+lotId);
