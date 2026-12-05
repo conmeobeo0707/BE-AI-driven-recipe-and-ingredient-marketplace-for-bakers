@@ -102,7 +102,8 @@ public class SecurityConfig {
                                 "/api/v1/notifications/**"
                         ).permitAll()
                         .requestMatchers(
-                                "/api/v1/payos/webhook"
+                                "/api/v1/payos/webhook",
+                                "/api/v1/webhooks/goship"
                         ).permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/media/videos/webhook").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/recipe-comments", "/api/v1/recipe-comments/**").permitAll()
