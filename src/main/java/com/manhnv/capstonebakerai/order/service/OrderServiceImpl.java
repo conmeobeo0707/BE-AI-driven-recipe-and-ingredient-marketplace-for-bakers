@@ -25,6 +25,7 @@ import com.manhnv.capstonebakerai.product.entities.UnitStatus;
 import com.manhnv.capstonebakerai.product.enums.ProductStatus;
 import com.manhnv.capstonebakerai.product.repository.ProductRepository;
 import com.manhnv.capstonebakerai.product.repository.ProductUnitRepository;
+import com.manhnv.capstonebakerai.product.service.ProductPricing;
 import com.manhnv.capstonebakerai.shipment.dto.response.ShippingRateResponse;
 import com.manhnv.capstonebakerai.shipment.service.ShipmentService;
 import com.manhnv.capstonebakerai.shipment.service.ShippingRateService;
@@ -49,7 +50,6 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
@@ -408,12 +408,7 @@ public class OrderServiceImpl implements OrderService {
     }
 
     private BigDecimal resolveUnitPrice(Product product, ProductUnit unit) {
-        BigDecimal discount = product.getDiscountPercent() != null
-                ? product.getDiscountPercent()
-                : BigDecimal.ZERO;
-        return unit.getSellingPrice()
-                .multiply(BigDecimal.valueOf(100).subtract(discount))
-                .divide(BigDecimal.valueOf(100), 0, RoundingMode.HALF_UP);
+        return ProductPricing.discountedUnitPrice(unit.getSellingPrice(), product.getDiscountPercent());
     }
 
     private void addItems(Order order, List<OrderItemRequest> lines) {
