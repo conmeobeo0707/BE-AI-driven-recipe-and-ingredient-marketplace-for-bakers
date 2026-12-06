@@ -9,6 +9,7 @@ import com.manhnv.capstonebakerai.recipe.service.RecipeCommentService;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -94,12 +95,14 @@ public class RecipeCommentController {
     }
 
     @Operation(summary = "Tạo recipe comment mới", description = "Request body: recipeId bắt buộc; content bắt buộc, không được rỗng, tối đa 255 ký tự. parentId null để tạo comment gốc; truyền parentId để reply, comment cha phải cùng recipe và chưa bị xóa. User được xác định từ tài khoản đăng nhập.")
+    @PreAuthorize("isAuthenticated()")
     @PostMapping
     public ResponseEntity<ApiResponse<RecipeCommentResponse>> create(@Valid @RequestBody RecipeCommentRequest request) {
         return ResponseEntity.ok(ApiResponse.success(recipeCommentService.create(request)));
     }
 
     @Operation(summary = "Cập nhật nội dung recipe comment", description = "Request body chỉ gồm content (không rỗng, tối đa 255 ký tự). Chỉ chủ comment hoặc ADMIN được sửa; tác giả, recipe và parent giữ nguyên.")
+    @PreAuthorize("isAuthenticated()")
     @PutMapping("/{commentId}")
     public ResponseEntity<ApiResponse<RecipeCommentResponse>> update(@PathVariable UUID commentId,
                                                                      @Valid @RequestBody RecipeCommentUpdateRequest request) {
@@ -107,6 +110,7 @@ public class RecipeCommentController {
     }
 
     @Operation(summary = "Xóa mềm recipe comment", description = "Chỉ chủ comment hoặc ADMIN được xóa. Comment được đánh dấu deleted, các reply vẫn giữ nguyên.")
+    @PreAuthorize("isAuthenticated()")
     @DeleteMapping("/{commentId}")
     public ResponseEntity<ApiResponse<String>> delete(@PathVariable UUID commentId) {
         recipeCommentService.delete(commentId);

@@ -9,6 +9,9 @@ import com.manhnv.capstonebakerai.recipe.dto.response.RecipeBookmarkResponse;
 import com.manhnv.capstonebakerai.recipe.entity.Recipe;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeBookmark;
 import com.manhnv.capstonebakerai.recipe.enums.RecipeInteractionType;
+import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.recipe.enums.RecipeStatus;
+import com.manhnv.capstonebakerai.recipe.exception.RecipeErrorCode;
 import com.manhnv.capstonebakerai.recipe.mapper.RecipeBookmarkMapper;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeBookmarkRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeRepository;
@@ -85,6 +88,7 @@ public class RecipeBookmarkServiceImpl implements RecipeBookmarkService {
     public RecipeBookmarkResponse create(RecipeBookmarkRequest request) {
         Recipe recipe = recipeRepository.findById(request.getRecipeId())
                 .orElseThrow(() -> new RuntimeException("Recipe not found"));
+        requirePublished(recipe);
         UUID currentUserId = SecurityUtils.getCurrentUserId();
         Customer customer = customerRepository.findByUser_UserId(currentUserId)
                 .orElseThrow(() -> new RuntimeException("Customer not found"));
@@ -115,6 +119,7 @@ public class RecipeBookmarkServiceImpl implements RecipeBookmarkService {
 
         Recipe recipe = recipeRepository.findById(request.getRecipeId())
                 .orElseThrow(() -> new RuntimeException("Recipe not found"));
+        requirePublished(recipe);
         UUID currentUserId = SecurityUtils.getCurrentUserId();
         Customer customer = customerRepository.findByUser_UserId(currentUserId)
                 .orElseThrow(() -> new RuntimeException("Customer not found"));
@@ -166,7 +171,9 @@ public class RecipeBookmarkServiceImpl implements RecipeBookmarkService {
         }
         Pageable validatedPageable = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), pageable.getSort());
 
-        Page<RecipeBookmark> page = repository.findByCustomer_Id(customerId, validatedPageable);
+        // Only bookmarks of PUBLISHED recipes: the count and the saved-recipes screen must match what the customer can open.
+        Page<RecipeBookmark> page = repository.findByCustomer_IdAndRecipe_RecipeStatus(
+                customerId, RecipeStatus.PUBLISHED, validatedPageable);
 
         List<RecipeBookmarkResponse> list = page.map(RecipeBookmarkMapper::toDTO).toList();
 
@@ -196,5 +203,12 @@ public class RecipeBookmarkServiceImpl implements RecipeBookmarkService {
                 .size(page.getSize())
                 .hasNext(page.hasNext())
                 .build();
+    }
+
+    // Role (CUSTOMER) is enforced by @PreAuthorize; the recipe status needs the recipe from the database.
+    private static void requirePublished(Recipe recipe) {
+        if (recipe == null || recipe.getRecipeStatus() != RecipeStatus.PUBLISHED) {
+            throw new AppException(RecipeErrorCode.RECIPE_NOT_PUBLISHED);
+        }
     }
 }

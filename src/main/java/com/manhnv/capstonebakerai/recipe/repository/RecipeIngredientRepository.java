@@ -1,6 +1,7 @@
 package com.manhnv.capstonebakerai.recipe.repository;
 
 import com.manhnv.capstonebakerai.recipe.entity.RecipeIngredient;
+import com.manhnv.capstonebakerai.recipe.enums.RecipeStatus;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -13,6 +14,8 @@ public interface RecipeIngredientRepository extends JpaRepository<RecipeIngredie
     void deleteByRecipe_Id(UUID recipeId);
 
     List<RecipeIngredient> findByRecipe_Id(UUID recipeId);
+
+    List<RecipeIngredient> findByRecipe_RecipeStatus(RecipeStatus status);
 
     boolean existsByRecipe_IdAndIngredient_Id(UUID recipeId, UUID ingredientId);
 

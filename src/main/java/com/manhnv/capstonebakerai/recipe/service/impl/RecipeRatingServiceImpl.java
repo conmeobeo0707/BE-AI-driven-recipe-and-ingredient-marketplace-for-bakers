@@ -10,6 +10,9 @@ import com.manhnv.capstonebakerai.recipe.entity.Recipe;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeRating;
 import com.manhnv.capstonebakerai.recipe.event.RatingCreatedEvent;
 import com.manhnv.capstonebakerai.recipe.enums.RecipeInteractionType;
+import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.recipe.enums.RecipeStatus;
+import com.manhnv.capstonebakerai.recipe.exception.RecipeErrorCode;
 import com.manhnv.capstonebakerai.recipe.mapper.RecipeRatingMapper;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeRatingRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeRepository;
@@ -82,6 +85,7 @@ public class RecipeRatingServiceImpl implements RecipeRatingService {
 
         Recipe recipe = recipeRepository.findById(request.getRecipeId())
                 .orElseThrow(() -> new RuntimeException("Recipe not found"));
+        requirePublished(recipe);
         UUID currentUserId = SecurityUtils.getCurrentUserId();
         Customer customer = customerRepository.findByUser_UserId(currentUserId)
                 .orElseThrow(() -> new RuntimeException("Customer not found"));
@@ -132,6 +136,7 @@ public class RecipeRatingServiceImpl implements RecipeRatingService {
 
         Recipe recipe = recipeRepository.findById(request.getRecipeId())
                 .orElseThrow(() -> new RuntimeException("Recipe not found"));
+        requirePublished(recipe);
 
         UUID previousRecipeId = existing.getRecipe().getId();
         boolean recipeChanged = !previousRecipeId.equals(recipe.getId());
@@ -255,5 +260,12 @@ public class RecipeRatingServiceImpl implements RecipeRatingService {
                 .orElseThrow(() -> new RuntimeException("Recipe not found"));
         recipe.setAverageRating(averageRating);
         recipeRepository.save(recipe);
+    }
+
+    // Role (CUSTOMER) is enforced by @PreAuthorize; the recipe status needs the recipe from the database.
+    private static void requirePublished(Recipe recipe) {
+        if (recipe == null || recipe.getRecipeStatus() != RecipeStatus.PUBLISHED) {
+            throw new AppException(RecipeErrorCode.RECIPE_NOT_PUBLISHED);
+        }
     }
 }

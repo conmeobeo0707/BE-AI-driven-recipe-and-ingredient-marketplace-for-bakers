@@ -36,6 +36,9 @@ import com.manhnv.capstonebakerai.recipe.unit.entity.MeasurementUnit;
 import com.manhnv.capstonebakerai.recipe.unit.repository.MeasurementUnitAliasRepository;
 import com.manhnv.capstonebakerai.recipe.unit.repository.MeasurementUnitRepository;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import com.manhnv.capstonebakerai.recipe.enums.RecipeStatus;
+import com.manhnv.capstonebakerai.testsupport.TestAuth;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.server.ResponseStatusException;
@@ -118,6 +121,102 @@ class RecipeResourceServicesUnitTest {
         when(recipeToolRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(stepIngredientRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(stepToolRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        TestAuth.login(UUID.randomUUID(), "ROLE_BAKER_STAFF");
+    }
+
+    @AfterEach
+    void tearDown() {
+        TestAuth.reset();
+    }
+
+    @Test
+    void ChildRows_PersonalRecipe_AreLocked() {
+        recipe.setRecipeStatus(RecipeStatus.PERSONAL);
+        assertCode(() -> ingredientService.create(new RecipeIngredientRequest(recipe.getId(), flour.getId(),
+                BigDecimal.ONE, null, null)), RecipeErrorCode.RECIPE_ACCESS_DENIED);
+        assertCode(() -> ingredientService.delete(flourLink.getId()), RecipeErrorCode.RECIPE_ACCESS_DENIED);
+        assertCode(() -> toolService.delete(bowlLink.getId()), RecipeErrorCode.RECIPE_ACCESS_DENIED);
+        assertCode(() -> stepIngredientService.create(new RecipeStepIngredientRequest(step1.getId(), flourLink.getId(),
+                BigDecimal.ONE, null)), RecipeErrorCode.RECIPE_ACCESS_DENIED);
+        assertCode(() -> stepToolService.create(new RecipeStepToolRequest(step1.getId(), bowlLink.getId(),
+                BigDecimal.ONE, null)), RecipeErrorCode.RECIPE_ACCESS_DENIED);
+        verify(recipeIngredientRepository, never()).save(any());
+        verify(recipeIngredientRepository, never()).delete(any());
+    }
+
+    @Test
+    void ReadChildRows_CustomerAndGuest_OnlyPublishedRecipes() {
+        RecipeStepIngredient stepFlour = RecipeStepIngredient.builder().id(UUID.randomUUID()).recipeStep(step1)
+                .recipeIngredient(flourLink).quantity(BigDecimal.ONE).build();
+        RecipeStepTool stepBowl = RecipeStepTool.builder().id(UUID.randomUUID()).recipeStep(step1)
+                .recipeTool(bowlLink).quantity(BigDecimal.ONE).build();
+        when(stepIngredientRepository.findById(stepFlour.getId())).thenReturn(Optional.of(stepFlour));
+        when(stepToolRepository.findById(stepBowl.getId())).thenReturn(Optional.of(stepBowl));
+        UUID missingRecipe = UUID.randomUUID();
+
+        for (Runnable asCaller : List.<Runnable>of(() -> TestAuth.login(UUID.randomUUID(), "ROLE_CUSTOMER"), TestAuth::anonymous)) {
+            asCaller.run();
+            for (RecipeStatus status : List.of(RecipeStatus.DRAFT, RecipeStatus.HIDDEN, RecipeStatus.PERSONAL)) {
+                recipe.setRecipeStatus(status);
+                assertCode(() -> ingredientService.getByRecipe(recipe.getId()), RecipeErrorCode.RECIPE_NOT_PUBLISHED);
+                assertCode(() -> ingredientService.getById(flourLink.getId()), RecipeErrorCode.RECIPE_NOT_PUBLISHED);
+                assertCode(() -> toolService.getByRecipe(recipe.getId()), RecipeErrorCode.RECIPE_NOT_PUBLISHED);
+                assertCode(() -> toolService.getById(bowlLink.getId()), RecipeErrorCode.RECIPE_NOT_PUBLISHED);
+                assertCode(() -> stepIngredientService.getByRecipeStep(step1.getId()), RecipeErrorCode.RECIPE_NOT_PUBLISHED);
+                assertCode(() -> stepIngredientService.getById(stepFlour.getId()), RecipeErrorCode.RECIPE_NOT_PUBLISHED);
+                assertCode(() -> stepToolService.getByRecipeStep(step1.getId()), RecipeErrorCode.RECIPE_NOT_PUBLISHED);
+                assertCode(() -> stepToolService.getById(stepBowl.getId()), RecipeErrorCode.RECIPE_NOT_PUBLISHED);
+            }
+            assertCode(() -> ingredientService.getByRecipe(missingRecipe), RecipeErrorCode.RECIPE_NOT_PUBLISHED);
+
+            recipe.setRecipeStatus(RecipeStatus.PUBLISHED);
+            when(recipeIngredientRepository.findByRecipe_Id(recipe.getId())).thenReturn(List.of(flourLink));
+            assertThat(ingredientService.getByRecipe(recipe.getId())).hasSize(1);
+            assertThat(toolService.getById(bowlLink.getId())).isNotNull();
+            assertThat(stepIngredientService.getById(stepFlour.getId())).isNotNull();
+            assertThat(stepToolService.getByRecipeStep(step1.getId())).isEmpty();
+        }
+    }
+
+    @Test
+    void ReadChildRows_GetAll_FiltersByRole() {
+        when(recipeIngredientRepository.findAll()).thenReturn(List.of(flourLink, sugarLink));
+        when(recipeIngredientRepository.findByRecipe_RecipeStatus(RecipeStatus.PUBLISHED)).thenReturn(List.of(flourLink));
+        when(recipeToolRepository.findByRecipe_RecipeStatus(RecipeStatus.PUBLISHED)).thenReturn(List.of());
+        when(stepIngredientRepository.findByRecipeStep_Recipe_RecipeStatus(RecipeStatus.PUBLISHED)).thenReturn(List.of());
+        when(stepToolRepository.findByRecipeStep_Recipe_RecipeStatus(RecipeStatus.PUBLISHED)).thenReturn(List.of());
+
+        assertThat(ingredientService.getAll()).hasSize(2);
+
+        TestAuth.anonymous();
+        assertThat(ingredientService.getAll()).hasSize(1);
+        assertThat(toolService.getAll()).isEmpty();
+        assertThat(stepIngredientService.getAll()).isEmpty();
+        assertThat(stepToolService.getAll()).isEmpty();
+        verify(recipeToolRepository, never()).findAll();
+        verify(stepIngredientRepository, never()).findAll();
+        verify(stepToolRepository, never()).findAll();
+    }
+
+    @Test
+    void ReadChildRows_Staff_SeeEveryStatus() {
+        for (String role : List.of("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_BAKER_STAFF")) {
+            TestAuth.login(UUID.randomUUID(), role);
+            for (RecipeStatus status : RecipeStatus.values()) {
+                recipe.setRecipeStatus(status);
+                assertThat(ingredientService.getById(flourLink.getId())).isNotNull();
+                assertThat(toolService.getByRecipe(recipe.getId())).isEmpty();
+                assertThat(stepIngredientService.getByRecipeStep(step1.getId())).isEmpty();
+            }
+        }
+    }
+
+    @Test
+    void ChildRows_ManagerOnPublishedRecipe_IsAllowed() {
+        TestAuth.login(UUID.randomUUID(), "ROLE_MANAGER");
+        recipe.setRecipeStatus(RecipeStatus.PUBLISHED);
+        ingredientService.delete(sugarLink.getId());
+        verify(recipeIngredientRepository).delete(sugarLink);
     }
 
     private static void assertCode(ThrowingCallable call, ErrorCode code) {
