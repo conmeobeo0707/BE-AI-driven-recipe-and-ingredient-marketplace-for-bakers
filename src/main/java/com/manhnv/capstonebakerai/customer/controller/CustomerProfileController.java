@@ -40,7 +40,7 @@ public class CustomerProfileController {
     }
 
     @PutMapping("/hobbies")
-    @Operation(summary = "Thay toàn bộ danh sách sở thích", description = "hobbyIds là tập UUID của hobby đang active. Gửi [] để xóa tất cả sở thích. Mọi ID phải tồn tại và đang active; nếu một ID không hợp lệ, request bị từ chối. Hobbies hiện tại được thay hoàn toàn bằng danh sách mới.")
+    @Operation(summary = "Thay toàn bộ danh sách sở thích", description = "hobbyIds là tập UUID hobby Customer muốn có sau khi lưu. Gửi [] để xóa tất cả sở thích. Hobby mới thêm phải tồn tại và đang active, nếu không request bị từ chối (INVALID_HOBBY_SELECTION). Hobby đã chọn từ trước vẫn được giữ dù Admin đã tắt, để Customer giữ hoặc xóa sau. Hobbies hiện tại được thay hoàn toàn bằng danh sách mới.")
     public ApiResponse<CustomerProfileResponse> updateHobbies(
             @Valid @RequestBody UpdateCustomerHobbiesRequest request
     ) {
