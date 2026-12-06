@@ -130,9 +130,7 @@ public class AdminAccountServiceImpl implements  AdminAccountService{
         user.setFullName(request.fullName().trim());
         user.setRole(request.role());
         user.setPhone(request.phone());
-        user.setAddress(request.address());
-        user.setBod(request.dateOfBirth());
-        user.setGender(request.gender());
+        // Address, date of birth and gender belong to the staff's own profile and are left as they are.
         user.setUpdatedAt(now);
 
         User savedUser = userRepository.saveAndFlush(user);

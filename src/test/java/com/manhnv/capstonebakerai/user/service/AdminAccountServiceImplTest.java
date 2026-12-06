@@ -77,6 +77,9 @@ public class AdminAccountServiceImplTest {
                 .role(role)
                 .status(status)
                 .phone("0901234567")
+                .address("12 Le Loi, District 1")
+                .bod("1998-05-20")
+                .gender("FEMALE")
                 .createdAt(CREATED_AT)
                 .updatedAt(CREATED_AT)
                 .build();
@@ -360,8 +363,15 @@ public class AdminAccountServiceImplTest {
     @Nested
     class Update {
 
+        /** Address, date of birth and gender come from the staff's own profile; the admin update never changes them. */
+        private void assertPersonalFieldsKept(StaffAccountResponse response) {
+            assertThat(response.address()).isEqualTo("12 Le Loi, District 1");
+            assertThat(response.dateOfBirth()).isEqualTo("1998-05-20");
+            assertThat(response.gender()).isEqualTo("FEMALE");
+        }
+
         private UpdateStaffAccountRequest request(String fullName, Role role, String phone) {
-            return new UpdateStaffAccountRequest(fullName, role, phone, "Da Nang", "1998-03-12", "FEMALE");
+            return new UpdateStaffAccountRequest(fullName, role, phone);
         }
 
         // UTCID01
@@ -376,7 +386,7 @@ public class AdminAccountServiceImplTest {
 
             assertThat(response.fullName()).isEqualTo("Tran Thi Binh Moi");
             assertThat(response.phone()).isEqualTo("0912345678");
-            assertThat(response.address()).isEqualTo("Da Nang");
+            assertPersonalFieldsKept(response);
             assertThat(response.updatedAt()).isAfter(CREATED_AT);
             verify(userRepository).saveAndFlush(staff);
             verifyNoInteractions(identityPort);
@@ -398,18 +408,16 @@ public class AdminAccountServiceImplTest {
 
         // UTCID03
         @Test
-        void update_optionalFieldsNull_shouldClearThem() {
+        void update_phoneNull_shouldClearPhoneAndKeepPersonalFields() {
             User staff = account(Role.BAKER_STAFF, UserStatus.ACTIVE);
             givenAccount(staff);
             givenSaveReturnsArgument();
 
             StaffAccountResponse response = adminAccountService.update(staff.getUserId(),
-                    new UpdateStaffAccountRequest("Tran Thi Binh", Role.BAKER_STAFF, null, null, null, null));
+                    new UpdateStaffAccountRequest("Tran Thi Binh", Role.BAKER_STAFF, null));
 
             assertThat(response.phone()).isNull();
-            assertThat(response.address()).isNull();
-            assertThat(response.dateOfBirth()).isNull();
-            assertThat(response.gender()).isNull();
+            assertPersonalFieldsKept(response);
         }
 
         // UTCID04
