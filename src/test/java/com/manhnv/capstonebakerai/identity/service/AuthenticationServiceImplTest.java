@@ -1,6 +1,7 @@
 package com.manhnv.capstonebakerai.identity.service;
 
 import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.common.exception.RetryLaterException;
 import com.manhnv.capstonebakerai.customer.entity.Customer;
 import com.manhnv.capstonebakerai.customer.repository.CustomerRepository;
 import com.manhnv.capstonebakerai.identity.dto.AuthenticationResult;
@@ -15,6 +16,7 @@ import com.manhnv.capstonebakerai.user.entity.User;
 import com.manhnv.capstonebakerai.user.enums.Role;
 import com.manhnv.capstonebakerai.user.enums.UserStatus;
 import com.manhnv.capstonebakerai.user.repository.UserRepository;
+import io.github.bucket4j.TimeMeter;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -71,12 +73,32 @@ public class AuthenticationServiceImplTest {
     private Customer customer;
     private final UUID newRefreshTokenId = UUID.randomUUID();
     private JwtEncoderParameters encodedJwt;
+    private final ManualClock clock = new ManualClock();
+
+    /** Rate-limiter clock the tests move forward instead of waiting. */
+    private static class ManualClock implements TimeMeter {
+        private long nanos;
+
+        void advance(Duration duration) {
+            nanos += duration.toNanos();
+        }
+
+        @Override
+        public long currentTimeNanos() {
+            return nanos;
+        }
+
+        @Override
+        public boolean isWallClockBased() {
+            return false;
+        }
+    }
 
     @BeforeEach
     void setUp() {
         // Real rate limiter so the 5 failed attempts / 15 minutes limit is tested for real.
         authenticationService = new AuthenticationServiceImpl(userRepository, refreshTokenRepository,
-                PASSWORD_ENCODER, jwtEncoder, customerRepository, new AuthRateLimiter());
+                PASSWORD_ENCODER, jwtEncoder, customerRepository, new AuthRateLimiter(clock));
         ReflectionTestUtils.setField(authenticationService, "issuer", "capstone-baker-ai");
         ReflectionTestUtils.setField(authenticationService, "accessTokenTtl", Duration.ofMinutes(60));
         ReflectionTestUtils.setField(authenticationService, "refreshTokenTtl", Duration.ofDays(30));
@@ -331,11 +353,41 @@ public class AuthenticationServiceImplTest {
 
         // UTCID13
         @Test
-        void login_correctPasswordAfter5FailedAttempts_shouldIssueTokens() {
+        void login_correctPasswordAfter5FailedAttempts_shouldThrowRateLimitExceeded() {
+            givenUserFoundByEmail();
+            failLogin(5);
+
+            assertThatThrownBy(() -> authenticationService.login(new LoginRequest(EMAIL, PASSWORD)))
+                    .isInstanceOf(RetryLaterException.class)
+                    .satisfies(exception -> {
+                        RetryLaterException retryLater = (RetryLaterException) exception;
+                        assertThat(retryLater.getErrorCode()).isEqualTo(IdentityErrorCode.RATE_LIMIT_EXCEEDED);
+                        assertThat(retryLater.getRetryAfter()).isPositive().isLessThanOrEqualTo(Duration.ofMinutes(15));
+                    });
+            assertNoTokenIssued();
+        }
+
+        // UTCID14
+        @Test
+        void login_5FailedAttemptsOneEvery150Seconds_shouldStillLockTheEmail() {
+            givenUserFoundByEmail();
+            for (int attempt = 1; attempt <= 5; attempt++) {
+                failLogin(1);
+                clock.advance(Duration.ofMinutes(3).minusSeconds(30));
+            }
+
+            assertAppException(() -> authenticationService.login(new LoginRequest(EMAIL, WRONG_PASSWORD)),
+                    IdentityErrorCode.RATE_LIMIT_EXCEEDED);
+        }
+
+        // UTCID15
+        @Test
+        void login_correctPasswordAfterLockWindowEnds_shouldIssueTokens() {
             givenUserFoundByEmail();
             givenCustomer(true);
             givenTokensCanBeIssued();
             failLogin(5);
+            clock.advance(Duration.ofMinutes(15));
 
             AuthenticationResult result = authenticationService.login(new LoginRequest(EMAIL, PASSWORD));
 
