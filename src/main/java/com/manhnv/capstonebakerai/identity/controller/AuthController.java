@@ -103,7 +103,7 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    @Operation(summary = "Đăng nhập", description = "Nhận email và password. Response data chứa access token; refresh token được trả trong HttpOnly cookie refresh_token, không nằm trong JSON body.")
+    @Operation(summary = "Đăng nhập", description = "Nhận email và password. Response data chứa access token; refresh token được trả trong HttpOnly cookie refresh_token, không nằm trong JSON body. Giới hạn: tối đa 10 lần gọi mỗi 5 phút cho mỗi IP; tối đa 5 lần sai mật khẩu mỗi 15 phút cho mỗi email, sau đó email bị khóa đến hết 15 phút (kể cả khi nhập đúng mật khẩu). Khi vượt giới hạn trả HTTP 429 RATE_LIMIT_EXCEEDED kèm header Retry-After (số giây phải chờ).")
     public ApiResponse<LoginResponse> login(@Valid @RequestBody LoginRequest request, HttpServletResponse response) {
         AuthenticationResult result = authenticationService.login(request);
         setRefreshCookie(response, result.refreshToken());
