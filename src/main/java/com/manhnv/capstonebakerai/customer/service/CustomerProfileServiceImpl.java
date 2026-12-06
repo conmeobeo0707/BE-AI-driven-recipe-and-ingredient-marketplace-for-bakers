@@ -18,6 +18,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -36,12 +37,7 @@ public class CustomerProfileServiceImpl implements CustomerProfileService {
     @Transactional(readOnly = true)
     public CustomerProfileResponse getProfile(UUID userId) {
         Customer customer = findCustomer(userId);
-        Set<UUID> hobbyIds = customerHobbyRepository.findAllByCustomerId(customer.getId())
-                .stream()
-                .map(CustomerHobby::getHobbyId)
-                .collect(Collectors.toSet());
-        List<HobbyResponse> hobbies = hobbyService.getByIds(hobbyIds);
-        return toResponse(customer, hobbies);
+        return toResponse(customer, selectedHobbies(customer));
     }
 
     @Override
@@ -78,8 +74,11 @@ public class CustomerProfileServiceImpl implements CustomerProfileService {
         Customer customer = findCustomer(userId);
         Set<UUID> hobbyIds = request.hobbyIds();
 
-        List<HobbyResponse> hobbies = hobbyService.getActiveByIds(hobbyIds);
-        if (hobbies.size() != hobbyIds.size()) {
+        // Only hobbies the customer is adding must exist and be active. A hobby they already
+        // had stays allowed after an Admin turns it off, so they can keep it or remove it later.
+        Set<UUID> addedIds = new HashSet<>(hobbyIds);
+        addedIds.removeAll(currentHobbyIds(customer));
+        if (hobbyService.getActiveByIds(addedIds).size() != addedIds.size()) {
             throw new AppException(CustomerErrorCode.INVALID_HOBBY_SELECTION);
         }
 
@@ -90,7 +89,7 @@ public class CustomerProfileServiceImpl implements CustomerProfileService {
         customerHobbyRepository.saveAll(customerHobbies);
         eventPublisher.publishEvent(new CustomerProfileChangedEvent(customer.getId()));
 
-        return toResponse(customer, hobbies);
+        return toResponse(customer, hobbyService.getByIds(hobbyIds));
     }
 
     private Customer findCustomer(UUID userId) {
@@ -99,11 +98,14 @@ public class CustomerProfileServiceImpl implements CustomerProfileService {
     }
 
     private List<HobbyResponse> selectedHobbies(Customer customer) {
-        Set<UUID> hobbyIds = customerHobbyRepository.findAllByCustomerId(customer.getId())
+        return hobbyService.getByIds(currentHobbyIds(customer));
+    }
+
+    private Set<UUID> currentHobbyIds(Customer customer) {
+        return customerHobbyRepository.findAllByCustomerId(customer.getId())
                 .stream()
                 .map(CustomerHobby::getHobbyId)
                 .collect(Collectors.toSet());
-        return hobbyService.getByIds(hobbyIds);
     }
 
     private CustomerProfileResponse toResponse(Customer customer, List<HobbyResponse> hobbies) {

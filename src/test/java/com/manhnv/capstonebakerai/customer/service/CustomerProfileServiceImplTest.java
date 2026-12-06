@@ -287,6 +287,16 @@ public class CustomerProfileServiceImplTest {
             return captor.getValue();
         }
 
+        /** Hobbies the customer has chosen before this request. */
+        private void givenCurrentHobbies(UUID... hobbyIds) {
+            when(customerHobbyRepository.findAllByCustomerId(customer.getId())).thenReturn(
+                    java.util.Arrays.stream(hobbyIds).map(id -> new CustomerHobby(customer.getId(), id)).toList());
+        }
+
+        private HobbyResponse inactiveHobby(UUID id, String name) {
+            return new HobbyResponse(id, name, name + " lovers", false);
+        }
+
         private void assertNothingChanged() {
             verify(customerHobbyRepository, never()).deleteAllByCustomerId(any());
             verify(customerHobbyRepository, never()).saveAll(anyList());
@@ -300,6 +310,7 @@ public class CustomerProfileServiceImplTest {
             Set<UUID> selection = Set.of(hobbyCake, hobbyBread);
             List<HobbyResponse> active = List.of(hobby(hobbyCake, "Cake"), hobby(hobbyBread, "Bread"));
             when(hobbyService.getActiveByIds(selection)).thenReturn(active);
+            when(hobbyService.getByIds(selection)).thenReturn(active);
 
             CustomerProfileResponse response = customerProfileService.updateHobbies(user.getUserId(),
                     new UpdateCustomerHobbiesRequest(selection));
@@ -334,6 +345,7 @@ public class CustomerProfileServiceImplTest {
         void updateHobbies_oneHobbyReplacingPreviousSelection_shouldKeepOnlyNewHobby() {
             givenCustomerFound();
             when(hobbyService.getActiveByIds(Set.of(hobbyCookie))).thenReturn(List.of(hobby(hobbyCookie, "Cookie")));
+            when(hobbyService.getByIds(Set.of(hobbyCookie))).thenReturn(List.of(hobby(hobbyCookie, "Cookie")));
 
             CustomerProfileResponse response = customerProfileService.updateHobbies(user.getUserId(),
                     new UpdateCustomerHobbiesRequest(Set.of(hobbyCookie)));
@@ -376,6 +388,54 @@ public class CustomerProfileServiceImplTest {
             assertAppException(() -> customerProfileService.updateHobbies(unknown,
                     new UpdateCustomerHobbiesRequest(Set.of(hobbyCake))), CustomerErrorCode.CUSTOMER_PROFILE_NOT_FOUND);
             verifyNoInteractions(hobbyService);
+            assertNothingChanged();
+        }
+
+        // UTCID07
+        @Test
+        void updateHobbies_addHobbyWhileKeepingOneThatWasTurnedOff_shouldSaveAll() {
+            givenCustomerFound();
+            givenCurrentHobbies(hobbyCake, hobbyBread);
+            Set<UUID> selection = Set.of(hobbyCake, hobbyBread, hobbyCookie);
+            when(hobbyService.getActiveByIds(Set.of(hobbyCookie))).thenReturn(List.of(hobby(hobbyCookie, "Cookie")));
+            List<HobbyResponse> selected = List.of(inactiveHobby(hobbyCake, "Cake"), hobby(hobbyBread, "Bread"),
+                    hobby(hobbyCookie, "Cookie"));
+            when(hobbyService.getByIds(selection)).thenReturn(selected);
+
+            CustomerProfileResponse response = customerProfileService.updateHobbies(user.getUserId(),
+                    new UpdateCustomerHobbiesRequest(selection));
+
+            assertThat(savedLinks()).extracting(CustomerHobby::getHobbyId)
+                    .containsExactlyInAnyOrder(hobbyCake, hobbyBread, hobbyCookie);
+            assertThat(response.hobbies()).isEqualTo(selected);
+            verify(eventPublisher).publishEvent(new CustomerProfileChangedEvent(customer.getId()));
+        }
+
+        // UTCID08
+        @Test
+        void updateHobbies_removeHobbyThatWasTurnedOff_shouldKeepTheRest() {
+            givenCustomerFound();
+            givenCurrentHobbies(hobbyCake, hobbyBread);
+            when(hobbyService.getActiveByIds(Set.of())).thenReturn(List.of());
+            when(hobbyService.getByIds(Set.of(hobbyBread))).thenReturn(List.of(hobby(hobbyBread, "Bread")));
+
+            CustomerProfileResponse response = customerProfileService.updateHobbies(user.getUserId(),
+                    new UpdateCustomerHobbiesRequest(Set.of(hobbyBread)));
+
+            verify(customerHobbyRepository).deleteAllByCustomerId(customer.getId());
+            assertThat(savedLinks()).extracting(CustomerHobby::getHobbyId).containsExactly(hobbyBread);
+            assertThat(response.hobbies()).extracting(HobbyResponse::id).containsExactly(hobbyBread);
+        }
+
+        // UTCID09
+        @Test
+        void updateHobbies_addHobbyThatIsTurnedOff_shouldRejectAndKeepOldSelection() {
+            givenCustomerFound();
+            givenCurrentHobbies(hobbyBread);
+            when(hobbyService.getActiveByIds(Set.of(hobbyCake))).thenReturn(List.of());
+
+            assertAppException(() -> customerProfileService.updateHobbies(user.getUserId(),
+                    new UpdateCustomerHobbiesRequest(Set.of(hobbyBread, hobbyCake))), CustomerErrorCode.INVALID_HOBBY_SELECTION);
             assertNothingChanged();
         }
     }
