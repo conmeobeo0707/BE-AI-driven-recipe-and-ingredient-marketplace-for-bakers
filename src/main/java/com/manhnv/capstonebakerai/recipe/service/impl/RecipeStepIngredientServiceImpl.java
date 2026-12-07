@@ -5,6 +5,9 @@ import com.manhnv.capstonebakerai.recipe.dto.response.RecipeStepIngredientRespon
 import com.manhnv.capstonebakerai.recipe.entity.RecipeIngredient;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeStep;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeStepIngredient;
+import com.manhnv.capstonebakerai.common.security.SecurityUtils;
+import com.manhnv.capstonebakerai.recipe.entity.Recipe;
+import com.manhnv.capstonebakerai.recipe.enums.RecipeStatus;
 import com.manhnv.capstonebakerai.recipe.helper.RecipeStepResourceHelper;
 import com.manhnv.capstonebakerai.recipe.mapper.RecipeStepIngredientMapper;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeStepIngredientRepository;
@@ -32,19 +35,44 @@ public class RecipeStepIngredientServiceImpl implements RecipeStepIngredientServ
     @Override
     @Transactional(readOnly = true)
     public List<RecipeStepIngredientResponse> getAll() {
-        return repository.findAll().stream().map(RecipeStepIngredientMapper::toDTO).toList();
+        List<RecipeStepIngredient> links = isStaff()
+                ? repository.findAll()
+                : repository.findByRecipeStep_Recipe_RecipeStatus(RecipeStatus.PUBLISHED);
+        return links.stream().map(RecipeStepIngredientMapper::toDTO).toList();
     }
 
     @Override
     @Transactional(readOnly = true)
     public RecipeStepIngredientResponse getById(UUID id) {
-        return RecipeStepIngredientMapper.toDTO(find(id));
+        RecipeStepIngredient entity = find(id);
+        requireReadable(entity.getRecipeStep().getRecipe());
+        return RecipeStepIngredientMapper.toDTO(entity);
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<RecipeStepIngredientResponse> getByRecipeStep(UUID recipeStepId) {
+        if (!isStaff()) {
+            requireReadable(recipeStepRepository.findById(recipeStepId).map(RecipeStep::getRecipe).orElse(null));
+        }
         return repository.findByRecipeStep_Id(recipeStepId).stream().map(RecipeStepIngredientMapper::toDTO).toList();
+    }
+
+    // Roles are enforced by SecurityConfig / @PreAuthorize; the recipe status needs the recipe from the database.
+    private static boolean isStaff() {
+        return SecurityUtils.hasAnyRole("ADMIN", "MANAGER", "BAKER_STAFF");
+    }
+
+    private static void requireReadable(Recipe recipe) {
+        if (!isStaff() && (recipe == null || recipe.getRecipeStatus() != RecipeStatus.PUBLISHED)) {
+            throw new AppException(RecipeErrorCode.RECIPE_NOT_PUBLISHED);
+        }
+    }
+
+    private static void requireNotPersonal(Recipe recipe) {
+        if (recipe.getRecipeStatus() == RecipeStatus.PERSONAL) {
+            throw new AppException(RecipeErrorCode.RECIPE_ACCESS_DENIED);
+        }
     }
 
     @Override
@@ -59,6 +87,7 @@ public class RecipeStepIngredientServiceImpl implements RecipeStepIngredientServ
     @Transactional
     public RecipeStepIngredientResponse update(UUID id, RecipeStepIngredientRequest request) {
         RecipeStepIngredient entity = find(id);
+        requireNotPersonal(entity.getRecipeStep().getRecipe());
         apply(entity, request);
         return RecipeStepIngredientMapper.toDTO(repository.save(entity));
     }
@@ -66,7 +95,9 @@ public class RecipeStepIngredientServiceImpl implements RecipeStepIngredientServ
     @Override
     @Transactional
     public void delete(UUID id) {
-        repository.delete(find(id));
+        RecipeStepIngredient entity = find(id);
+        requireNotPersonal(entity.getRecipeStep().getRecipe());
+        repository.delete(entity);
     }
 
     private RecipeStepIngredient find(UUID id) {
@@ -77,6 +108,7 @@ public class RecipeStepIngredientServiceImpl implements RecipeStepIngredientServ
     private void apply(RecipeStepIngredient entity, RecipeStepIngredientRequest request) {
         RecipeStep step = recipeStepRepository.findById(request.getRecipeStepId())
                 .orElseThrow(() -> new AppException(RecipeErrorCode.RECIPE_STEP_NOT_FOUND));
+        requireNotPersonal(step.getRecipe());
         RecipeIngredient recipeIngredient = stepResourceHelper.findRecipeIngredient(step, request.getRecipeIngredientId());
         validateQuantity(entity.getId(), step, recipeIngredient, request.getQuantity());
         entity.setRecipeStep(step);

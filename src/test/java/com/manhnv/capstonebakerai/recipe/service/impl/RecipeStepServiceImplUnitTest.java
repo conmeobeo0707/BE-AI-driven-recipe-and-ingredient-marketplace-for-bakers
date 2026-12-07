@@ -123,6 +123,7 @@ class RecipeStepServiceImplUnitTest {
             return found;
         });
         TestAuth.beginTx();
+        TestAuth.login(UUID.randomUUID(), "ROLE_BAKER_STAFF");
     }
 
     @AfterEach
@@ -181,6 +182,48 @@ class RecipeStepServiceImplUnitTest {
         List<RecipeStep> content = new ArrayList<>();
         for (int i = 1; i <= count; i++) content.add(step(i, RecipeStepType.COOKING, 5));
         return new PageImpl<>(content, pageable, count);
+    }
+
+    @Test
+    void Steps_PersonalRecipe_AreLocked() {
+        threeSteps();
+        recipe.setRecipeStatus(com.manhnv.capstonebakerai.recipe.enums.RecipeStatus.PERSONAL);
+        assertCode(() -> service.createRecipeStep(create(4, RecipeStepType.COOKING, 5).build()),
+                RecipeErrorCode.RECIPE_ACCESS_DENIED);
+        assertCode(() -> service.deleteRecipeStep(s3.getId()), RecipeErrorCode.RECIPE_ACCESS_DENIED);
+        verify(stepRepository, never()).delete(any());
+    }
+
+    @Test
+    void ReadSteps_CustomerAndGuest_OnlyPublishedRecipes() {
+        threeSteps();
+        when(stepRepository.findByRecipe_Id(eq(recipe.getId()), any())).thenReturn(page(3));
+        when(stepRepository.findByRecipe_RecipeStatus(eq(com.manhnv.capstonebakerai.recipe.enums.RecipeStatus.PUBLISHED), any()))
+                .thenReturn(page(1));
+        for (Runnable asCaller : List.<Runnable>of(() -> TestAuth.login(UUID.randomUUID(), "ROLE_CUSTOMER"), TestAuth::anonymous)) {
+            asCaller.run();
+            for (var status : List.of(com.manhnv.capstonebakerai.recipe.enums.RecipeStatus.DRAFT,
+                    com.manhnv.capstonebakerai.recipe.enums.RecipeStatus.HIDDEN,
+                    com.manhnv.capstonebakerai.recipe.enums.RecipeStatus.PERSONAL)) {
+                recipe.setRecipeStatus(status);
+                assertCode(() -> service.getRecipeStepById(s1.getId()), RecipeErrorCode.RECIPE_NOT_PUBLISHED);
+                assertCode(() -> service.getByRecipeId(recipe.getId(), null, pageable), RecipeErrorCode.RECIPE_NOT_PUBLISHED);
+            }
+            recipe.setRecipeStatus(com.manhnv.capstonebakerai.recipe.enums.RecipeStatus.PUBLISHED);
+            assertThat(service.getRecipeStepById(s1.getId())).isNotNull();
+            assertThat(service.getByRecipeId(recipe.getId(), null, pageable).getContent()).hasSize(3);
+            assertThat(service.getAllRecipeSteps(null, pageable).getContent()).hasSize(1);
+        }
+        verify(stepRepository, never()).findAll(any(Pageable.class));
+    }
+
+    @Test
+    void ReadSteps_Staff_SeeEveryStatus() {
+        threeSteps();
+        recipe.setRecipeStatus(com.manhnv.capstonebakerai.recipe.enums.RecipeStatus.DRAFT);
+        when(stepRepository.findByRecipe_Id(eq(recipe.getId()), any())).thenReturn(page(3));
+        assertThat(service.getRecipeStepById(s1.getId())).isNotNull();
+        assertThat(service.getByRecipeId(recipe.getId(), null, pageable).getContent()).hasSize(3);
     }
 
     @Test

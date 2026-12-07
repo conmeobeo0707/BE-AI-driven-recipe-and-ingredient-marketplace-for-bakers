@@ -10,11 +10,16 @@ import com.manhnv.capstonebakerai.recipe.entity.Recipe;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeRating;
 import com.manhnv.capstonebakerai.recipe.event.RatingCreatedEvent;
 import com.manhnv.capstonebakerai.recipe.enums.RecipeInteractionType;
+import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.recipe.enums.RecipeStatus;
+import com.manhnv.capstonebakerai.recipe.exception.RecipeErrorCode;
 import com.manhnv.capstonebakerai.recipe.mapper.RecipeRatingMapper;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeRatingRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeRepository;
 import com.manhnv.capstonebakerai.recipe.service.RecipeRatingService;
 import com.manhnv.capstonebakerai.recipe.service.RecipeInteractionService;
+import com.manhnv.capstonebakerai.user.dto.UserSummaryResponse;
+import com.manhnv.capstonebakerai.user.service.UserSummaryService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
@@ -25,6 +30,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -37,6 +44,7 @@ public class RecipeRatingServiceImpl implements RecipeRatingService {
     private final CustomerRepository customerRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final RecipeInteractionService interactionService;
+    private final UserSummaryService userSummaryService;
 
     @Override
     public PageResponse<RecipeRatingResponse> getAll(String search, Pageable pageable) {
@@ -55,24 +63,14 @@ public class RecipeRatingServiceImpl implements RecipeRatingService {
                 ? repository.findByScore(parsedScore, validatedPageable)
                 : repository.findAll(validatedPageable);
 
-        List<RecipeRatingResponse> list = page.getContent().stream()
-                .map(RecipeRatingMapper::toDTO)
-                .collect(Collectors.toList());
-
-        return PageResponse.<RecipeRatingResponse>builder()
-                .content(list)
-                .totalElements(page.getTotalElements())
-                .totalPages(page.getTotalPages())
-                .currentPage(page.getNumber())
-                .size(page.getSize())
-                .hasNext(page.hasNext())
-                .build();
+        return toPageResponse(page);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public RecipeRatingResponse getById(UUID id) {
         RecipeRating entity = repository.findById(id).orElseThrow(() -> new RuntimeException("RecipeRating not found"));
-        return RecipeRatingMapper.toDTO(entity);
+        return toResponse(entity);
     }
 
     @Override
@@ -82,6 +80,7 @@ public class RecipeRatingServiceImpl implements RecipeRatingService {
 
         Recipe recipe = recipeRepository.findById(request.getRecipeId())
                 .orElseThrow(() -> new RuntimeException("Recipe not found"));
+        requirePublished(recipe);
         UUID currentUserId = SecurityUtils.getCurrentUserId();
         Customer customer = customerRepository.findByUser_UserId(currentUserId)
                 .orElseThrow(() -> new RuntimeException("Customer not found"));
@@ -112,7 +111,7 @@ public class RecipeRatingServiceImpl implements RecipeRatingService {
         ));
 
         recipeRepository.incrementRatingCount(recipe.getId());
-        return RecipeRatingMapper.toDTO(saved);
+        return toResponse(saved);
     }
 
     @Override
@@ -132,6 +131,7 @@ public class RecipeRatingServiceImpl implements RecipeRatingService {
 
         Recipe recipe = recipeRepository.findById(request.getRecipeId())
                 .orElseThrow(() -> new RuntimeException("Recipe not found"));
+        requirePublished(recipe);
 
         UUID previousRecipeId = existing.getRecipe().getId();
         boolean recipeChanged = !previousRecipeId.equals(recipe.getId());
@@ -157,7 +157,7 @@ public class RecipeRatingServiceImpl implements RecipeRatingService {
             recipeRepository.decrementRatingCount(previousRecipeId);
             recipeRepository.incrementRatingCount(recipe.getId());
         }
-        return RecipeRatingMapper.toDTO(saved);
+        return toResponse(saved);
     }
 
     @Override
@@ -195,18 +195,7 @@ public class RecipeRatingServiceImpl implements RecipeRatingService {
                 ? repository.findByCustomer_IdAndScore(customerId, parsedScore, validatedPageable)
                 : repository.findByCustomer_Id(customerId, validatedPageable);
 
-        List<RecipeRatingResponse> list = page.getContent().stream()
-                .map(RecipeRatingMapper::toDTO)
-                .collect(Collectors.toList());
-
-        return PageResponse.<RecipeRatingResponse>builder()
-                .content(list)
-                .totalElements(page.getTotalElements())
-                .totalPages(page.getTotalPages())
-                .currentPage(page.getNumber())
-                .size(page.getSize())
-                .hasNext(page.hasNext())
-                .build();
+        return toPageResponse(page);
     }
 
     @Override
@@ -226,8 +215,26 @@ public class RecipeRatingServiceImpl implements RecipeRatingService {
                 ? repository.findByRecipe_IdAndScore(recipeId, parsedScore, validatedPageable)
                 : repository.findByRecipe_Id(recipeId, validatedPageable);
 
+        return toPageResponse(page);
+    }
+
+    private RecipeRatingResponse toResponse(RecipeRating entity) {
+        UUID userId = RecipeRatingMapper.raterUserId(entity);
+        Map<UUID, UserSummaryResponse> summaries = userId == null
+                ? Map.of()
+                : userSummaryService.getSummaries(List.of(userId));
+        return RecipeRatingMapper.toDTO(entity, summaries);
+    }
+
+    /** Resolves rater names/avatars for the whole page in one batched lookup (no N+1). */
+    private PageResponse<RecipeRatingResponse> toPageResponse(Page<RecipeRating> page) {
+        Map<UUID, UserSummaryResponse> summaries = userSummaryService.getSummaries(page.getContent().stream()
+                .map(RecipeRatingMapper::raterUserId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet()));
+
         List<RecipeRatingResponse> list = page.getContent().stream()
-                .map(RecipeRatingMapper::toDTO)
+                .map(r -> RecipeRatingMapper.toDTO(r, summaries))
                 .collect(Collectors.toList());
 
         return PageResponse.<RecipeRatingResponse>builder()
@@ -255,5 +262,12 @@ public class RecipeRatingServiceImpl implements RecipeRatingService {
                 .orElseThrow(() -> new RuntimeException("Recipe not found"));
         recipe.setAverageRating(averageRating);
         recipeRepository.save(recipe);
+    }
+
+    // Role (CUSTOMER) is enforced by @PreAuthorize; the recipe status needs the recipe from the database.
+    private static void requirePublished(Recipe recipe) {
+        if (recipe == null || recipe.getRecipeStatus() != RecipeStatus.PUBLISHED) {
+            throw new AppException(RecipeErrorCode.RECIPE_NOT_PUBLISHED);
+        }
     }
 }
