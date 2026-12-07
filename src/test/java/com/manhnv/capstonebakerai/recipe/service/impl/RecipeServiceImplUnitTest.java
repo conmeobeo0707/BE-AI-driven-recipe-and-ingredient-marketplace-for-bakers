@@ -265,8 +265,12 @@ class RecipeServiceImplUnitTest {
     void GetRecipeById_UTCID03() {
         Recipe recipe = stored(RecipeStatus.DRAFT, userA);
         TestAuth.login(userB, "ROLE_CUSTOMER");
-        assertThat(service.getById(recipe.getId()).getUser()).isEqualTo(summaryA);
-        verify(repository).incrementViewCount(recipe.getId());
+        assertCode(() -> service.getById(recipe.getId()), RecipeErrorCode.RECIPE_NOT_FOUND);
+        TestAuth.anonymous();
+        assertCode(() -> service.getById(recipe.getId()), RecipeErrorCode.RECIPE_NOT_FOUND);
+        verify(repository, never()).incrementViewCount(any());
+        TestAuth.login(userB, "ROLE_BAKER_STAFF");
+        assertThat(service.getById(recipe.getId()).getRecipeStatus()).isEqualTo(RecipeStatus.DRAFT);
     }
 
     @Test

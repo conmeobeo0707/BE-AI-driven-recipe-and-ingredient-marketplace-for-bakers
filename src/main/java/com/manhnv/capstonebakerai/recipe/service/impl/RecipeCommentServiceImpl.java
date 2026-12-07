@@ -8,8 +8,10 @@ import com.manhnv.capstonebakerai.recipe.dto.response.PageResponse;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeCommentResponse;
 import com.manhnv.capstonebakerai.recipe.entity.Recipe;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeComment;
+import com.manhnv.capstonebakerai.recipe.enums.RecipeStatus;
 import com.manhnv.capstonebakerai.recipe.event.CommentCreatedEvent;
 import com.manhnv.capstonebakerai.recipe.exception.RecipeCommentErrorCode;
+import com.manhnv.capstonebakerai.recipe.exception.RecipeErrorCode;
 import com.manhnv.capstonebakerai.recipe.mapper.RecipeCommentMapper;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeCommentRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeRepository;
@@ -48,9 +50,17 @@ public class RecipeCommentServiceImpl implements RecipeCommentService {
     @Transactional(readOnly = true)
     public PageResponse<RecipeCommentResponse> getAll(String search, Pageable pageable) {
         Pageable validated = validate(pageable);
-        Page<RecipeComment> page = hasText(search)
-                ? repository.findByDeletedFalseAndContentContainingIgnoreCase(search.trim(), validated)
-                : repository.findByDeletedFalse(validated);
+        Page<RecipeComment> page;
+        if (isStaff()) {
+            page = hasText(search)
+                    ? repository.findByDeletedFalseAndContentContainingIgnoreCase(search.trim(), validated)
+                    : repository.findByDeletedFalse(validated);
+        } else {
+            page = hasText(search)
+                    ? repository.findByDeletedFalseAndRecipe_RecipeStatusAndContentContainingIgnoreCase(
+                            RecipeStatus.PUBLISHED, search.trim(), validated)
+                    : repository.findByDeletedFalseAndRecipe_RecipeStatus(RecipeStatus.PUBLISHED, validated);
+        }
         return toPageResponse(page);
     }
 
@@ -58,6 +68,7 @@ public class RecipeCommentServiceImpl implements RecipeCommentService {
     @Transactional(readOnly = true)
     public RecipeCommentResponse getById(UUID id) {
         RecipeComment entity = findComment(id);
+        requireReadable(entity.getRecipe());
         return toResponse(entity);
     }
 
@@ -66,6 +77,7 @@ public class RecipeCommentServiceImpl implements RecipeCommentService {
     public RecipeCommentResponse create(RecipeCommentRequest request) {
         Recipe recipe = recipeRepository.findById(request.getRecipeId())
                 .orElseThrow(() -> new AppException(RecipeCommentErrorCode.RECIPE_NOT_FOUND));
+        requirePublished(recipe);
         UUID currentUserId = SecurityUtils.getCurrentUserId();
         User user = userRepository.findById(currentUserId)
                 .orElseThrow(() -> new AppException(RecipeCommentErrorCode.USER_NOT_FOUND));
@@ -122,6 +134,9 @@ public class RecipeCommentServiceImpl implements RecipeCommentService {
     @Override
     @Transactional(readOnly = true)
     public PageResponse<RecipeCommentResponse> getByRecipeId(UUID recipeId, String search, Pageable pageable) {
+        if (!isStaff()) {
+            requirePublished(recipeRepository.findById(recipeId).orElse(null));
+        }
         Pageable validated = validate(pageable);
         Page<RecipeComment> page = hasText(search)
                 ? repository.searchRootsByRecipeId(recipeId, search.trim(), validated)
@@ -133,20 +148,38 @@ public class RecipeCommentServiceImpl implements RecipeCommentService {
     @Transactional(readOnly = true)
     public PageResponse<RecipeCommentResponse> getByUserId(UUID userId, String search, Pageable pageable) {
         Pageable validated = validate(pageable);
-        Page<RecipeComment> page = hasText(search)
-                ? repository.findByUser_UserIdAndDeletedFalseAndContentContainingIgnoreCase(userId, search.trim(), validated)
-                : repository.findByUser_UserIdAndDeletedFalse(userId, validated);
+        Page<RecipeComment> page;
+        if (isStaff()) {
+            page = hasText(search)
+                    ? repository.findByUser_UserIdAndDeletedFalseAndContentContainingIgnoreCase(userId, search.trim(), validated)
+                    : repository.findByUser_UserIdAndDeletedFalse(userId, validated);
+        } else {
+            page = hasText(search)
+                    ? repository.findByUser_UserIdAndDeletedFalseAndRecipe_RecipeStatusAndContentContainingIgnoreCase(
+                            userId, RecipeStatus.PUBLISHED, search.trim(), validated)
+                    : repository.findByUser_UserIdAndDeletedFalseAndRecipe_RecipeStatus(userId, RecipeStatus.PUBLISHED, validated);
+        }
         return toPageResponse(page);
     }
 
     @Override
     @Transactional(readOnly = true)
     public PageResponse<RecipeCommentResponse> getReplies(UUID parentId, String search, Pageable pageable) {
+        if (!isStaff()) {
+            repository.findById(parentId).ifPresent(parent -> requireReadable(parent.getRecipe()));
+        }
         Pageable validated = validate(pageable);
         Page<RecipeComment> page = hasText(search)
                 ? repository.searchRepliesByParentId(parentId, search.trim(), validated)
                 : repository.findVisibleRepliesByParentId(parentId, validated);
         return toPageResponse(page);
+    }
+
+    /** Staff read every comment; customers and guests only those of PUBLISHED recipes. */
+    private static void requireReadable(Recipe recipe) {
+        if (!isStaff()) {
+            requirePublished(recipe);
+        }
     }
 
     private RecipeComment findComment(UUID id) {
@@ -213,5 +246,16 @@ public class RecipeCommentServiceImpl implements RecipeCommentService {
 
     private static boolean hasText(String value) {
         return value != null && !value.isBlank();
+    }
+
+    // Roles are enforced by SecurityConfig / @PreAuthorize; the recipe status needs the recipe from the database.
+    private static boolean isStaff() {
+        return SecurityUtils.hasAnyRole("ADMIN", "MANAGER", "BAKER_STAFF");
+    }
+
+    private static void requirePublished(Recipe recipe) {
+        if (recipe == null || recipe.getRecipeStatus() != RecipeStatus.PUBLISHED) {
+            throw new AppException(RecipeErrorCode.RECIPE_NOT_PUBLISHED);
+        }
     }
 }

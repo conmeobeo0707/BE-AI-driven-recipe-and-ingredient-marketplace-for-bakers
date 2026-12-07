@@ -139,7 +139,8 @@ public class RecipeServiceImpl implements RecipeService {
         if (recipe.getRecipeStatus() == RecipeStatus.PERSONAL && !isOwner(recipe)) {
             throw new AppException(RecipeErrorCode.RECIPE_NOT_FOUND);
         }
-        if (recipe.getRecipeStatus() == RecipeStatus.HIDDEN && !hasAnyRole(RECIPE_MANAGER_ROLES)) {
+        if ((recipe.getRecipeStatus() == RecipeStatus.HIDDEN || recipe.getRecipeStatus() == RecipeStatus.DRAFT)
+                && !hasAnyRole(RECIPE_MANAGER_ROLES)) {
             throw new AppException(RecipeErrorCode.RECIPE_NOT_FOUND);
         }
     }

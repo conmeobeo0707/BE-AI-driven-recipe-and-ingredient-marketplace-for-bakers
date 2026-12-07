@@ -12,6 +12,10 @@ import com.manhnv.capstonebakerai.recipe.repository.RecipeRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeStepRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeStepImageRepository;
 import com.manhnv.capstonebakerai.recipe.service.RecipeStepService;
+import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.common.security.SecurityUtils;
+import com.manhnv.capstonebakerai.recipe.enums.RecipeStatus;
+import com.manhnv.capstonebakerai.recipe.exception.RecipeErrorCode;
 import com.manhnv.capstonebakerai.recipe.helper.RecipeMediaHelper;
 import com.manhnv.capstonebakerai.recipe.helper.RecipeStepDurationHelper;
 import com.manhnv.capstonebakerai.recipe.helper.RecipeStepResourceHelper;
@@ -50,9 +54,18 @@ public class RecipeStepServiceImpl implements RecipeStepService {
                 pageable.getSort()
         );
 
-        Page<RecipeStep> page = (search != null && !search.isBlank())
-                ? recipeStepRepository.findByInstructionContainingIgnoreCase(search.trim(), validatedPageable)
-                : recipeStepRepository.findAll(validatedPageable);
+        boolean hasSearch = search != null && !search.isBlank();
+        Page<RecipeStep> page;
+        if (isStaff()) {
+            page = hasSearch
+                    ? recipeStepRepository.findByInstructionContainingIgnoreCase(search.trim(), validatedPageable)
+                    : recipeStepRepository.findAll(validatedPageable);
+        } else {
+            page = hasSearch
+                    ? recipeStepRepository.findByRecipe_RecipeStatusAndInstructionContainingIgnoreCase(
+                            RecipeStatus.PUBLISHED, search.trim(), validatedPageable)
+                    : recipeStepRepository.findByRecipe_RecipeStatus(RecipeStatus.PUBLISHED, validatedPageable);
+        }
 
         List<RecipeStepResponse> list = page.map(RecipeStepMapper::toDTO).toList();
 
@@ -71,7 +84,25 @@ public class RecipeStepServiceImpl implements RecipeStepService {
     public RecipeStepResponse getRecipeStepById(UUID id) {
         RecipeStep entity = recipeStepRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("RecipeStep not found"));
+        requireReadable(entity.getRecipe());
         return RecipeStepMapper.toDTO(entity);
+    }
+
+    // Roles are enforced by SecurityConfig / @PreAuthorize; the recipe status needs the recipe from the database.
+    private static boolean isStaff() {
+        return SecurityUtils.hasAnyRole("ADMIN", "MANAGER", "BAKER_STAFF");
+    }
+
+    private static void requireReadable(Recipe recipe) {
+        if (!isStaff() && (recipe == null || recipe.getRecipeStatus() != RecipeStatus.PUBLISHED)) {
+            throw new AppException(RecipeErrorCode.RECIPE_NOT_PUBLISHED);
+        }
+    }
+
+    private static void requireNotPersonal(Recipe recipe) {
+        if (recipe.getRecipeStatus() == RecipeStatus.PERSONAL) {
+            throw new AppException(RecipeErrorCode.RECIPE_ACCESS_DENIED);
+        }
     }
 
     @Override
@@ -79,6 +110,7 @@ public class RecipeStepServiceImpl implements RecipeStepService {
     public RecipeStepResponse createRecipeStep(RecipeStepRequest request) {
         Recipe recipe = recipeRepository.findById(request.getRecipeId())
                 .orElseThrow(() -> new RuntimeException("Recipe not found"));
+        requireNotPersonal(recipe);
 
         List<RecipeStep> existingSteps = recipeStepRepository.findByRecipe_IdOrderByStepNumberAsc(request.getRecipeId());
 
@@ -119,6 +151,7 @@ public class RecipeStepServiceImpl implements RecipeStepService {
     public RecipeStepResponse updateRecipeStep(UUID id, RecipeStepUpdateRequest request) {
         RecipeStep existing = recipeStepRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("RecipeStep not found"));
+        requireNotPersonal(existing.getRecipe());
         UUID recipeId = existing.getRecipe().getId();   // không lấy recipe từ request
 
         Set<UUID> currentlyAttachedMediaIds =
@@ -183,6 +216,7 @@ public class RecipeStepServiceImpl implements RecipeStepService {
     public void deleteRecipeStep(UUID id) {
         RecipeStep existing = recipeStepRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("RecipeStep not found"));
+        requireNotPersonal(existing.getRecipe());
 
         List<UUID> mediaIds = recipeStepImageRepository.findMediaIdsByRecipeStepId(id);
 
@@ -216,6 +250,9 @@ public class RecipeStepServiceImpl implements RecipeStepService {
                 pageable.getPageSize(),
                 pageable.getSort()
         );
+        if (!isStaff()) {
+            requireReadable(recipeRepository.findById(recipeId).orElse(null));
+        }
 
         Page<RecipeStep> page = (search != null && !search.isBlank())
                 ? recipeStepRepository.findByRecipe_IdAndInstructionContainingIgnoreCase(recipeId, search.trim(), validatedPageable)

@@ -1,6 +1,7 @@
 package com.manhnv.capstonebakerai.recipe.repository;
 
 import com.manhnv.capstonebakerai.recipe.entity.RecipeComment;
+import com.manhnv.capstonebakerai.recipe.enums.RecipeStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -21,6 +22,14 @@ public interface RecipeCommentRepository extends JpaRepository<RecipeComment, UU
 
     Page<RecipeComment> findByUser_UserIdAndDeletedFalse(UUID userId, Pageable pageable);
     Page<RecipeComment> findByUser_UserIdAndDeletedFalseAndContentContainingIgnoreCase(UUID userId, String content, Pageable pageable);
+
+    // Same lists limited to one recipe status, for callers that may only see PUBLISHED recipes.
+    Page<RecipeComment> findByDeletedFalseAndRecipe_RecipeStatus(RecipeStatus status, Pageable pageable);
+    Page<RecipeComment> findByDeletedFalseAndRecipe_RecipeStatusAndContentContainingIgnoreCase(
+            RecipeStatus status, String content, Pageable pageable);
+    Page<RecipeComment> findByUser_UserIdAndDeletedFalseAndRecipe_RecipeStatus(UUID userId, RecipeStatus status, Pageable pageable);
+    Page<RecipeComment> findByUser_UserIdAndDeletedFalseAndRecipe_RecipeStatusAndContentContainingIgnoreCase(
+            UUID userId, RecipeStatus status, String content, Pageable pageable);
 
     @Query("select c from RecipeComment c where c.recipe.id = :recipeId and c.parent is null and " + VISIBLE)
     Page<RecipeComment> findVisibleRootsByRecipeId(@Param("recipeId") UUID recipeId, Pageable pageable);

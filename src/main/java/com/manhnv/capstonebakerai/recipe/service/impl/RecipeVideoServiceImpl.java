@@ -17,7 +17,6 @@ import com.manhnv.capstonebakerai.recipe.entity.Recipe;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeImage;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeIngredient;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeStep;
-import com.manhnv.capstonebakerai.recipe.entity.RecipeStepImage;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeTool;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeVideoRender;
 import com.manhnv.capstonebakerai.recipe.enums.DifficultyEnum;
@@ -62,7 +61,8 @@ public class RecipeVideoServiceImpl implements RecipeVideoService {
     private static final int ROWS_PER_SLIDE = 14;
     private static final Pattern TEMPERATURE = Pattern.compile("(\\d{2,3})\\s*(?:°|độ)\\s*C", Pattern.CASE_INSENSITIVE);
     private static final int MAX_NARRATION_CHARS = 2500;
-    private static final int MAX_PHOTOS_PER_SLIDE = 6;
+    /** Only the intro slide shows real photos; step slides keep their SVG illustration. */
+    private static final int MAX_INTRO_PHOTOS = 3;
     private static final double NARRATION_CHARS_PER_SECOND = 14.0;
     private static final double MIN_PHOTO_SECONDS = 3.0;
 
@@ -252,12 +252,9 @@ public class RecipeVideoServiceImpl implements RecipeVideoService {
                             .map(link -> displayName(link.getRecipeTool()))
                             .filter(java.util.Objects::nonNull)
                             .toList();
-                    List<String> stepPhotos = photoUrls(nullToEmpty(step.getImages()).stream()
-                            .sorted(Comparator.comparing(RecipeStepImage::getSortOrder, Comparator.nullsLast(Integer::compareTo)))
-                            .map(RecipeStepImage::getMedia));
                     return new StepSnapshot(step.getRecipeStepType(), step.getDurationMinutes(),
                             blankToDefault(step.getInstruction(), ""), blankToDefault(step.getNotes(), ""),
-                            stepIngredients, stepTools, stepPhotos);
+                            stepIngredients, stepTools);
                 })
                 .toList();
 
@@ -278,7 +275,7 @@ public class RecipeVideoServiceImpl implements RecipeVideoService {
                 .map(Media::getUrl)
                 .filter(url -> url != null && !url.isBlank())
                 .map(String::trim)
-                .limit(MAX_PHOTOS_PER_SLIDE)
+                .limit(MAX_INTRO_PHOTOS)
                 .toList();
     }
 
@@ -298,9 +295,8 @@ public class RecipeVideoServiceImpl implements RecipeVideoService {
         }
         if (!recipe.description().isEmpty()) intro.append(endSentence(recipe.description()));
         String introNarration = intro.toString();
-        VideoPhotoEmbedder.Budget photoBudget = new VideoPhotoEmbedder.Budget(VideoPhotoEmbedder.RENDER_PHOTO_BUDGET);
         List<String> introPhotos = photoEmbedder.embed(recipe.photos(),
-                VideoSlides.INTRO_PHOTO_SIZE, VideoSlides.INTRO_PHOTO_SIZE, photoBudget);
+                VideoSlides.INTRO_PHOTO_SIZE, VideoSlides.INTRO_PHOTO_SIZE);
         scenes.add(new Scene(slides.intro(theme, recipe.category(), recipe.title(), recipe.description(),
                 introPhotos, photoSeconds(introNarration, introPhotos.size())), introNarration));
 
@@ -324,9 +320,7 @@ public class RecipeVideoServiceImpl implements RecipeVideoService {
         List<StepSnapshot> steps = recipe.steps();
         for (int i = 0; i < steps.size(); i++) {
             String icon = i < design.stepIcons().size() ? design.stepIcons().get(i) : "bowl";
-            List<String> stepPhotos = photoEmbedder.embed(steps.get(i).photos(),
-                    VideoSlides.STEP_PHOTO_WIDTH, VideoSlides.STEP_PHOTO_HEIGHT, photoBudget);
-            scenes.add(stepScene(theme, steps.get(i), i + 1, steps.size(), icon, stepPhotos));
+            scenes.add(stepScene(theme, steps.get(i), i + 1, steps.size(), icon));
         }
 
         scenes.add(new Scene(slides.outro(theme, recipe.title()),
@@ -350,8 +344,7 @@ public class RecipeVideoServiceImpl implements RecipeVideoService {
         }
     }
 
-    private Scene stepScene(VideoTheme theme, StepSnapshot step, int index, int total, String icon,
-                            List<String> photos) {
+    private Scene stepScene(VideoTheme theme, StepSnapshot step, int index, int total, String icon) {
         String type = step.type() == RecipeStepType.PREPARATION ? "CHUẨN BỊ" : "NẤU";
         StringBuilder narration = new StringBuilder("Bước ").append(index).append(", ").append(type.toLowerCase());
         List<String> badges = new ArrayList<>();
@@ -370,7 +363,7 @@ public class RecipeVideoServiceImpl implements RecipeVideoService {
         String stepNarration = narration.toString().trim();
         return new Scene(slides.step(theme, "BƯỚC " + index + " · " + type, index, total, step.instruction(),
                 step.ingredients(), step.tools(), badges, step.notes(), icon,
-                photos, photoSeconds(stepNarration, photos.size())), stepNarration);
+                List.of(), 0), stepNarration);
     }
 
     private Map<String, Object> buildEdit(List<Scene> scenes) {
@@ -490,7 +483,7 @@ public class RecipeVideoServiceImpl implements RecipeVideoService {
                                   List<VideoSlides.Row> tools, List<StepSnapshot> steps, List<String> photos) { }
 
     private record StepSnapshot(RecipeStepType type, Integer duration, String instruction, String notes,
-                                List<String> ingredients, List<String> tools, List<String> photos) { }
+                                List<String> ingredients, List<String> tools) { }
 
     private record Scene(Map<String, Object> asset, String narration) { }
 }
