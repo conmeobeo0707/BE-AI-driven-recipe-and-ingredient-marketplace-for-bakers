@@ -30,7 +30,9 @@ import com.manhnv.capstonebakerai.recipe.repository.RecipeRatingRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeRepository;
 import com.manhnv.capstonebakerai.recipe.service.RecipeInteractionService;
 import com.manhnv.capstonebakerai.testsupport.TestAuth;
+import com.manhnv.capstonebakerai.user.dto.UserSummaryResponse;
 import com.manhnv.capstonebakerai.user.entity.User;
+import com.manhnv.capstonebakerai.user.service.UserSummaryService;
 import com.manhnv.capstonebakerai.user.repository.UserRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -70,9 +72,10 @@ class RecipeSocialServicesUnitTest {
     private final CustomerRepository customerRepository = mock(CustomerRepository.class);
     private final ApplicationEventPublisher publisher = mock(ApplicationEventPublisher.class);
     private final RecipeInteractionService interactionService = mock(RecipeInteractionService.class);
+    private final UserSummaryService userSummaryService = mock(UserSummaryService.class);
 
     private final RecipeCommentServiceImpl commentService = new RecipeCommentServiceImpl(commentRepository, recipeRepository, userRepository, publisher);
-    private final RecipeRatingServiceImpl ratingService = new RecipeRatingServiceImpl(ratingRepository, recipeRepository, customerRepository, publisher, interactionService);
+    private final RecipeRatingServiceImpl ratingService = new RecipeRatingServiceImpl(ratingRepository, recipeRepository, customerRepository, publisher, interactionService, userSummaryService);
     private final RecipeBookmarkServiceImpl bookmarkService = new RecipeBookmarkServiceImpl(bookmarkRepository, recipeRepository, customerRepository, interactionService);
 
     private final Pageable pageable = PageRequest.of(0, 10);
@@ -544,6 +547,26 @@ class RecipeSocialServicesUnitTest {
         RecipeRating r1 = RecipeRating.builder().id(UUID.randomUUID()).recipe(recipeP).customer(customer).score(4).build();
         when(ratingRepository.findById(r1.getId())).thenReturn(Optional.of(r1));
         assertThat(ratingService.getById(r1.getId()).getScore()).isEqualTo(4);
+    }
+
+    @Test
+    void GetRatingsByRecipeId_IncludesRaterSummary() {
+        RecipeRating mine = RecipeRating.builder().id(UUID.randomUUID()).recipe(recipeP).customer(customer).score(4).build();
+        RecipeRating other = RecipeRating.builder().id(UUID.randomUUID()).recipe(recipeP).customer(otherCustomer).score(5).build();
+        when(ratingRepository.findByRecipe_Id(eq(recipeP.getId()), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(mine, other), pageable, 2));
+        UserSummaryResponse meSummary = new UserSummaryResponse(me.getUserId(), "Me", "https://img/me.png");
+        when(userSummaryService.getSummaries(java.util.Set.of(me.getUserId(), userB.getUserId())))
+                .thenReturn(java.util.Map.of(me.getUserId(), meSummary));
+
+        List<RecipeRatingResponse> content = ratingService.getByRecipeId(recipeP.getId(), null, pageable).getContent();
+
+        assertThat(content.get(0).getCustomerId()).isEqualTo(customer.getId());
+        assertThat(content.get(0).getUserId()).isEqualTo(me.getUserId());
+        assertThat(content.get(0).getUser()).isEqualTo(meSummary);
+        assertThat(content.get(1).getUserId()).isEqualTo(userB.getUserId());
+        assertThat(content.get(1).getUser()).isNull();
+        verify(userSummaryService).getSummaries(any());
     }
 
     @Test
