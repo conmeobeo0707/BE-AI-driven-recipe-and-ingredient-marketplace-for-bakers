@@ -50,7 +50,7 @@ public class CustomerProfileController {
     }
 
     @PutMapping("/allergens")
-    @Operation(summary = "Thay toàn bộ danh sách chất gây dị ứng", description = "allergenIds là tập UUID chất gây dị ứng Customer muốn có sau khi lưu (lấy từ GET /api/v1/allergens). Gửi [] để xóa tất cả. Chất mới thêm phải tồn tại và đang active, nếu không request bị từ chối (INVALID_ALLERGEN_SELECTION). Chất đã chọn từ trước vẫn được giữ dù Admin đã tắt. Danh sách hiện tại được thay hoàn toàn bằng danh sách mới; gợi ý công thức sẽ bỏ các món chứa những chất này.")
+    @Operation(summary = "Thay toàn bộ danh sách chất gây dị ứng", description = "allergenIds là tập UUID chất gây dị ứng Customer muốn có sau khi lưu (lấy từ GET /api/v1/allergens). Gửi [] để xóa tất cả; tối đa 20 chất, quá thì trả 400. Chất mới thêm phải tồn tại và đang active, nếu không request bị từ chối (INVALID_ALLERGEN_SELECTION). Chất đã chọn từ trước vẫn được giữ dù Admin đã tắt. Danh sách hiện tại được thay hoàn toàn bằng danh sách mới; gợi ý công thức sẽ bỏ các món chứa những chất này.")
     public ApiResponse<CustomerProfileResponse> updateAllergens(
             @Valid @RequestBody UpdateCustomerAllergensRequest request
     ) {

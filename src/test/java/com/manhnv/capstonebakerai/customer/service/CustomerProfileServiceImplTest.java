@@ -3,6 +3,7 @@ package com.manhnv.capstonebakerai.customer.service;
 import com.manhnv.capstonebakerai.allergen.dto.AllergenResponse;
 import com.manhnv.capstonebakerai.allergen.service.AllergenService;
 import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.common.exception.ErrorCode;
 import com.manhnv.capstonebakerai.customer.dto.request.UpdateCustomerAllergensRequest;
 import com.manhnv.capstonebakerai.customer.dto.request.UpdateCustomerHobbiesRequest;
 import com.manhnv.capstonebakerai.customer.dto.request.UpdateCustomerProfileRequest;
@@ -12,6 +13,7 @@ import com.manhnv.capstonebakerai.customer.entity.Customer;
 import com.manhnv.capstonebakerai.customer.entity.CustomerAllergen;
 import com.manhnv.capstonebakerai.customer.entity.CustomerHobby;
 import com.manhnv.capstonebakerai.customer.enums.SkillLevel;
+import com.manhnv.capstonebakerai.allergen.exception.AllergenErrorCode;
 import com.manhnv.capstonebakerai.customer.exception.CustomerErrorCode;
 import com.manhnv.capstonebakerai.customer.repository.CustomerAllergenRepository;
 import com.manhnv.capstonebakerai.customer.repository.CustomerHobbyRepository;
@@ -92,7 +94,7 @@ public class CustomerProfileServiceImplTest {
 
     // ---------- helpers ----------
 
-    private static void assertAppException(ThrowingCallable call, CustomerErrorCode errorCode) {
+    private static void assertAppException(ThrowingCallable call, ErrorCode errorCode) {
         assertThatThrownBy(call)
                 .isInstanceOf(AppException.class)
                 .extracting(exception -> ((AppException) exception).getErrorCode())
@@ -564,7 +566,7 @@ public class CustomerProfileServiceImplTest {
             when(allergenService.getActiveByIds(selection)).thenReturn(List.of(allergen(allergenMilk, "Milk")));
 
             assertAppException(() -> customerProfileService.updateAllergens(user.getUserId(),
-                    new UpdateCustomerAllergensRequest(selection)), CustomerErrorCode.INVALID_ALLERGEN_SELECTION);
+                    new UpdateCustomerAllergensRequest(selection)), AllergenErrorCode.INVALID_ALLERGEN_SELECTION);
             assertNothingChanged();
         }
 
@@ -576,7 +578,7 @@ public class CustomerProfileServiceImplTest {
             when(allergenService.getActiveByIds(selection)).thenReturn(List.of());
 
             assertAppException(() -> customerProfileService.updateAllergens(user.getUserId(),
-                    new UpdateCustomerAllergensRequest(selection)), CustomerErrorCode.INVALID_ALLERGEN_SELECTION);
+                    new UpdateCustomerAllergensRequest(selection)), AllergenErrorCode.INVALID_ALLERGEN_SELECTION);
             assertNothingChanged();
         }
 
@@ -636,7 +638,7 @@ public class CustomerProfileServiceImplTest {
             when(allergenService.getActiveByIds(Set.of(allergenMilk))).thenReturn(List.of());
 
             assertAppException(() -> customerProfileService.updateAllergens(user.getUserId(),
-                    new UpdateCustomerAllergensRequest(Set.of(allergenEgg, allergenMilk))), CustomerErrorCode.INVALID_ALLERGEN_SELECTION);
+                    new UpdateCustomerAllergensRequest(Set.of(allergenEgg, allergenMilk))), AllergenErrorCode.INVALID_ALLERGEN_SELECTION);
             assertNothingChanged();
         }
     }

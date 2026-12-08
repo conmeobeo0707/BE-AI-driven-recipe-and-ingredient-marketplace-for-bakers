@@ -1,6 +1,7 @@
 package com.manhnv.capstonebakerai.customer.service;
 
 import com.manhnv.capstonebakerai.allergen.dto.AllergenResponse;
+import com.manhnv.capstonebakerai.allergen.exception.AllergenErrorCode;
 import com.manhnv.capstonebakerai.allergen.service.AllergenService;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.customer.dto.response.CustomerProfileResponse;
@@ -111,7 +112,7 @@ public class CustomerProfileServiceImpl implements CustomerProfileService {
         Set<UUID> addedIds = new HashSet<>(allergenIds);
         addedIds.removeAll(currentAllergenIds(customer));
         if (allergenService.getActiveByIds(addedIds).size() != addedIds.size()) {
-            throw new AppException(CustomerErrorCode.INVALID_ALLERGEN_SELECTION);
+            throw new AppException(AllergenErrorCode.INVALID_ALLERGEN_SELECTION);
         }
 
         customerAllergenRepository.deleteAllByCustomerId(customer.getId());
