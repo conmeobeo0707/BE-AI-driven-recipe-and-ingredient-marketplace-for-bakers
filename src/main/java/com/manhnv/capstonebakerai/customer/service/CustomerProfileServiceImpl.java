@@ -1,14 +1,19 @@
 package com.manhnv.capstonebakerai.customer.service;
 
+import com.manhnv.capstonebakerai.allergen.dto.AllergenResponse;
+import com.manhnv.capstonebakerai.allergen.service.AllergenService;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.customer.dto.response.CustomerProfileResponse;
 import com.manhnv.capstonebakerai.customer.dto.response.CustomerPublicProfileResponse;
 import com.manhnv.capstonebakerai.hobby.dto.HobbyResponse;
+import com.manhnv.capstonebakerai.customer.dto.request.UpdateCustomerAllergensRequest;
 import com.manhnv.capstonebakerai.customer.dto.request.UpdateCustomerHobbiesRequest;
 import com.manhnv.capstonebakerai.customer.dto.request.UpdateCustomerProfileRequest;
 import com.manhnv.capstonebakerai.customer.entity.Customer;
+import com.manhnv.capstonebakerai.customer.entity.CustomerAllergen;
 import com.manhnv.capstonebakerai.customer.entity.CustomerHobby;
 import com.manhnv.capstonebakerai.customer.exception.CustomerErrorCode;
+import com.manhnv.capstonebakerai.customer.repository.CustomerAllergenRepository;
 import com.manhnv.capstonebakerai.customer.repository.CustomerHobbyRepository;
 import com.manhnv.capstonebakerai.customer.repository.CustomerRepository;
 import com.manhnv.capstonebakerai.recommendation.event.CustomerProfileChangedEvent;
@@ -30,16 +35,19 @@ public class CustomerProfileServiceImpl implements CustomerProfileService {
 
     private final CustomerRepository customerRepository;
     private final CustomerHobbyRepository customerHobbyRepository;
+    private final CustomerAllergenRepository customerAllergenRepository;
     private final HobbyService hobbyService;
+    private final AllergenService allergenService;
     private final ApplicationEventPublisher eventPublisher;
 
     @Override
     @Transactional(readOnly = true)
     public CustomerProfileResponse getProfile(UUID userId) {
         Customer customer = findCustomer(userId);
-        return toResponse(customer, selectedHobbies(customer));
+        return toResponse(customer, selectedHobbies(customer), selectedAllergens(customer));
     }
 
+    //public profile khong hien di ung
     @Override
     @Transactional(readOnly = true)
     public CustomerPublicProfileResponse getPublicProfileByUserId(UUID userId) {
@@ -65,7 +73,7 @@ public class CustomerProfileServiceImpl implements CustomerProfileService {
         customer.setSkillLevel(request.skillLevel());
         Customer savedCustomer = customerRepository.save(customer);
         eventPublisher.publishEvent(new CustomerProfileChangedEvent(savedCustomer.getId()));
-        return toResponse(savedCustomer, selectedHobbies(savedCustomer));
+        return toResponse(savedCustomer, selectedHobbies(savedCustomer), selectedAllergens(savedCustomer));
     }
 
     @Override
@@ -89,7 +97,32 @@ public class CustomerProfileServiceImpl implements CustomerProfileService {
         customerHobbyRepository.saveAll(customerHobbies);
         eventPublisher.publishEvent(new CustomerProfileChangedEvent(customer.getId()));
 
-        return toResponse(customer, hobbyService.getByIds(hobbyIds));
+        return toResponse(customer, hobbyService.getByIds(hobbyIds), selectedAllergens(customer));
+    }
+
+    @Override
+    @Transactional
+    public CustomerProfileResponse updateAllergens(UUID userId, UpdateCustomerAllergensRequest request) {
+        Customer customer = findCustomer(userId);
+        Set<UUID> allergenIds = request.allergenIds();
+
+        // Same rule as hobbies: only newly added allergens must exist and be active, so an
+        // allergen an Admin turned off is never dropped from a customer silently.
+        Set<UUID> addedIds = new HashSet<>(allergenIds);
+        addedIds.removeAll(currentAllergenIds(customer));
+        if (allergenService.getActiveByIds(addedIds).size() != addedIds.size()) {
+            throw new AppException(CustomerErrorCode.INVALID_ALLERGEN_SELECTION);
+        }
+
+        customerAllergenRepository.deleteAllByCustomerId(customer.getId());
+        List<CustomerAllergen> customerAllergens = allergenIds.stream()
+                .map(allergenId -> new CustomerAllergen(customer.getId(), allergenId))
+                .toList();
+        customerAllergenRepository.saveAll(customerAllergens);
+        // Recommendations must stop suggesting recipes with these allergens right away.
+        eventPublisher.publishEvent(new CustomerProfileChangedEvent(customer.getId()));
+
+        return toResponse(customer, selectedHobbies(customer), allergenService.getByIds(allergenIds));
     }
 
     private Customer findCustomer(UUID userId) {
@@ -108,12 +141,25 @@ public class CustomerProfileServiceImpl implements CustomerProfileService {
                 .collect(Collectors.toSet());
     }
 
-    private CustomerProfileResponse toResponse(Customer customer, List<HobbyResponse> hobbies) {
+    private List<AllergenResponse> selectedAllergens(Customer customer) {
+        return allergenService.getByIds(currentAllergenIds(customer));
+    }
+
+    private Set<UUID> currentAllergenIds(Customer customer) {
+        return customerAllergenRepository.findAllByCustomerId(customer.getId())
+                .stream()
+                .map(CustomerAllergen::getAllergenId)
+                .collect(Collectors.toSet());
+    }
+
+    private CustomerProfileResponse toResponse(Customer customer, List<HobbyResponse> hobbies,
+                                               List<AllergenResponse> allergens) {
         return new CustomerProfileResponse(
                 customer.getId(),
                 customer.getSkillLevel(),
                 customer.isConfirmed(),
-                hobbies
+                hobbies,
+                allergens
         );
     }
 }

@@ -3,6 +3,7 @@ package com.manhnv.capstonebakerai.customer.controller;
 import com.manhnv.capstonebakerai.common.response.ApiResponse;
 import com.manhnv.capstonebakerai.common.security.SecurityUtils;
 import com.manhnv.capstonebakerai.customer.dto.response.CustomerProfileResponse;
+import com.manhnv.capstonebakerai.customer.dto.request.UpdateCustomerAllergensRequest;
 import com.manhnv.capstonebakerai.customer.dto.request.UpdateCustomerHobbiesRequest;
 import com.manhnv.capstonebakerai.customer.dto.request.UpdateCustomerProfileRequest;
 import com.manhnv.capstonebakerai.customer.service.CustomerProfileService;
@@ -25,7 +26,7 @@ public class CustomerProfileController {
     private final CustomerProfileService customerProfileService;
 
     @GetMapping
-    @Operation(summary = "Lấy hồ sơ Customer", description = "Trả về skillLevel, trạng thái emailVerified và hobbies hiện tại. skillLevel có thể null; hobbies luôn là danh sách, có thể rỗng.")
+    @Operation(summary = "Lấy hồ sơ Customer", description = "Trả về skillLevel, trạng thái emailVerified, hobbies và allergens hiện tại. skillLevel có thể null; hobbies và allergens luôn là danh sách, có thể rỗng.")
     public ApiResponse<CustomerProfileResponse> getProfile() {
         return ApiResponse.success(customerProfileService.getProfile(SecurityUtils.getCurrentUserId()));
     }
@@ -45,6 +46,15 @@ public class CustomerProfileController {
             @Valid @RequestBody UpdateCustomerHobbiesRequest request
     ) {
         return ApiResponse.success(customerProfileService.updateHobbies(
+                SecurityUtils.getCurrentUserId(), request));
+    }
+
+    @PutMapping("/allergens")
+    @Operation(summary = "Thay toàn bộ danh sách chất gây dị ứng", description = "allergenIds là tập UUID chất gây dị ứng Customer muốn có sau khi lưu (lấy từ GET /api/v1/allergens). Gửi [] để xóa tất cả. Chất mới thêm phải tồn tại và đang active, nếu không request bị từ chối (INVALID_ALLERGEN_SELECTION). Chất đã chọn từ trước vẫn được giữ dù Admin đã tắt. Danh sách hiện tại được thay hoàn toàn bằng danh sách mới; gợi ý công thức sẽ bỏ các món chứa những chất này.")
+    public ApiResponse<CustomerProfileResponse> updateAllergens(
+            @Valid @RequestBody UpdateCustomerAllergensRequest request
+    ) {
+        return ApiResponse.success(customerProfileService.updateAllergens(
                 SecurityUtils.getCurrentUserId(), request));
     }
 }
