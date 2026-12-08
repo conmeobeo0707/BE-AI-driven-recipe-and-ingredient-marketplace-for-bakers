@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.recipe.service.impl;
 
+import com.manhnv.capstonebakerai.allergen.dto.AllergenResponse;
+import com.manhnv.capstonebakerai.allergen.service.IngredientAllergenService;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.recipe.dto.request.ApproveCatalogItemRequest;
 import com.manhnv.capstonebakerai.recipe.dto.request.IngredientRequest;
@@ -25,6 +27,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
@@ -36,10 +39,12 @@ public class IngredientServiceImpl implements IngredientService {
     private final RecipeIngredientRepository recipeIngredientRepository;
     private final IngredientAliasService aliasService;
     private final IngredientNormalizer normalizer;
+    private final IngredientAllergenService ingredientAllergenService;
 
     @Override
     @Transactional(readOnly = true)
-    public PageResponse<IngredientResponse> getAll(CatalogStatus requestedStatus, String search, Pageable pageable) {
+    public PageResponse<IngredientResponse> getAll(CatalogStatus requestedStatus, String search, UUID allergenId,
+                                                   boolean missingAllergenInfo, Pageable pageable) {
         CatalogStatus status = CatalogStatusGuard.viewableStatus(requestedStatus);
         Pageable validatedPageable = PageRequest.of(
                 pageable.getPageNumber(),
@@ -47,15 +52,25 @@ public class IngredientServiceImpl implements IngredientService {
                 pageable.getSort()
         );
 
-        Page<Ingredient> page = (search != null && !search.isBlank())
-                ? repository.findByStatusAndNameContainingIgnoreCase(status, search.trim(), validatedPageable)
-                : repository.findByStatus(status, validatedPageable);
+        boolean hasSearch = search != null && !search.isBlank();
+        Page<Ingredient> page;
+        if (missingAllergenInfo) {
+            page = repository.findByStatusWithoutAllergens(status, namePattern(search), validatedPageable);
+        } else if (allergenId != null) {
+            page = repository.findByStatusAndAllergen(status, namePattern(search), allergenId, validatedPageable);
+        } else if (hasSearch) {
+            page = repository.findByStatusAndNameContainingIgnoreCase(status, search.trim(), validatedPageable);
+        } else {
+            page = repository.findByStatus(status, validatedPageable);
+        }
 
-        Map<UUID, Long> counts = CatalogStatusGuard.toCountMap(recipeIngredientRepository.countByIngredientIds(
-                page.getContent().stream().map(Ingredient::getId).toList()));
+        List<UUID> ids = page.getContent().stream().map(Ingredient::getId).toList();
+        Map<UUID, Long> counts = CatalogStatusGuard.toCountMap(recipeIngredientRepository.countByIngredientIds(ids));
+        Map<UUID, List<AllergenResponse>> allergens = ingredientAllergenService.getByIngredientIds(ids);
         List<IngredientResponse> list = page.getContent().stream().map(ingredient -> {
             IngredientResponse response = IngredientMapper.toDTO(ingredient);
             response.setUsageCount(counts.getOrDefault(ingredient.getId(), 0L));
+            response.setAllergens(allergens.getOrDefault(ingredient.getId(), List.of()));
             return response;
         }).toList();
 
@@ -98,6 +113,9 @@ public class IngredientServiceImpl implements IngredientService {
         entity.setStatus(CatalogStatus.PUBLISHED);
         Ingredient saved = save(entity);
         aliasService.addAll(saved, request.getAliases());
+        if (request.getAllergenIds() != null) {
+            ingredientAllergenService.replace(saved.getId(), request.getAllergenIds());
+        }
         return detailed(saved);
     }
 
@@ -107,7 +125,11 @@ public class IngredientServiceImpl implements IngredientService {
         aliasService.lockNameRegistry();
         Ingredient existing = find(id);
         rename(existing, aliasService.validName(request.getName()));
-        return detailed(save(existing));
+        Ingredient saved = save(existing);
+        if (request.getAllergenIds() != null) {
+            ingredientAllergenService.replace(saved.getId(), request.getAllergenIds());
+        }
+        return detailed(saved);
     }
 
     @Override
@@ -132,7 +154,19 @@ public class IngredientServiceImpl implements IngredientService {
         if (!recipeIngredientRepository.countByIngredientIds(List.of(id)).isEmpty()) {
             throw new AppException(IngredientAliasErrorCode.INGREDIENT_IN_USE);
         }
+        ingredientAllergenService.removeAll(id);
         repository.delete(ingredient);
+    }
+
+    private static String namePattern(String search) {
+        if (search == null || search.isBlank()) {
+            return "%";
+        }
+        String escaped = search.trim().toLowerCase(Locale.ROOT)
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
+        return "%" + escaped + "%";
     }
 
     private void rename(Ingredient ingredient, String name) {
@@ -166,6 +200,7 @@ public class IngredientServiceImpl implements IngredientService {
                 recipeIngredientRepository.countByIngredientIds(List.of(ingredient.getId())))
                 .getOrDefault(ingredient.getId(), 0L));
         response.setAliases(aliasService.getAliases(ingredient.getId()));
+        response.setAllergens(ingredientAllergenService.getByIngredientId(ingredient.getId()));
         return response;
     }
 }

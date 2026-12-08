@@ -16,5 +16,7 @@ public interface IngredientService {
     IngredientResponse approve(UUID id, ApproveCatalogItemRequest request);
     void delete(UUID id);
 
-    PageResponse<IngredientResponse> getAll(CatalogStatus status, String search, Pageable pageable);
+    // missingAllergenInfo wins over allergenId: it lists ingredients with no allergen tagged at all.
+    PageResponse<IngredientResponse> getAll(CatalogStatus status, String search, UUID allergenId,
+                                            boolean missingAllergenInfo, Pageable pageable);
 }

@@ -38,19 +38,23 @@ public class IngredientController {
 
     @Operation(summary = "Lấy tất cả ingredients", description = """
             status mặc định PUBLISHED. status=AI_GENERATED là danh sách chờ duyệt, chỉ ADMIN/MANAGER/BAKER_STAFF xem được.
-            usageCount là số dòng nguyên liệu công thức đang dùng ingredient.
+            usageCount là số dòng nguyên liệu công thức đang dùng ingredient; allergens là các chất gây dị ứng đã gắn.
+            allergenId: chỉ lấy nguyên liệu có chứa chất đó. missingAllergenInfo=true: chỉ lấy nguyên liệu chưa gắn
+            chất nào (để Baker Staff bổ sung); khi bật thì allergenId bị bỏ qua.
             """)
     @GetMapping
     public ResponseEntity<ApiResponse<PageResponse<IngredientResponse>>> getAll(
             @RequestParam(value = "status", required = false) CatalogStatus status,
             @RequestParam(value = "search", required = false) String search,
+            @RequestParam(value = "allergenId", required = false) UUID allergenId,
+            @RequestParam(value = "missingAllergenInfo", defaultValue = "false") boolean missingAllergenInfo,
             @ParameterObject
             @PageableDefault(page = 0, size = 10)
             @SortDefault.SortDefaults({
                     @SortDefault(sort = "name", direction = Sort.Direction.ASC)
             }) Pageable pageable) {
 
-        PageResponse<IngredientResponse> resp = ingredientService.getAll(status, search, pageable);
+        PageResponse<IngredientResponse> resp = ingredientService.getAll(status, search, allergenId, missingAllergenInfo, pageable);
         return ResponseEntity.ok(ApiResponse.success(resp));
     }
 
@@ -60,7 +64,7 @@ public class IngredientController {
         return ResponseEntity.ok(ApiResponse.success(ingredientService.getById(ingredientId)));
     }
 
-    @Operation(summary = "Tạo ingredient mới", description = "Request body: name bắt buộc; unit nằm ở recipe ingredient.")
+    @Operation(summary = "Tạo ingredient mới", description = "Request body: name bắt buộc; unit nằm ở recipe ingredient. allergenIds tùy chọn: các chất gây dị ứng đang active mà nguyên liệu chứa.")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'BAKER_STAFF')")
     @PostMapping
     public ResponseEntity<ApiResponse<IngredientResponse>> create(@Valid @RequestBody IngredientRequest request) {
@@ -88,7 +92,7 @@ public class IngredientController {
         return ResponseEntity.ok(ApiResponse.success(ingredientExcelService.importFile(file, dryRun)));
     }
 
-    @Operation(summary = "Cập nhật ingredient", description = "Request body: name bắt buộc; unit nằm ở recipe ingredient. Đây là cập nhật toàn bộ, không phải partial update.")
+    @Operation(summary = "Cập nhật ingredient", description = "Request body: name bắt buộc; unit nằm ở recipe ingredient. allergenIds: null giữ nguyên, [] xóa hết, danh sách thì thay toàn bộ; chất mới gắn phải đang active, chất đã gắn từ trước được giữ dù Admin đã tắt (INVALID_ALLERGEN_SELECTION nếu sai).")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'BAKER_STAFF')")
     @PutMapping("/{ingredientId}")
     public ResponseEntity<ApiResponse<IngredientResponse>> update(@PathVariable UUID ingredientId,
