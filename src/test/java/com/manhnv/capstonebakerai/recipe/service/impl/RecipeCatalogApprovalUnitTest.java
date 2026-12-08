@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.recipe.service.impl;
 
+import com.manhnv.capstonebakerai.allergen.service.IngredientAllergenService;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.common.exception.CommonErrorCode;
 import com.manhnv.capstonebakerai.common.exception.ErrorCode;
@@ -71,9 +72,11 @@ class RecipeCatalogApprovalUnitTest {
     private final MeasurementUnitRepository unitRepository = mock(MeasurementUnitRepository.class);
     private final MeasurementUnitAliasRepository unitAliasRepository = mock(MeasurementUnitAliasRepository.class);
     private final IngredientNormalizer normalizer = new IngredientNormalizer();
+    private final IngredientAllergenService ingredientAllergenService = mock(IngredientAllergenService.class);
 
     private final IngredientServiceImpl ingredientService = new IngredientServiceImpl(ingredientRepository, recipeIngredientRepository,
-            new IngredientAliasService(ingredientAliasRepository, ingredientRepository, normalizer), normalizer);
+            new IngredientAliasService(ingredientAliasRepository, ingredientRepository, normalizer), normalizer,
+            ingredientAllergenService);
     private final ToolServiceImpl toolService = new ToolServiceImpl(toolRepository, recipeToolRepository, normalizer);
     private final MeasurementUnitAliasService unitAliasService = new MeasurementUnitAliasService(unitAliasRepository, unitRepository, normalizer);
     private final MeasurementUnitService unitService = new MeasurementUnitService(unitRepository, unitAliasService,
@@ -160,13 +163,13 @@ class RecipeCatalogApprovalUnitTest {
     void GetAllIngredients_UTCID05() {
         TestAuth.login(UUID.randomUUID(), "ROLE_BAKER_STAFF");
         when(ingredientRepository.findByStatus(eq(CatalogStatus.AI_GENERATED), any())).thenReturn(new PageImpl<>(List.of(matcha), pageable, 1));
-        assertThat(ingredientService.getAll(CatalogStatus.AI_GENERATED, null, pageable).getContent())
+        assertThat(ingredientService.getAll(CatalogStatus.AI_GENERATED, null, null, false, pageable).getContent())
                 .extracting(IngredientResponse::getStatus).containsExactly(CatalogStatus.AI_GENERATED);
     }
 
     @Test
     void GetAllIngredients_UTCID06() {
-        assertCode(() -> ingredientService.getAll(CatalogStatus.AI_GENERATED, null, pageable), RecipeCatalogErrorCode.STATUS_FORBIDDEN);
+        assertCode(() -> ingredientService.getAll(CatalogStatus.AI_GENERATED, null, null, false, pageable), RecipeCatalogErrorCode.STATUS_FORBIDDEN);
         verify(ingredientRepository, never()).findByStatus(any(), any());
     }
 
@@ -174,7 +177,7 @@ class RecipeCatalogApprovalUnitTest {
     void GetAllIngredients_UTCID07() {
         when(ingredientRepository.findByStatus(eq(CatalogStatus.PUBLISHED), any())).thenReturn(new PageImpl<>(List.of(flour), pageable, 1));
         when(recipeIngredientRepository.countByIngredientIds(anyCollection())).thenReturn(usage(flour.getId(), 7));
-        PageResponse<IngredientResponse> result = ingredientService.getAll(null, null, pageable);
+        PageResponse<IngredientResponse> result = ingredientService.getAll(null, null, null, false, pageable);
         assertThat(result.getContent().get(0).getUsageCount()).isEqualTo(7);
         assertThat(result.isHasNext()).isFalse();
     }
@@ -224,7 +227,7 @@ class RecipeCatalogApprovalUnitTest {
 
     @Test
     void CreateIngredient_UTCID09() {
-        IngredientResponse response = ingredientService.create(new IngredientRequest("bot tra xanh", null));
+        IngredientResponse response = ingredientService.create(new IngredientRequest("bot tra xanh", null, null));
         assertThat(response.getId()).isEqualTo(matcha.getId());
         assertThat(response.getStatus()).isEqualTo(CatalogStatus.PUBLISHED);
         assertThat(matcha.getName()).isEqualTo("bot tra xanh");

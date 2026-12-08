@@ -1,5 +1,8 @@
 package com.manhnv.capstonebakerai.recipe.service.impl;
 
+import com.manhnv.capstonebakerai.allergen.dto.AllergenResponse;
+import com.manhnv.capstonebakerai.allergen.exception.AllergenErrorCode;
+import com.manhnv.capstonebakerai.allergen.service.IngredientAllergenService;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.common.exception.ErrorCode;
 import com.manhnv.capstonebakerai.recipe.dto.request.IngredientRequest;
@@ -34,6 +37,7 @@ import org.springframework.data.domain.Pageable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 
@@ -42,6 +46,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -54,13 +60,15 @@ class RecipeCatalogServicesUnitTest {
     private final IngredientRepository ingredientRepository = mock(IngredientRepository.class);
     private final IngredientAliasRepository aliasRepository = mock(IngredientAliasRepository.class);
     private final IngredientNormalizer normalizer = new IngredientNormalizer();
+    private final IngredientAllergenService ingredientAllergenService = mock(IngredientAllergenService.class);
     private final RecipeToolRepository recipeToolRepository = mock(RecipeToolRepository.class);
     private final RecipeIngredientRepository recipeIngredientRepository = mock(RecipeIngredientRepository.class);
 
     private final RecipeCategoryServiceImpl categoryService = new RecipeCategoryServiceImpl(categoryRepository);
     private final ToolServiceImpl toolService = new ToolServiceImpl(toolRepository, recipeToolRepository, normalizer);
     private final IngredientServiceImpl ingredientService = new IngredientServiceImpl(ingredientRepository, recipeIngredientRepository,
-            new IngredientAliasService(aliasRepository, ingredientRepository, normalizer), normalizer);
+            new IngredientAliasService(aliasRepository, ingredientRepository, normalizer), normalizer,
+            ingredientAllergenService);
 
     private final Pageable pageable = PageRequest.of(0, 10);
     private final RecipeCategory c1 = RecipeCategory.builder().id(UUID.randomUUID()).name("Bánh ngọt").build();
@@ -378,26 +386,26 @@ class RecipeCatalogServicesUnitTest {
     @Test
     void GetAllIngredients_UTCID01() {
         when(ingredientRepository.findByStatus(eq(CatalogStatus.PUBLISHED), any(Pageable.class))).thenReturn(ingredients(3));
-        assertThat(ingredientService.getAll(null, null, pageable).getContent()).hasSize(3);
+        assertThat(ingredientService.getAll(null, null, null, false, pageable).getContent()).hasSize(3);
     }
 
     @Test
     void GetAllIngredients_UTCID02() {
         when(ingredientRepository.findByStatusAndNameContainingIgnoreCase(eq(CatalogStatus.PUBLISHED), eq("bột"), any())).thenReturn(ingredients(1));
-        assertThat(ingredientService.getAll(null, "bột", pageable).getContent()).hasSize(1);
+        assertThat(ingredientService.getAll(null, "bột", null, false, pageable).getContent()).hasSize(1);
     }
 
     @Test
     void GetAllIngredients_UTCID03() {
         when(ingredientRepository.findByStatus(eq(CatalogStatus.PUBLISHED), any(Pageable.class))).thenReturn(ingredients(3));
-        assertThat(ingredientService.getAll(null, " ", pageable).getContent()).hasSize(3);
+        assertThat(ingredientService.getAll(null, " ", null, false, pageable).getContent()).hasSize(3);
         verify(ingredientRepository, never()).findByStatusAndNameContainingIgnoreCase(any(), any(), any());
     }
 
     @Test
     void GetAllIngredients_UTCID04() {
         when(ingredientRepository.findByStatusAndNameContainingIgnoreCase(eq(CatalogStatus.PUBLISHED), eq("phô mai"), any())).thenReturn(ingredients(0));
-        assertThat(ingredientService.getAll(null, "phô mai", pageable).getContent()).isEmpty();
+        assertThat(ingredientService.getAll(null, "phô mai", null, false, pageable).getContent()).isEmpty();
     }
 
     @Test
@@ -416,7 +424,7 @@ class RecipeCatalogServicesUnitTest {
     }
 
     private IngredientRequest ingredient(String name, List<SaveIngredientAliasRequest> aliases) {
-        return new IngredientRequest(name, aliases);
+        return new IngredientRequest(name, aliases, null);
     }
 
     @Test
@@ -521,5 +529,83 @@ class RecipeCatalogServicesUnitTest {
                 .thenReturn(List.<Object[]>of(new Object[]{i1.getId(), 50L}));
         assertCode(() -> ingredientService.delete(i1.getId()), IngredientAliasErrorCode.INGREDIENT_IN_USE);
         verify(ingredientRepository, never()).delete(any());
+    }
+
+    // ---------- allergens of an ingredient ----------
+
+    private final AllergenResponse gluten = new AllergenResponse(UUID.randomUUID(), "Gluten", null, true);
+    private final AllergenResponse milk = new AllergenResponse(UUID.randomUUID(), "Sữa", null, true);
+
+    private IngredientRequest ingredientWithAllergens(String name, Set<UUID> allergenIds) {
+        return new IngredientRequest(name, null, allergenIds);
+    }
+
+    @Test
+    void CreateIngredient_UTCID09() {
+        when(ingredientAllergenService.getByIngredientId(any())).thenReturn(List.of(gluten, milk));
+
+        IngredientResponse response = ingredientService.create(ingredientWithAllergens("Bánh quy bơ", Set.of(gluten.id(), milk.id())));
+
+        verify(ingredientAllergenService).replace(response.getId(), Set.of(gluten.id(), milk.id()));
+        assertThat(response.getAllergens()).containsExactly(gluten, milk);
+    }
+
+    @Test
+    void CreateIngredient_UTCID10() {
+        doThrow(new AppException(AllergenErrorCode.INVALID_ALLERGEN_SELECTION))
+                .when(ingredientAllergenService).replace(any(), any());
+
+        assertCode(() -> ingredientService.create(ingredientWithAllergens("Bánh quy bơ", Set.of(UUID.randomUUID()))),
+                AllergenErrorCode.INVALID_ALLERGEN_SELECTION);
+    }
+
+    @Test
+    void UpdateIngredient_UTCID06() {
+        when(ingredientAllergenService.getByIngredientId(i1.getId())).thenReturn(List.of(gluten));
+
+        IngredientResponse response = ingredientService.update(i1.getId(), ingredientWithAllergens("Bột mì", null));
+
+        verify(ingredientAllergenService, never()).replace(any(), any());
+        assertThat(response.getAllergens()).containsExactly(gluten);
+    }
+
+    @Test
+    void UpdateIngredient_UTCID07() {
+        ingredientService.update(i1.getId(), ingredientWithAllergens("Bột mì", Set.of()));
+
+        verify(ingredientAllergenService).replace(i1.getId(), Set.of());
+    }
+
+    @Test
+    void DeleteIngredient_UTCID04() {
+        ingredientService.delete(i2.getId());
+
+        var order = inOrder(ingredientAllergenService, ingredientRepository);
+        order.verify(ingredientAllergenService).removeAll(i2.getId());
+        order.verify(ingredientRepository).delete(i2);
+    }
+
+    @Test
+    void GetAllIngredients_UTCID05() {
+        Page<Ingredient> page = ingredients(2);
+        Ingredient first = page.getContent().get(0);
+        when(ingredientRepository.findByStatusAndAllergen(eq(CatalogStatus.PUBLISHED), eq("%bơ\\_50\\%%"), eq(gluten.id()), any()))
+                .thenReturn(page);
+        when(ingredientAllergenService.getByIngredientIds(List.of(first.getId(), page.getContent().get(1).getId())))
+                .thenReturn(java.util.Map.of(first.getId(), List.of(gluten)));
+
+        List<IngredientResponse> content = ingredientService.getAll(null, " Bơ_50% ", gluten.id(), false, pageable).getContent();
+
+        assertThat(content.get(0).getAllergens()).containsExactly(gluten);
+        assertThat(content.get(1).getAllergens()).isEmpty();
+        verify(ingredientRepository, never()).findByStatusAndNameContainingIgnoreCase(any(), any(), any());
+    }
+
+    @Test
+    void GetAllIngredients_UTCID06() {
+        when(ingredientRepository.findByStatusWithoutAllergens(eq(CatalogStatus.PUBLISHED), eq("%"), any())).thenReturn(ingredients(3));
+
+        assertThat(ingredientService.getAll(null, null, gluten.id(), true, pageable).getContent()).hasSize(3);
+        verify(ingredientRepository, never()).findByStatusAndAllergen(any(), any(), any(), any());
     }
 }

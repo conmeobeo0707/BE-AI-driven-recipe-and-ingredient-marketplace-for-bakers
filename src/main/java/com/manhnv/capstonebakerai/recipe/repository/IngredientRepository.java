@@ -19,6 +19,20 @@ public interface IngredientRepository extends JpaRepository<Ingredient, UUID> {
 
     Page<Ingredient> findByStatusAndNameContainingIgnoreCase(CatalogStatus status, String name, Pageable pageable);
 
+    // namePattern is a lower-case LIKE pattern with \ escaping, "%" for no name filter.
+    @Query("SELECT i FROM Ingredient i WHERE i.status = :status AND lower(i.name) LIKE :namePattern ESCAPE '\\' "
+            + "AND EXISTS (SELECT 1 FROM IngredientAllergen ia WHERE ia.ingredientId = i.id AND ia.allergenId = :allergenId)")
+    Page<Ingredient> findByStatusAndAllergen(@Param("status") CatalogStatus status,
+                                             @Param("namePattern") String namePattern,
+                                             @Param("allergenId") UUID allergenId,
+                                             Pageable pageable);
+
+    @Query("SELECT i FROM Ingredient i WHERE i.status = :status AND lower(i.name) LIKE :namePattern ESCAPE '\\' "
+            + "AND NOT EXISTS (SELECT 1 FROM IngredientAllergen ia WHERE ia.ingredientId = i.id)")
+    Page<Ingredient> findByStatusWithoutAllergens(@Param("status") CatalogStatus status,
+                                                  @Param("namePattern") String namePattern,
+                                                  Pageable pageable);
+
     List<Ingredient> findAllByOrderByNameAscIdAsc();
 
     List<Ingredient> findAllByStatusOrderByNameAscIdAsc(CatalogStatus status);

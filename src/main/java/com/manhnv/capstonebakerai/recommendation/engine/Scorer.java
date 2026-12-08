@@ -15,7 +15,8 @@ import java.util.*;
 //   collaborative - "people who liked what you liked also liked this" (collaborative filtering)
 //   quality       - rating and popularity
 // score = sum of weight x feature; the weights are the active trained model's or the defaults.
-// Bookmarked/rated recipes are skipped, and at most 3 recipes per category are shown.
+// Bookmarked/rated recipes and recipes with one of the customer's allergens are skipped,
+// and at most 3 recipes per category are shown.
 @Component
 public class Scorer {
 
@@ -39,10 +40,12 @@ public class Scorer {
         return new Context(snapshot, stats, customer, taste, stats.collaborative(customer.id(), taste.recentLikes()), now);
     }
 
-    // Published recipes that existed at that moment and that the customer has not bookmarked or rated.
+    // Published recipes that existed at that moment, that the customer has not bookmarked or rated
+    // and that contain none of the customer's allergens.
     public List<RecipeItem> candidates(Context context) {
         return context.snapshot().recipes().stream()
                 .filter(recipe -> !context.taste().excludedRecipes().contains(recipe.id()))
+                .filter(context.customer()::canEat)
                 .filter(recipe -> recipe.createdAt() == null || recipe.createdAt().isBefore(context.now()))
                 .toList();
     }

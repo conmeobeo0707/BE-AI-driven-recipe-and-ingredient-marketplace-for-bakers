@@ -8,6 +8,8 @@ import jakarta.validation.constraints.Size;
 import lombok.*;
 
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 
 
 @Setter
@@ -22,4 +24,9 @@ public class IngredientRequest {
     @Valid
     @Size(max = 20)
     private List<SaveIngredientAliasRequest> aliases;
+
+    @Schema(description = "UUID các chất gây dị ứng nguyên liệu chứa (từ GET /api/v1/allergens). "
+            + "null: giữ nguyên; []: xóa hết. Chất mới gắn phải đang active.")
+    @Size(max = 20)
+    private Set<UUID> allergenIds;
 }

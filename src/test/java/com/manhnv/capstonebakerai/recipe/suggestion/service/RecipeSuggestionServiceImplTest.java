@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.recipe.suggestion.service;
 
+import com.manhnv.capstonebakerai.allergen.dto.AllergenResponse;
+import com.manhnv.capstonebakerai.allergen.service.AllergenWarningHelper;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.common.exception.ErrorCode;
 import com.manhnv.capstonebakerai.customer.entity.Customer;
@@ -49,6 +51,7 @@ public class RecipeSuggestionServiceImplTest {
     @Mock CustomerRepository customerRepository;
     @Mock IngredientRepository ingredientRepository;
     @Mock RecipeRepository recipeRepository;
+    @Mock AllergenWarningHelper allergenWarningHelper;
 
     @InjectMocks RecipeSuggestionServiceImpl recipeSuggestionService;
 
@@ -308,5 +311,71 @@ public class RecipeSuggestionServiceImplTest {
         assertAppException(() -> recipeSuggestionService.suggest(List.of(flour.getId(), UUID.randomUUID()), null),
                 RecipeSuggestionErrorCode.INVALID_INGREDIENT_SELECTION);
         verifyNoInteractions(recipeRepository);
+    }
+
+    // ---------- allergens (warning only) ----------
+
+    private final AllergenResponse gluten = new AllergenResponse(UUID.randomUUID(), "Gluten", null, true);
+    private final AllergenResponse dairy = new AllergenResponse(UUID.randomUUID(), "Sữa", null, true);
+
+    private void givenAllergens(Map<UUID, List<AllergenResponse>> byIngredient, Set<UUID> mine) {
+        when(allergenWarningHelper.byIngredient(any())).thenReturn(byIngredient);
+        when(allergenWarningHelper.customerAllergenIds(any())).thenReturn(mine);
+    }
+
+    // UTCID16
+    @Test
+    void suggest_missingIngredientWithMyAllergen_shouldWarnButKeepTheRecipe() {
+        givenCustomer();
+        givenSharedIngredients(flour, sugar);
+        Recipe cookie = recipe("Bánh quy bơ", flour, sugar, butter);
+        givenPublishedRecipes(cookie);
+        givenAllergens(Map.of(flour.getId(), List.of(gluten), butter.getId(), List.of(dairy)), Set.of(dairy.id()));
+
+        RecipeSuggestionResponse response = recipeSuggestionService.suggest(ids(flour, sugar), null);
+
+        RecipeSuggestionItem item = response.recipes().get(0);
+        assertThat(item.title()).isEqualTo("Bánh quy bơ");
+        assertThat(item.allergens()).containsExactly(gluten, dairy);
+        assertThat(item.myAllergenWarnings()).containsExactly(dairy);
+        assertThat(response.selectedIngredients()).allSatisfy(selected -> assertThat(selected.myAllergenWarnings()).isEmpty());
+        assertThat(response.warnings()).containsExactly(COVERAGE_WARNING,
+                "1 suggested recipe(s) contain your allergens; see myAllergenWarnings.");
+    }
+
+    // UTCID17
+    @Test
+    void suggest_selectedIngredientWithMyAllergen_shouldWarnAboutTheIngredient() {
+        givenCustomer();
+        givenSharedIngredients(butter, sugar);
+        givenPublishedRecipes(recipe("Kẹo đường", sugar));
+        givenAllergens(Map.of(butter.getId(), List.of(dairy)), Set.of(dairy.id()));
+
+        RecipeSuggestionResponse response = recipeSuggestionService.suggest(ids(butter, sugar), null);
+
+        RecipeSuggestionResponse.SelectedIngredient selectedButter = response.selectedIngredients().get(0);
+        assertThat(selectedButter.allergens()).containsExactly(dairy);
+        assertThat(selectedButter.myAllergenWarnings()).containsExactly(dairy);
+        assertThat(response.selectedIngredients().get(1).allergens()).isEmpty();
+        assertThat(response.recipes()).singleElement()
+                .satisfies(item -> assertThat(item.myAllergenWarnings()).isEmpty());
+        assertThat(response.warnings()).containsExactly(COVERAGE_WARNING,
+                "Selected ingredient \"Bơ\" contains your allergens: Sữa.");
+    }
+
+    // UTCID18
+    @Test
+    void suggest_customerWithoutAllergens_shouldListAllergensWithoutWarnings() {
+        givenCustomer();
+        givenSharedIngredients(flour, butter);
+        givenPublishedRecipes(recipe("Bánh quy bơ", flour, butter));
+        givenAllergens(Map.of(flour.getId(), List.of(gluten), butter.getId(), List.of(dairy)), Set.of());
+
+        RecipeSuggestionResponse response = recipeSuggestionService.suggest(ids(flour, butter), null);
+
+        assertThat(response.recipes().get(0).allergens()).containsExactly(gluten, dairy);
+        assertThat(response.recipes().get(0).myAllergenWarnings()).isEmpty();
+        assertThat(response.selectedIngredients()).allSatisfy(selected -> assertThat(selected.myAllergenWarnings()).isEmpty());
+        assertThat(response.warnings()).containsExactly(COVERAGE_WARNING);
     }
 }

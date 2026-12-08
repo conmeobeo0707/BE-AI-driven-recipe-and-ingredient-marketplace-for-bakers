@@ -233,6 +233,14 @@ public class RecommendationDataTest {
         void cutoffBeforeEverything_shouldLeaveNoSignals() {
             assertThat(HISTORY.before(daysAgo(10)).signals()).isEmpty();
         }
+
+        // UTCID04
+        @Test
+        void allergens_shouldBeKept() {
+            CustomerData withAllergens = new CustomerData(CUSTOMER, null, Set.of(), HISTORY.signals(), Set.of(id(200)));
+
+            assertThat(withAllergens.before(daysAgo(2)).allergenIds()).containsExactly(id(200));
+        }
     }
 
     /** Sheet "BuildRecommendationSnapshot": Snapshot.of and customer. */
@@ -299,6 +307,19 @@ public class RecommendationDataTest {
             assertThat(snapshot.recipes()).isEmpty();
             assertThat(snapshot.customers()).isEmpty();
             assertThat(snapshot.recipesById()).isEmpty();
+        }
+
+        // UTCID06
+        @Test
+        void allergens_shouldBeAttachedToTheirCustomer() {
+            UUID milk = id(201);
+            Snapshot snapshot = Snapshot.of(recipes, List.of(view(an, id(10), daysAgo(1))), Map.of(), Map.of(),
+                    Map.of(an, Set.of(milk), cuong, Set.of(milk)), skillFit(), Map.of(), NOW);
+
+            assertThat(snapshot.customers()).containsOnlyKeys(an, cuong);
+            assertThat(snapshot.customer(an).allergenIds()).containsExactly(milk);
+            assertThat(snapshot.customer(cuong).allergenIds()).containsExactly(milk);
+            assertThat(snapshot.customer(binh).allergenIds()).isEmpty();
         }
     }
 

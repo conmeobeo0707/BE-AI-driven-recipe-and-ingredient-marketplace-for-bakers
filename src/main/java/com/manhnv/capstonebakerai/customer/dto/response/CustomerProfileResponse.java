@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.customer.dto.response;
 
+import com.manhnv.capstonebakerai.allergen.dto.AllergenResponse;
 import com.manhnv.capstonebakerai.customer.enums.SkillLevel;
 import com.manhnv.capstonebakerai.hobby.dto.HobbyResponse;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -16,6 +17,8 @@ public record CustomerProfileResponse(
         @Schema(description = "Email đã xác minh hay chưa")
         boolean emailVerified,
         @Schema(description = "Danh sách hobby đã chọn; luôn là mảng, rỗng nếu chưa chọn")
-        List<HobbyResponse> hobbies
+        List<HobbyResponse> hobbies,
+        @Schema(description = "Danh sách chất gây dị ứng đã khai báo; luôn là mảng, rỗng nếu chưa khai báo")
+        List<AllergenResponse> allergens
 ) {
 }

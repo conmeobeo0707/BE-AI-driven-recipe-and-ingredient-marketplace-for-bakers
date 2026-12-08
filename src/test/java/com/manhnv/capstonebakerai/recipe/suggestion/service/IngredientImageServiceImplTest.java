@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.recipe.suggestion.service;
 
+import com.manhnv.capstonebakerai.allergen.dto.AllergenResponse;
+import com.manhnv.capstonebakerai.allergen.service.AllergenWarningHelper;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.common.exception.ErrorCode;
 import com.manhnv.capstonebakerai.customer.entity.Customer;
@@ -38,6 +40,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -65,6 +68,7 @@ public class IngredientImageServiceImplTest {
     @Mock IngredientResolver ingredientResolver;
     @Mock IngredientLookupService lookupService;
     @Mock LoyaltyService loyaltyService;
+    @Mock AllergenWarningHelper allergenWarningHelper;
 
     private final IngredientVisionProperties properties = new IngredientVisionProperties();
     private IngredientImageServiceImpl imageService;
@@ -85,7 +89,7 @@ public class IngredientImageServiceImplTest {
         properties.setDailyLimit(5);
         imageService = new IngredientImageServiceImpl(customerRepository, properties, imagePreprocessor, visionClient,
                 new IngredientNormalizer(), ingredientResolver, lookupService, loyaltyService,
-                new PaidAiRunner(loyaltyService));
+                new PaidAiRunner(loyaltyService), allergenWarningHelper);
 
         customer = new Customer();
         customer.setId(UUID.randomUUID());
@@ -452,5 +456,41 @@ public class IngredientImageServiceImplTest {
         assertThat(response.remainingDailyQuota()).isEqualTo(4);
         verify(loyaltyService).chargeForAi(customer.getId(), AiFeature.INGREDIENT_IMAGE);
         verify(loyaltyService, never()).refundAiError(any(), anyString());
+    }
+
+    // UTCID15
+    @Test
+    void recognize_matchedIngredientWithMyAllergen_shouldWarnOnThatItem() {
+        givenReadyToRecognize();
+        givenDetected(detected("Butter", "Bơ", false), detected("Sugar", "Đường", false), detected("Rare spice", "", false));
+        givenResolved("Butter", butter);
+        givenResolved("Sugar", sugar);
+        when(ingredientResolver.resolveExact("Rare spice")).thenReturn(Optional.empty());
+        when(ingredientResolver.resolveExact("")).thenReturn(Optional.empty());
+        when(lookupService.searchAll(List.of("Rare spice"), 3)).thenReturn(Map.of());
+        AllergenResponse dairy = new AllergenResponse(UUID.randomUUID(), "Sữa", null, true);
+        when(allergenWarningHelper.byIngredient(List.of(butter.getId(), sugar.getId())))
+                .thenReturn(Map.of(butter.getId(), List.of(dairy)));
+        when(allergenWarningHelper.customerAllergenIds(customer.getId())).thenReturn(Set.of(dairy.id()));
+
+        IngredientImageRecognitionResponse response = imageService.recognize(photo);
+
+        assertThat(response.ingredients()).hasSize(3);
+        assertThat(response.ingredients().get(0).allergens()).containsExactly(dairy);
+        assertThat(response.ingredients().get(0).myAllergenWarnings()).containsExactly(dairy);
+        assertThat(response.ingredients().get(1).allergens()).isEmpty();
+        assertThat(response.ingredients().get(2).matched()).isFalse();
+        assertThat(response.ingredients().get(2).allergens()).isEmpty();
+    }
+
+    // UTCID16
+    @Test
+    void recognize_nothingMatched_shouldNotLookUpAllergens() {
+        givenReadyToRecognize();
+        givenDetected();
+
+        imageService.recognize(photo);
+
+        verifyNoInteractions(allergenWarningHelper);
     }
 }
