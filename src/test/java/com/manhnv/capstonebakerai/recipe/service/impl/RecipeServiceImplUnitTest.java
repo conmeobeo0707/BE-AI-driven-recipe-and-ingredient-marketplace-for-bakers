@@ -1,5 +1,8 @@
 package com.manhnv.capstonebakerai.recipe.service.impl;
 
+import com.manhnv.capstonebakerai.allergen.dto.AllergenResponse;
+import com.manhnv.capstonebakerai.allergen.entity.IngredientAllergen;
+import com.manhnv.capstonebakerai.allergen.service.RecipeAllergenService;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.common.exception.ErrorCode;
 import com.manhnv.capstonebakerai.media.entity.Media;
@@ -58,6 +61,7 @@ import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -78,6 +82,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -118,6 +123,7 @@ class RecipeServiceImplUnitTest {
     private final MediaRepository mediaRepository = mock(MediaRepository.class);
     private final MediaCleanupService cleanupService = mock(MediaCleanupService.class);
     private final UserSummaryService userSummaryService = mock(UserSummaryService.class);
+    private final RecipeAllergenService recipeAllergenService = mock(RecipeAllergenService.class);
     private final EntityManager entityManager = mock(EntityManager.class);
     private final Query bulkQuery = mock(Query.class);
     private final List<String> executedStatements = new ArrayList<>();
@@ -144,7 +150,7 @@ class RecipeServiceImplUnitTest {
                 recipeImageRepository, recipeStepImageRepository,
                 mediaHelper,
                 new RecipeStepResourceHelper(stepIngredientRepository, stepToolRepository, recipeIngredientRepository, recipeToolRepository),
-                new RecipeStepDurationHelper(), userSummaryService, deletionHelper);
+                new RecipeStepDurationHelper(), userSummaryService, deletionHelper, recipeAllergenService);
         ReflectionTestUtils.setField(service, "entityManager", entityManager);
         when(entityManager.createQuery(anyString())).thenAnswer(inv -> {
             executedStatements.add(inv.getArgument(0));
@@ -804,6 +810,14 @@ class RecipeServiceImplUnitTest {
 
     private PageResponse<RecipeSummaryResponse> search(UUID user, UUID category, String keyword, DifficultyEnum difficulty,
                                                 RecipeStatus status, int resultCount) {
+        return search(user, category, keyword, difficulty, status, false, resultCount);
+    }
+
+    private CriteriaQuery<?> lastQuery;
+    private List<Recipe> lastRecipes;
+
+    private PageResponse<RecipeSummaryResponse> search(UUID user, UUID category, String keyword, DifficultyEnum difficulty,
+                                                RecipeStatus status, boolean excludeMyAllergens, int resultCount) {
         List<Recipe> recipes = new ArrayList<>();
         for (int i = 0; i < resultCount; i++) {
             recipes.add(Recipe.builder().id(UUID.randomUUID()).title("R" + i).user(User.builder().userId(userA).build()).build());
@@ -813,10 +827,12 @@ class RecipeServiceImplUnitTest {
         ArgumentCaptor<Specification> spec = ArgumentCaptor.forClass(Specification.class);
         when(repository.findAll(spec.capture(), eq(pageable))).thenReturn(page);
         when(userSummaryService.getSummaries(any())).thenReturn(Map.of(userA, summaryA));
-        PageResponse<RecipeSummaryResponse> result = service.search(user, category, keyword, difficulty, status, pageable);
+        lastRecipes = recipes;
+        PageResponse<RecipeSummaryResponse> result = service.search(user, category, keyword, difficulty, status, excludeMyAllergens, pageable);
         Root<Recipe> root = mock(Root.class, RETURNS_DEEP_STUBS);
         when(cb.lower(any())).thenReturn(mock(Expression.class));
-        spec.getValue().toPredicate(root, mock(CriteriaQuery.class), cb);
+        lastQuery = mock(CriteriaQuery.class, RETURNS_DEEP_STUBS);
+        spec.getValue().toPredicate(root, lastQuery, cb);
         return result;
     }
 
@@ -927,7 +943,7 @@ class RecipeServiceImplUnitTest {
         when(recipeImageRepository.findByRecipeIdsWithMedia(anyCollection())).thenReturn(List.of(
                 RecipeImage.builder().recipe(withData).media(image).sortOrder(1).build()));
 
-        List<RecipeSummaryResponse> content = service.search(null, null, null, null, null, pageable).getContent();
+        List<RecipeSummaryResponse> content = service.search(null, null, null, null, null, false, pageable).getContent();
 
         assertThat(content.get(0).getStepCount()).isEqualTo(4);
         assertThat(content.get(0).getImageIds()).containsExactly(image.getId());
@@ -944,5 +960,76 @@ class RecipeServiceImplUnitTest {
         assertThat(result.getTotalElements()).isZero();
         verify(cb).like(any(), eq("%xyz%"));
         verify(cb, atLeastOnce()).and(any(Predicate[].class));
+    }
+
+    // ---- Allergens ----
+
+    private final AllergenResponse gluten = new AllergenResponse(UUID.randomUUID(), "Gluten", null, true);
+    private final AllergenResponse milk = new AllergenResponse(UUID.randomUUID(), "Sữa", null, true);
+
+    @Test
+    void GetRecipeById_AllergensAndWarningsForCustomer() {
+        Recipe recipe = stored(RecipeStatus.PUBLISHED, userA);
+        TestAuth.login(userB, "ROLE_CUSTOMER");
+        when(recipeAllergenService.getByRecipeId(recipe.getId())).thenReturn(List.of(gluten, milk));
+        when(recipeAllergenService.currentCustomerAllergenIds()).thenReturn(Set.of(milk.id()));
+        RecipeResponse response = service.getById(recipe.getId());
+        assertThat(response.getAllergens()).containsExactly(gluten, milk);
+        assertThat(response.getMyAllergenWarnings()).containsExactly(milk);
+    }
+
+    @Test
+    void GetRecipeById_NoWarningsWithoutCustomerAllergens() {
+        Recipe recipe = stored(RecipeStatus.PUBLISHED, userA);
+        when(recipeAllergenService.getByRecipeId(recipe.getId())).thenReturn(List.of(gluten));
+        when(recipeAllergenService.currentCustomerAllergenIds()).thenReturn(Set.of());
+        RecipeResponse response = service.getById(recipe.getId());
+        assertThat(response.getAllergens()).containsExactly(gluten);
+        assertThat(response.getMyAllergenWarnings()).isEmpty();
+    }
+
+    @Test
+    void GetRecipeDetail_RecipeWithoutAllergens() {
+        Recipe recipe = stored(RecipeStatus.PUBLISHED, userA);
+        when(recipeAllergenService.getByRecipeId(recipe.getId())).thenReturn(List.of());
+        when(recipeAllergenService.currentCustomerAllergenIds()).thenReturn(Set.of(gluten.id()));
+        RecipeResponse response = service.getDetail(recipe.getId());
+        assertThat(response.getAllergens()).isEmpty();
+        assertThat(response.getMyAllergenWarnings()).isEmpty();
+    }
+
+    @Test
+    void SearchRecipes_MarksRecipesContainingMyAllergens() {
+        TestAuth.login(userB, "ROLE_CUSTOMER");
+        when(recipeAllergenService.currentCustomerAllergenIds()).thenReturn(Set.of(milk.id()));
+        when(recipeAllergenService.getAllergenIdsByRecipeIds(anyCollection())).thenAnswer(inv -> {
+            List<UUID> ids = new ArrayList<>((Collection<UUID>) inv.getArgument(0));
+            return Map.of(ids.get(0), Set.of(gluten.id(), milk.id()), ids.get(1), Set.of(gluten.id()));
+        });
+        List<RecipeSummaryResponse> content = search(null, null, null, null, null, 3).getContent();
+        assertThat(content).extracting(RecipeSummaryResponse::isContainsMyAllergens).containsExactly(true, false, false);
+        verify(lastQuery, never()).subquery(any(Class.class));
+    }
+
+    @Test
+    void SearchRecipes_SkipsAllergenLookupWithoutCustomerAllergens() {
+        when(recipeAllergenService.currentCustomerAllergenIds()).thenReturn(Set.of());
+        List<RecipeSummaryResponse> content = search(null, null, null, null, null, true, 2).getContent();
+        assertThat(content).noneMatch(RecipeSummaryResponse::isContainsMyAllergens);
+        verify(recipeAllergenService, never()).getAllergenIdsByRecipeIds(any());
+        verify(lastQuery, never()).subquery(any(Class.class));
+    }
+
+    @Test
+    void SearchRecipes_ExcludeMyAllergensAddsNotExists() {
+        TestAuth.login(userB, "ROLE_CUSTOMER");
+        Set<UUID> mine = Set.of(milk.id());
+        when(recipeAllergenService.currentCustomerAllergenIds()).thenReturn(mine);
+        when(recipeAllergenService.getAllergenIdsByRecipeIds(anyCollection())).thenReturn(Map.of());
+        search(null, null, null, null, null, true, 1);
+        Subquery<Integer> subquery = (Subquery<Integer>) lastQuery.subquery(Integer.class);
+        verify(subquery.from(IngredientAllergen.class).get("allergenId")).in(mine);
+        verify(cb).exists(subquery);
+        verify(cb).not(any());
     }
 }

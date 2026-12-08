@@ -24,6 +24,7 @@ public interface RecipeService {
             String search,
             DifficultyEnum difficulty,
             RecipeStatus recipeStatus,
+            boolean excludeMyAllergens,
             Pageable pageable
     );
 }

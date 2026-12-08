@@ -1,6 +1,8 @@
 package com.manhnv.capstonebakerai.recipe.suggestion.service;
 
 import com.github.benmanes.caffeine.cache.Cache;
+import com.manhnv.capstonebakerai.allergen.dto.AllergenResponse;
+import com.manhnv.capstonebakerai.allergen.service.AllergenWarningHelper;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.common.security.SecurityUtils;
@@ -31,7 +33,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -61,6 +65,8 @@ public class IngredientImageServiceImpl implements IngredientImageService {
     private final LoyaltyService loyaltyService;
 
     private final PaidAiRunner paidAiRunner;
+
+    private final AllergenWarningHelper allergenWarningHelper;
 
     private final Semaphore recognitionSlots = new Semaphore(2);
 
@@ -118,6 +124,7 @@ public class IngredientImageServiceImpl implements IngredientImageService {
         }
 
         return toResponse(
+                customerId,
                 detectedIngredients,
                 Math.max(0, properties.getDailyLimit() - usage.get()),
                 loyaltyService.priceOf(AiFeature.INGREDIENT_IMAGE),
@@ -170,6 +177,7 @@ public class IngredientImageServiceImpl implements IngredientImageService {
     }
 
     private IngredientImageRecognitionResponse toResponse(
+            UUID customerId,
             List<DetectedIngredient> detectedIngredients,
             int remainingDailyQuota,
             int pointsCharged,
@@ -210,6 +218,8 @@ public class IngredientImageServiceImpl implements IngredientImageService {
                             true,
                             ingredient.getId(),
                             ingredient.getName(),
+                            List.of(),
+                            List.of(),
                             List.of()
                     ),
                     (first, second) -> new IngredientImageRecognitionResponse.Item(
@@ -219,6 +229,8 @@ public class IngredientImageServiceImpl implements IngredientImageService {
                             true,
                             first.ingredientId(),
                             first.ingredientName(),
+                            List.of(),
+                            List.of(),
                             List.of()
                     )
             );
@@ -247,7 +259,9 @@ public class IngredientImageServiceImpl implements IngredientImageService {
                             false,
                             null,
                             null,
-                            found
+                            found,
+                            List.of(),
+                            List.of()
                     )
             );
         }
@@ -256,8 +270,33 @@ public class IngredientImageServiceImpl implements IngredientImageService {
                 remainingDailyQuota,
                 pointsCharged,
                 pointsBalance,
-                List.copyOf(items.values())
+                withAllergens(customerId, List.copyOf(items.values()))
         );
+    }
+
+    // Matched items get their ingredient's allergens and, as a warning, the ones the customer declared.
+    private List<IngredientImageRecognitionResponse.Item> withAllergens(
+            UUID customerId,
+            List<IngredientImageRecognitionResponse.Item> items
+    ) {
+        List<UUID> matchedIds = items.stream()
+                .map(IngredientImageRecognitionResponse.Item::ingredientId)
+                .filter(Objects::nonNull)
+                .toList();
+        if (matchedIds.isEmpty()) {
+            return items;
+        }
+        Map<UUID, List<AllergenResponse>> allergensByIngredient = allergenWarningHelper.byIngredient(matchedIds);
+        Set<UUID> myAllergenIds = allergenWarningHelper.customerAllergenIds(customerId);
+        return items.stream().map(item -> {
+            if (item.ingredientId() == null) {
+                return item;
+            }
+            List<AllergenResponse> allergens = AllergenWarningHelper.union(List.of(item.ingredientId()), allergensByIngredient);
+            return new IngredientImageRecognitionResponse.Item(item.observedName(), item.vietnameseName(), item.uncertain(),
+                    item.matched(), item.ingredientId(), item.ingredientName(), item.candidates(),
+                    allergens, AllergenWarningHelper.mine(allergens, myAllergenIds));
+        }).toList();
     }
 
     private DetectedIngredient mergeDetected(

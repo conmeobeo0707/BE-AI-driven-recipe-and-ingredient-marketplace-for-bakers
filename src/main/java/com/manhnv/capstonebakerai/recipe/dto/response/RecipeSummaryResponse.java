@@ -38,4 +38,6 @@ public class RecipeSummaryResponse {
     private Long bookmarkCount;
     private Long ratingCount;
     private long stepCount;
+    // True when the recipe contains an allergen the signed-in customer declared.
+    private boolean containsMyAllergens;
 }

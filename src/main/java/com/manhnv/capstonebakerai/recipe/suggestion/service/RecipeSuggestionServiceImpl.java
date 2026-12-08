@@ -1,7 +1,10 @@
 package com.manhnv.capstonebakerai.recipe.suggestion.service;
 
+import com.manhnv.capstonebakerai.allergen.dto.AllergenResponse;
+import com.manhnv.capstonebakerai.allergen.service.AllergenWarningHelper;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.common.security.SecurityUtils;
+import com.manhnv.capstonebakerai.customer.entity.Customer;
 import com.manhnv.capstonebakerai.customer.exception.CustomerErrorCode;
 import com.manhnv.capstonebakerai.customer.repository.CustomerRepository;
 import com.manhnv.capstonebakerai.recipe.entity.Ingredient;
@@ -32,6 +35,11 @@ public class RecipeSuggestionServiceImpl implements RecipeSuggestionService {
     private final CustomerRepository customerRepository;
     private final IngredientRepository ingredientRepository;
     private final RecipeRepository recipeRepository;
+    private final AllergenWarningHelper allergenWarningHelper;
+
+    // A recipe picked for the answer, with its catalog ingredient IDs (to look up allergens afterwards).
+    private record Candidate(RecipeSuggestionItem item, Set<UUID> ingredientIds) {
+    }
 
     @Override
     public RecipeSuggestionResponse suggest(List<UUID> ingredientIds, Integer requestedLimit) {
@@ -41,7 +49,7 @@ public class RecipeSuggestionServiceImpl implements RecipeSuggestionService {
             throw new AppException(RecipeSuggestionErrorCode.INVALID_INGREDIENT_SELECTION);
         }
         int limit = validateLimit(requestedLimit);
-        requireCustomer();
+        Customer customer = requireCustomer();
 
         Set<UUID> ids = new LinkedHashSet<>(ingredientIds);
         Map<UUID, Ingredient> selected = ingredientRepository.findAllById(ids).stream()
@@ -50,20 +58,50 @@ public class RecipeSuggestionServiceImpl implements RecipeSuggestionService {
             throw new AppException(RecipeSuggestionErrorCode.INVALID_INGREDIENT_SELECTION);
         }
 
-        List<RecipeSuggestionResponse.SelectedIngredient> selectedIngredients = ids.stream()
-                .map(id -> new RecipeSuggestionResponse.SelectedIngredient(id, selected.get(id).getName()))
-                .toList();
-        List<RecipeSuggestionItem> recipes = findRecipes(ids, limit);
+        List<Candidate> candidates = findRecipes(ids, limit);
+
+        // One allergen query for the selected ingredients and every ingredient of the suggested recipes.
+        Set<UUID> allIngredientIds = new HashSet<>(ids);
+        candidates.forEach(candidate -> allIngredientIds.addAll(candidate.ingredientIds()));
+        Map<UUID, List<AllergenResponse>> allergensByIngredient = allergenWarningHelper.byIngredient(allIngredientIds);
+        Set<UUID> myAllergenIds = allergenWarningHelper.customerAllergenIds(customer.getId());
 
         List<String> warnings = new ArrayList<>();
         warnings.add("Coverage compares ingredient types only; quantities are not checked.");
+        List<RecipeSuggestionResponse.SelectedIngredient> selectedIngredients = new ArrayList<>();
+        for (UUID id : ids) {
+            List<AllergenResponse> allergens = AllergenWarningHelper.union(List.of(id), allergensByIngredient);
+            List<AllergenResponse> mine = AllergenWarningHelper.mine(allergens, myAllergenIds);
+            String name = selected.get(id).getName();
+            if (!mine.isEmpty()) {
+                warnings.add("Selected ingredient \"" + name + "\" contains your allergens: "
+                        + AllergenWarningHelper.names(mine) + ".");
+            }
+            selectedIngredients.add(new RecipeSuggestionResponse.SelectedIngredient(id, name, allergens, mine));
+        }
+        List<RecipeSuggestionItem> recipes = candidates.stream()
+                .map(candidate -> withAllergens(candidate, allergensByIngredient, myAllergenIds))
+                .toList();
+        long withMyAllergens = recipes.stream().filter(recipe -> !recipe.myAllergenWarnings().isEmpty()).count();
+        if (withMyAllergens > 0) {
+            warnings.add(withMyAllergens + " suggested recipe(s) contain your allergens; see myAllergenWarnings.");
+        }
         if (recipes.isEmpty()) {
             warnings.add("No published recipe matched this selection.");
         }
         return new RecipeSuggestionResponse(selectedIngredients, recipes, warnings);
     }
 
-    private List<RecipeSuggestionItem> findRecipes(Set<UUID> ids, int limit) {
+    private static RecipeSuggestionItem withAllergens(Candidate candidate, Map<UUID, List<AllergenResponse>> allergensByIngredient,
+                                                      Set<UUID> myAllergenIds) {
+        RecipeSuggestionItem item = candidate.item();
+        List<AllergenResponse> allergens = AllergenWarningHelper.union(candidate.ingredientIds(), allergensByIngredient);
+        return new RecipeSuggestionItem(item.recipeId(), item.title(), item.matchedIngredientCount(),
+                item.totalIngredientCount(), item.coverage(), item.matchedIngredients(), item.missingIngredients(),
+                allergens, AllergenWarningHelper.mine(allergens, myAllergenIds));
+    }
+
+    private List<Candidate> findRecipes(Set<UUID> ids, int limit) {
         Set<UUID> recipeIds = recipeRepository.findIngredientMatches(RecipeStatus.PUBLISHED, ids).stream()
                 .map(RecipeIngredientMatch::getRecipeId)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
@@ -73,15 +111,15 @@ public class RecipeSuggestionServiceImpl implements RecipeSuggestionService {
         return recipeRepository.findSuggestionRecipesWithIngredients(recipeIds, RecipeStatus.PUBLISHED).stream()
                 .filter(recipe -> recipe.getIngredients() != null && !recipe.getIngredients().isEmpty())
                 .map(recipe -> toSuggestion(recipe, ids))
-                .filter(item -> item.matchedIngredientCount() > 0)
-                .sorted(Comparator.comparingDouble(RecipeSuggestionItem::coverage).reversed()
+                .filter(candidate -> candidate.item().matchedIngredientCount() > 0)
+                .sorted(Comparator.comparing(Candidate::item, Comparator.comparingDouble(RecipeSuggestionItem::coverage).reversed()
                         .thenComparing(RecipeSuggestionItem::matchedIngredientCount, Comparator.reverseOrder())
                         .thenComparing(RecipeSuggestionItem::title, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))
-                        .thenComparing(RecipeSuggestionItem::recipeId))
+                        .thenComparing(RecipeSuggestionItem::recipeId)))
                 .limit(limit).toList();
     }
 
-    private RecipeSuggestionItem toSuggestion(Recipe recipe, Set<UUID> inputIngredientIds) {
+    private Candidate toSuggestion(Recipe recipe, Set<UUID> inputIngredientIds) {
         Map<UUID, Ingredient> ingredients = new LinkedHashMap<>();
         for (RecipeIngredient recipeIngredient : recipe.getIngredients()) {
             Ingredient ingredient = recipeIngredient.getIngredient();
@@ -98,12 +136,13 @@ public class RecipeSuggestionServiceImpl implements RecipeSuggestionService {
         missing.sort(String.CASE_INSENSITIVE_ORDER);
         int total = ingredients.size();
         //coverage = matched / total
-        return new RecipeSuggestionItem(recipe.getId(), recipe.getTitle(), matched.size(), total,
-                total == 0 ? 0 : (double) matched.size() / total, matched, missing);
+        return new Candidate(new RecipeSuggestionItem(recipe.getId(), recipe.getTitle(), matched.size(), total,
+                total == 0 ? 0 : (double) matched.size() / total, matched, missing, List.of(), List.of()),
+                ingredients.keySet());
     }
 
-    private void requireCustomer() {
-        customerRepository.findByUser_UserId(SecurityUtils.getCurrentUserId())
+    private Customer requireCustomer() {
+        return customerRepository.findByUser_UserId(SecurityUtils.getCurrentUserId())
                 .orElseThrow(() -> new AppException(CustomerErrorCode.CUSTOMER_PROFILE_NOT_FOUND));
     }
 

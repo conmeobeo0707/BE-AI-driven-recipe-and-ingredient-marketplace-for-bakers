@@ -62,6 +62,9 @@ public class RecipeSuggestionController {
                     limit có thể bỏ qua, mặc định 3, tối đa 5.
                     Recipe xếp theo coverage = số loại nguyên liệu có / tổng loại nguyên liệu của recipe;
                     không so số lượng.
+                    Dị ứng chỉ cảnh báo, không ẩn món: mỗi recipe có allergens (chất trong món) và
+                    myAllergenWarnings (chất trùng với dị ứng của customer); mỗi nguyên liệu đã chọn cũng có
+                    allergens và myAllergenWarnings. Khi có chất trùng, warnings có thêm câu nhắc.
                     """
     )
     public ApiResponse<RecipeSuggestionResponse> suggest(
@@ -95,6 +98,8 @@ public class RecipeSuggestionController {
                 rồi gửi các ingredientId sang POST /api/v1/recipe-suggestions.
                 matched nghĩa là tên khớp đúng một nguyên liệu (theo tên hoặc alias).
                 Item chưa matched có candidates để người dùng chọn ingredientId.
+                Item matched có allergens của nguyên liệu và myAllergenWarnings (chất trùng với dị ứng của customer)
+                để customer cân nhắc bỏ trước khi tìm recipe.
                 Danh sách rỗng nghĩa là chưa nhận diện được nguyên liệu.
                 """
     )
