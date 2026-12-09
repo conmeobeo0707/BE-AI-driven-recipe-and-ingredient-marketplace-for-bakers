@@ -1,6 +1,6 @@
 package com.manhnv.capstonebakerai.recipe.service;
 
-import com.manhnv.capstonebakerai.recipe.dto.response.PageResponse;
+import com.manhnv.capstonebakerai.common.response.PageResponse;
 import com.manhnv.capstonebakerai.recipe.dto.request.RecipeRequest;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeResponse;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeSummaryResponse;

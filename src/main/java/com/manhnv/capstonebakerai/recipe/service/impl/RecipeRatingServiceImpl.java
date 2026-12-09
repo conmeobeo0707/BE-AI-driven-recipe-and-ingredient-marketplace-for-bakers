@@ -4,7 +4,7 @@ import com.manhnv.capstonebakerai.common.security.SecurityUtils;
 import com.manhnv.capstonebakerai.customer.entity.Customer;
 import com.manhnv.capstonebakerai.customer.repository.CustomerRepository;
 import com.manhnv.capstonebakerai.recipe.dto.request.RecipeRatingRequest;
-import com.manhnv.capstonebakerai.recipe.dto.response.PageResponse;
+import com.manhnv.capstonebakerai.common.response.PageResponse;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeRatingResponse;
 import com.manhnv.capstonebakerai.recipe.entity.Recipe;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeRating;

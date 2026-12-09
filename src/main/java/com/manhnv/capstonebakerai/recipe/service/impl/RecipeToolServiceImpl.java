@@ -11,7 +11,7 @@ import com.manhnv.capstonebakerai.recipe.exception.RecipeErrorCode;
 import com.manhnv.capstonebakerai.recipe.mapper.RecipeToolMapper;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeToolRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeRepository;
-import com.manhnv.capstonebakerai.recipe.service.CatalogItemResolver;
+import com.manhnv.capstonebakerai.catalog.service.CatalogItemResolver;
 import com.manhnv.capstonebakerai.recipe.service.RecipeToolService;
 import com.manhnv.capstonebakerai.recipe.helper.RecipeStepResourceHelper;
 import lombok.RequiredArgsConstructor;

@@ -9,7 +9,7 @@ import com.manhnv.capstonebakerai.recipe.dto.request.RecipeBookmarkRequest;
 import com.manhnv.capstonebakerai.recipe.dto.request.RecipeCommentRequest;
 import com.manhnv.capstonebakerai.recipe.dto.request.RecipeCommentUpdateRequest;
 import com.manhnv.capstonebakerai.recipe.dto.request.RecipeRatingRequest;
-import com.manhnv.capstonebakerai.recipe.dto.response.PageResponse;
+import com.manhnv.capstonebakerai.common.response.PageResponse;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeBookmarkResponse;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeCommentResponse;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeRatingResponse;

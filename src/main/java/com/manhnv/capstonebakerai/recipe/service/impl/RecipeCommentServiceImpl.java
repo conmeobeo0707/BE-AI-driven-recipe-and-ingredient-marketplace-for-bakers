@@ -4,7 +4,7 @@ import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.common.security.SecurityUtils;
 import com.manhnv.capstonebakerai.recipe.dto.request.RecipeCommentRequest;
 import com.manhnv.capstonebakerai.recipe.dto.request.RecipeCommentUpdateRequest;
-import com.manhnv.capstonebakerai.recipe.dto.response.PageResponse;
+import com.manhnv.capstonebakerai.common.response.PageResponse;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeCommentResponse;
 import com.manhnv.capstonebakerai.recipe.entity.Recipe;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeComment;

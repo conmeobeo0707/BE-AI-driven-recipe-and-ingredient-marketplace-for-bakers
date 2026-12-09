@@ -14,27 +14,27 @@ import com.manhnv.capstonebakerai.recipe.dto.request.IngredientEmbeddedRequest;
 import com.manhnv.capstonebakerai.recipe.dto.request.RecipeRequest;
 import com.manhnv.capstonebakerai.recipe.dto.request.RecipeStepEmbeddedRequest;
 import com.manhnv.capstonebakerai.recipe.dto.request.ToolEmbeddedRequest;
-import com.manhnv.capstonebakerai.recipe.dto.response.PageResponse;
+import com.manhnv.capstonebakerai.common.response.PageResponse;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeResponse;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeSummaryResponse;
 import com.manhnv.capstonebakerai.recipe.helper.RecipeDeletionHelper;
 import jakarta.persistence.Query;
-import com.manhnv.capstonebakerai.recipe.entity.Ingredient;
+import com.manhnv.capstonebakerai.catalog.entity.Ingredient;
 import com.manhnv.capstonebakerai.recipe.entity.Recipe;
-import com.manhnv.capstonebakerai.recipe.entity.RecipeCategory;
+import com.manhnv.capstonebakerai.catalog.entity.RecipeCategory;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeImage;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeStep;
-import com.manhnv.capstonebakerai.recipe.entity.Tool;
+import com.manhnv.capstonebakerai.catalog.entity.Tool;
 import com.manhnv.capstonebakerai.recipe.enums.DifficultyEnum;
 import com.manhnv.capstonebakerai.recipe.enums.RecipeStatus;
 import com.manhnv.capstonebakerai.recipe.enums.RecipeStepType;
-import com.manhnv.capstonebakerai.recipe.exception.RecipeCatalogErrorCode;
+import com.manhnv.capstonebakerai.catalog.exception.RecipeCatalogErrorCode;
 import com.manhnv.capstonebakerai.recipe.exception.RecipeErrorCode;
 import com.manhnv.capstonebakerai.recipe.helper.RecipeMediaHelper;
 import com.manhnv.capstonebakerai.recipe.helper.RecipeStepDurationHelper;
 import com.manhnv.capstonebakerai.recipe.helper.RecipeStepResourceHelper;
-import com.manhnv.capstonebakerai.recipe.repository.IngredientRepository;
-import com.manhnv.capstonebakerai.recipe.repository.RecipeCategoryRepository;
+import com.manhnv.capstonebakerai.catalog.repository.IngredientRepository;
+import com.manhnv.capstonebakerai.catalog.repository.RecipeCategoryRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeImageRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeIngredientRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeRepository;
@@ -43,13 +43,13 @@ import com.manhnv.capstonebakerai.recipe.repository.RecipeStepIngredientReposito
 import com.manhnv.capstonebakerai.recipe.repository.RecipeStepRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeStepToolRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeToolRepository;
-import com.manhnv.capstonebakerai.recipe.repository.ToolRepository;
-import com.manhnv.capstonebakerai.recipe.ingredientalias.service.IngredientNormalizer;
-import com.manhnv.capstonebakerai.recipe.service.CatalogItemResolver;
-import com.manhnv.capstonebakerai.recipe.unit.entity.MeasurementUnit;
-import com.manhnv.capstonebakerai.recipe.unit.exception.MeasurementUnitErrorCode;
-import com.manhnv.capstonebakerai.recipe.unit.repository.MeasurementUnitAliasRepository;
-import com.manhnv.capstonebakerai.recipe.unit.repository.MeasurementUnitRepository;
+import com.manhnv.capstonebakerai.catalog.repository.ToolRepository;
+import com.manhnv.capstonebakerai.catalog.service.IngredientNormalizer;
+import com.manhnv.capstonebakerai.catalog.service.CatalogItemResolver;
+import com.manhnv.capstonebakerai.catalog.entity.MeasurementUnit;
+import com.manhnv.capstonebakerai.catalog.exception.MeasurementUnitErrorCode;
+import com.manhnv.capstonebakerai.catalog.repository.MeasurementUnitAliasRepository;
+import com.manhnv.capstonebakerai.catalog.repository.MeasurementUnitRepository;
 import com.manhnv.capstonebakerai.testsupport.TestAuth;
 import com.manhnv.capstonebakerai.user.dto.UserSummaryResponse;
 import com.manhnv.capstonebakerai.user.entity.User;
@@ -67,6 +67,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import com.manhnv.capstonebakerai.recipe.event.RecipeDeletingEvent;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -143,7 +144,8 @@ class RecipeServiceImplUnitTest {
     @BeforeEach
     void setUp() {
         RecipeMediaHelper mediaHelper = new RecipeMediaHelper(mediaRepository, recipeStepImageRepository, cleanupService);
-        RecipeDeletionHelper deletionHelper = new RecipeDeletionHelper(recipeImageRepository, recipeStepImageRepository, mediaHelper);
+        RecipeDeletionHelper deletionHelper = new RecipeDeletionHelper(recipeImageRepository, recipeStepImageRepository, mediaHelper,
+                event -> executedStatements.add("EVENT " + event));
         ReflectionTestUtils.setField(deletionHelper, "entityManager", entityManager);
         service = new RecipeServiceImpl(repository, userRepository, categoryRepository, catalogItemResolver,
                 recipeIngredientRepository, recipeToolRepository, recipeStepRepository,
@@ -730,14 +732,16 @@ class RecipeServiceImplUnitTest {
     }
 
     @Test
-    void HardDeleteRecipe_RemovesExtractionDiscrepanciesBeforeRecipeIngredients() {
+    void HardDeleteRecipe_PublishesDeletingEventBeforeDeletingRecipeRows() {
+        // Listeners in other modules (extraction discrepancies, video renders) must run before
+        // RecipeIngredient / Recipe rows are deleted, or their foreign keys would block the delete.
         Recipe recipe = stored(RecipeStatus.PERSONAL, userA);
         TestAuth.login(userA, "ROLE_CUSTOMER");
         service.hardDelete(recipe.getId());
-        String discrepancies = "delete from RecipeExtractionDiscrepancy x where x.recipe.id = :recipeId";
-        String ingredients = "delete from RecipeIngredient x where x.recipe.id = :recipeId";
-        assertThat(executedStatements).contains(discrepancies, ingredients);
-        assertThat(executedStatements.indexOf(discrepancies)).isLessThan(executedStatements.indexOf(ingredients));
+        String event = "EVENT " + new RecipeDeletingEvent(recipe.getId());
+        assertThat(executedStatements).first().isEqualTo(event);
+        assertThat(executedStatements).filteredOn(s -> s.startsWith("EVENT")).hasSize(1);
+        assertThat(executedStatements).noneMatch(s -> s.contains("RecipeExtractionDiscrepancy") || s.contains("RecipeVideoRender"));
     }
 
     @Test

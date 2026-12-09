@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.recipe.entity;
 
+import com.manhnv.capstonebakerai.catalog.entity.Tool;
 import jakarta.persistence.*;
 import lombok.*;
 import java.math.BigDecimal;
