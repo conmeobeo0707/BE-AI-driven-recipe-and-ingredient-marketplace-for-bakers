@@ -1,0 +1,495 @@
+package com.manhnv.capstonebakerai.suggestion.service;
+
+import com.manhnv.capstonebakerai.allergen.dto.AllergenResponse;
+import com.manhnv.capstonebakerai.allergen.service.AllergenWarningHelper;
+import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.common.exception.ErrorCode;
+import com.manhnv.capstonebakerai.customer.entity.Customer;
+import com.manhnv.capstonebakerai.customer.exception.CustomerErrorCode;
+import com.manhnv.capstonebakerai.customer.repository.CustomerRepository;
+import com.manhnv.capstonebakerai.loyalty.enums.AiFeature;
+import com.manhnv.capstonebakerai.loyalty.exception.LoyaltyErrorCode;
+import com.manhnv.capstonebakerai.loyalty.service.LoyaltyService;
+import com.manhnv.capstonebakerai.loyalty.service.PaidAiRunner;
+import com.manhnv.capstonebakerai.catalog.entity.Ingredient;
+import com.manhnv.capstonebakerai.catalog.dto.response.IngredientCandidate;
+import com.manhnv.capstonebakerai.catalog.service.IngredientLookupService;
+import com.manhnv.capstonebakerai.catalog.service.IngredientNormalizer;
+import com.manhnv.capstonebakerai.catalog.service.IngredientResolver;
+import com.manhnv.capstonebakerai.suggestion.client.GroqIngredientVisionClient;
+import com.manhnv.capstonebakerai.suggestion.client.GroqIngredientVisionClient.DetectedIngredient;
+import com.manhnv.capstonebakerai.suggestion.config.IngredientVisionProperties;
+import com.manhnv.capstonebakerai.suggestion.dto.IngredientImageRecognitionResponse;
+import com.manhnv.capstonebakerai.suggestion.dto.IngredientImageRecognitionResponse.Item;
+import com.manhnv.capstonebakerai.suggestion.exception.IngredientImageErrorCode;
+import com.manhnv.capstonebakerai.suggestion.helper.IngredientImagePreprocessor;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.*;
+
+/**
+ * Unit test cases for IngredientImageServiceImpl.recognize (paid photo recognition with a daily quota).
+ * The vision client and image preprocessor are mocked; PaidAiRunner, the daily quota and the normalizer are real.
+ * UTCID numbers match sheet "RecognizeIngredientImage" in Report5_Unit Test.
+ */
+@ExtendWith(MockitoExtension.class)
+public class IngredientImageServiceImplTest {
+
+    private static final String DATA_URL = "data:image/jpeg;base64,AAAA";
+    private static final int PRICE = 2;
+    private static final int BALANCE_AFTER_CHARGE = 8;
+
+    @Mock CustomerRepository customerRepository;
+    @Mock IngredientImagePreprocessor imagePreprocessor;
+    @Mock GroqIngredientVisionClient visionClient;
+    @Mock IngredientResolver ingredientResolver;
+    @Mock IngredientLookupService lookupService;
+    @Mock LoyaltyService loyaltyService;
+    @Mock AllergenWarningHelper allergenWarningHelper;
+
+    private final IngredientVisionProperties properties = new IngredientVisionProperties();
+    private IngredientImageServiceImpl imageService;
+
+    private final UUID userId = UUID.randomUUID();
+    private final UUID usageId = UUID.randomUUID();
+    private final MultipartFile photo = new MockMultipartFile("file", "photo.jpg", "image/jpeg", new byte[]{1, 2, 3});
+    private Customer customer;
+    private final Ingredient flour = Ingredient.builder().id(UUID.randomUUID()).name("Bột mì").build();
+    private final Ingredient butter = Ingredient.builder().id(UUID.randomUUID()).name("Bơ").build();
+    private final Ingredient sugar = Ingredient.builder().id(UUID.randomUUID()).name("Đường").build();
+
+    @BeforeEach
+    void setUp() {
+        properties.setEnabled(true);
+        properties.setApiKey("test-key");
+        properties.setModel("vision-model");
+        properties.setDailyLimit(5);
+        imageService = new IngredientImageServiceImpl(customerRepository, properties, imagePreprocessor, visionClient,
+                new IngredientNormalizer(), ingredientResolver, lookupService, loyaltyService,
+                new PaidAiRunner(loyaltyService), allergenWarningHelper);
+
+        customer = new Customer();
+        customer.setId(UUID.randomUUID());
+
+        Instant now = Instant.now();
+        Jwt jwt = Jwt.withTokenValue("token").header("alg", "HS256").subject(userId.toString())
+                .issuedAt(now).expiresAt(now.plusSeconds(3600)).build();
+        SecurityContextHolder.getContext().setAuthentication(new JwtAuthenticationToken(jwt));
+    }
+
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
+
+    // ---------- helpers ----------
+
+    private void givenCustomer() {
+        when(customerRepository.findByUser_UserId(userId)).thenReturn(Optional.of(customer));
+    }
+
+    private void givenValidImage() {
+        when(imagePreprocessor.toDataUrl(photo)).thenReturn(DATA_URL);
+    }
+
+    private void givenPointsCharged() {
+        when(loyaltyService.chargeForAi(customer.getId(), AiFeature.INGREDIENT_IMAGE)).thenReturn(usageId);
+    }
+
+    private void givenPriceAndBalance() {
+        when(loyaltyService.priceOf(AiFeature.INGREDIENT_IMAGE)).thenReturn(PRICE);
+        when(loyaltyService.getBalance(customer.getId())).thenReturn(BALANCE_AFTER_CHARGE);
+    }
+
+    /** Customer, valid image, points charged and price/balance available: everything a successful call needs. */
+    private void givenReadyToRecognize() {
+        givenCustomer();
+        givenValidImage();
+        givenPointsCharged();
+        givenPriceAndBalance();
+    }
+
+    private void givenDetected(DetectedIngredient... detected) {
+        when(visionClient.recognize(DATA_URL)).thenReturn(List.of(detected));
+    }
+
+    private void givenResolved(String name, Ingredient ingredient) {
+        when(ingredientResolver.resolveExact(name)).thenReturn(Optional.of(ingredient));
+    }
+
+    private static DetectedIngredient detected(String name, String nameVi, boolean uncertain) {
+        return new DetectedIngredient(name, nameVi, uncertain);
+    }
+
+    private static IngredientCandidate candidate(Ingredient ingredient) {
+        return new IngredientCandidate(ingredient.getId(), ingredient.getName(), ingredient.getName(), 0.8,
+                IngredientCandidate.MatchType.FUZZY);
+    }
+
+    private static void assertAppException(ThrowingCallable call, ErrorCode errorCode) {
+        assertThatThrownBy(call)
+                .isInstanceOf(AppException.class)
+                .extracting(exception -> ((AppException) exception).getErrorCode())
+                .isEqualTo(errorCode);
+    }
+
+    /** Runs successful recognitions (detecting nothing) to use up part of today's quota. */
+    private IngredientImageRecognitionResponse recognizeNothing() {
+        return imageService.recognize(photo);
+    }
+
+    // UTCID01
+    @Test
+    void recognize_twoKnownIngredients_shouldReturnMatchedItemsQuotaAndPoints() {
+        givenReadyToRecognize();
+        givenDetected(detected("Flour", "Bột mì", false), detected("Butter", "Bơ", true));
+        givenResolved("Flour", flour);
+        givenResolved("Butter", butter);
+
+        IngredientImageRecognitionResponse response = imageService.recognize(photo);
+
+        assertThat(response.remainingDailyQuota()).isEqualTo(4);
+        assertThat(response.pointsCharged()).isEqualTo(PRICE);
+        assertThat(response.pointsBalance()).isEqualTo(BALANCE_AFTER_CHARGE);
+        assertThat(response.ingredients()).extracting(Item::ingredientId).containsExactly(flour.getId(), butter.getId());
+        assertThat(response.ingredients()).allSatisfy(item -> assertThat(item.matched()).isTrue());
+        assertThat(response.ingredients().get(1).uncertain()).isTrue();
+        verify(loyaltyService).chargeForAi(customer.getId(), AiFeature.INGREDIENT_IMAGE);
+        verify(loyaltyService, never()).refundAiError(any(), anyString());
+    }
+
+    // UTCID02
+    @Test
+    void recognize_unknownIngredient_shouldReturnUnmatchedItemWithVietnameseCandidates() {
+        givenReadyToRecognize();
+        givenDetected(detected("Vanilla extract", "Chiết xuất vani", false));
+        when(ingredientResolver.resolveExact(anyString())).thenReturn(Optional.empty());
+        Ingredient vanilla = Ingredient.builder().id(UUID.randomUUID()).name("Vani").build();
+        when(lookupService.searchAll(List.of("Vanilla extract", "Chiết xuất vani"), 3))
+                .thenReturn(Map.of("Vanilla extract", List.of(), "Chiết xuất vani", List.of(candidate(vanilla))));
+
+        IngredientImageRecognitionResponse response = imageService.recognize(photo);
+
+        assertThat(response.ingredients()).singleElement().satisfies(item -> {
+            assertThat(item.matched()).isFalse();
+            assertThat(item.ingredientId()).isNull();
+            assertThat(item.observedName()).isEqualTo("Vanilla extract");
+            assertThat(item.candidates()).extracting(IngredientCandidate::ingredientId).containsExactly(vanilla.getId());
+        });
+    }
+
+    // UTCID03
+    @Test
+    void recognize_englishNameUnknownButVietnameseNameKnown_shouldMatchByVietnameseName() {
+        givenReadyToRecognize();
+        givenDetected(detected("All purpose flour", "Bột mì", false));
+        when(ingredientResolver.resolveExact("All purpose flour")).thenReturn(Optional.empty());
+        givenResolved("Bột mì", flour);
+
+        IngredientImageRecognitionResponse response = imageService.recognize(photo);
+
+        assertThat(response.ingredients()).singleElement().satisfies(item -> {
+            assertThat(item.matched()).isTrue();
+            assertThat(item.ingredientId()).isEqualTo(flour.getId());
+        });
+        verify(lookupService).searchAll(List.of(), 3);
+    }
+
+    // UTCID04
+    @Test
+    void recognize_sameNameTwice_shouldMergeIntoOneRowKeepingUncertainFlag() {
+        givenReadyToRecognize();
+        givenDetected(detected("Sugar", "", false), detected("SUGAR", "Đường", true));
+        givenResolved("Sugar", sugar);
+
+        IngredientImageRecognitionResponse response = imageService.recognize(photo);
+
+        assertThat(response.ingredients()).singleElement().satisfies(item -> {
+            assertThat(item.ingredientId()).isEqualTo(sugar.getId());
+            assertThat(item.vietnameseName()).isEqualTo("Đường");
+            assertThat(item.uncertain()).isTrue();
+        });
+        verify(ingredientResolver, times(1)).resolveExact(anyString());
+    }
+
+    // UTCID05
+    @Test
+    void recognize_twoNamesForSameIngredient_shouldReturnOneRow() {
+        givenReadyToRecognize();
+        givenDetected(detected("Flour", "Bột mì", false), detected("Wheat flour", "Bột lúa mì", true));
+        givenResolved("Flour", flour);
+        givenResolved("Wheat flour", flour);
+
+        IngredientImageRecognitionResponse response = imageService.recognize(photo);
+
+        assertThat(response.ingredients()).singleElement().satisfies(item -> {
+            assertThat(item.ingredientId()).isEqualTo(flour.getId());
+            assertThat(item.observedName()).isEqualTo("Flour");
+            assertThat(item.uncertain()).isTrue();
+        });
+    }
+
+    // UTCID06
+    @Test
+    void recognize_nameWithOnlySymbols_shouldBeSkipped() {
+        givenReadyToRecognize();
+        givenDetected(detected("!!!", "", false), detected("Flour", "Bột mì", false));
+        givenResolved("Flour", flour);
+
+        IngredientImageRecognitionResponse response = imageService.recognize(photo);
+
+        assertThat(response.ingredients()).extracting(Item::observedName).containsExactly("Flour");
+    }
+
+    // UTCID07
+    @Test
+    void recognize_fifthRecognitionOfTheDay_shouldBeAllowedWithZeroRemaining() {
+        givenReadyToRecognize();
+        when(visionClient.recognize(DATA_URL)).thenReturn(List.of());
+        for (int call = 1; call <= 4; call++) {
+            recognizeNothing();
+        }
+
+        IngredientImageRecognitionResponse fifth = imageService.recognize(photo);
+
+        assertThat(fifth.remainingDailyQuota()).isZero();
+    }
+
+    // UTCID08
+    @Test
+    void recognize_sixthRecognitionOfTheDay_shouldThrowRateLimitWithoutCharging() {
+        givenReadyToRecognize();
+        when(visionClient.recognize(DATA_URL)).thenReturn(List.of());
+        for (int call = 1; call <= 5; call++) {
+            recognizeNothing();
+        }
+        clearInvocations(loyaltyService, visionClient);
+
+        assertAppException(() -> imageService.recognize(photo), IngredientImageErrorCode.IMAGE_RATE_LIMIT_EXCEEDED);
+        verify(loyaltyService, never()).chargeForAi(any(), any());
+        verifyNoInteractions(visionClient);
+    }
+
+    // UTCID09
+    @Test
+    void recognize_visionServiceFails_shouldRefundPointsAndRestoreQuota() {
+        givenReadyToRecognize();
+        when(visionClient.recognize(DATA_URL))
+                .thenThrow(new AppException(IngredientImageErrorCode.VISION_UNAVAILABLE))
+                .thenReturn(List.of());
+
+        assertAppException(() -> imageService.recognize(photo), IngredientImageErrorCode.VISION_UNAVAILABLE);
+        verify(loyaltyService).refundAiError(usageId, "AI gặp lỗi");
+
+        assertThat(recognizeNothing().remainingDailyQuota()).isEqualTo(4);
+    }
+
+    // UTCID10
+    @Test
+    void recognize_visionRefusesImage_shouldKeepPointsAndUseQuota() {
+        givenReadyToRecognize();
+        when(visionClient.recognize(DATA_URL))
+                .thenThrow(new AppException(IngredientImageErrorCode.VISION_REFUSED))
+                .thenReturn(List.of());
+
+        assertAppException(() -> imageService.recognize(photo), IngredientImageErrorCode.VISION_REFUSED);
+        verify(loyaltyService, never()).refundAiError(any(), anyString());
+
+        assertThat(recognizeNothing().remainingDailyQuota()).isEqualTo(3);
+    }
+
+    // UTCID11
+    @Test
+    void recognize_notEnoughPoints_shouldNotCallVisionAndRestoreQuota() {
+        givenCustomer();
+        givenValidImage();
+        when(loyaltyService.chargeForAi(customer.getId(), AiFeature.INGREDIENT_IMAGE))
+                .thenThrow(new AppException(LoyaltyErrorCode.INSUFFICIENT_POINTS))
+                .thenReturn(usageId);
+        givenPriceAndBalance();
+        when(visionClient.recognize(DATA_URL)).thenReturn(List.of());
+
+        assertAppException(() -> imageService.recognize(photo), LoyaltyErrorCode.INSUFFICIENT_POINTS);
+        verify(visionClient, never()).recognize(anyString());
+
+        assertThat(recognizeNothing().remainingDailyQuota()).isEqualTo(4);
+    }
+
+    // UTCID12
+    @Test
+    void recognize_invalidImage_shouldNotChargeOrUseQuota() {
+        givenCustomer();
+        when(imagePreprocessor.toDataUrl(photo))
+                .thenThrow(new AppException(IngredientImageErrorCode.INVALID_IMAGE))
+                .thenReturn(DATA_URL);
+        givenPointsCharged();
+        givenPriceAndBalance();
+        when(visionClient.recognize(DATA_URL)).thenReturn(List.of());
+
+        assertAppException(() -> imageService.recognize(photo), IngredientImageErrorCode.INVALID_IMAGE);
+        verify(loyaltyService, never()).chargeForAi(any(), any());
+
+        assertThat(recognizeNothing().remainingDailyQuota()).isEqualTo(4);
+    }
+
+    // UTCID13
+    @Test
+    void recognize_userWithoutCustomerProfile_shouldThrowProfileNotFound() {
+        when(customerRepository.findByUser_UserId(userId)).thenReturn(Optional.empty());
+
+        assertAppException(() -> imageService.recognize(photo), CustomerErrorCode.CUSTOMER_PROFILE_NOT_FOUND);
+        verifyNoInteractions(imagePreprocessor, loyaltyService, visionClient);
+    }
+
+    // UTCID14
+    @Test
+    void recognize_visionDisabled_shouldThrowNotConfigured() {
+        givenCustomer();
+        properties.setEnabled(false);
+
+        assertAppException(() -> imageService.recognize(photo), IngredientImageErrorCode.VISION_NOT_CONFIGURED);
+        verifyNoInteractions(imagePreprocessor, loyaltyService, visionClient);
+    }
+
+    // UTCID15
+    @Test
+    void recognize_blankApiKey_shouldThrowNotConfigured() {
+        givenCustomer();
+        properties.setApiKey("   ");
+
+        assertAppException(() -> imageService.recognize(photo), IngredientImageErrorCode.VISION_NOT_CONFIGURED);
+        verifyNoInteractions(imagePreprocessor, loyaltyService, visionClient);
+    }
+
+    // UTCID16
+    @Test
+    void recognize_blankModel_shouldThrowNotConfigured() {
+        givenCustomer();
+        properties.setModel("   ");
+
+        assertAppException(() -> imageService.recognize(photo), IngredientImageErrorCode.VISION_NOT_CONFIGURED);
+        verifyNoInteractions(imagePreprocessor, loyaltyService, visionClient);
+    }
+
+    // UTCID17
+    @Test
+    void recognize_unknownIngredientWithEnglishCandidates_shouldUseEnglishCandidates() {
+        givenReadyToRecognize();
+        givenDetected(detected("Cocoa powder", "Bột ca cao", false));
+        when(ingredientResolver.resolveExact(anyString())).thenReturn(Optional.empty());
+        Ingredient cocoa = Ingredient.builder().id(UUID.randomUUID()).name("Ca cao").build();
+        Ingredient chocolate = Ingredient.builder().id(UUID.randomUUID()).name("Sô cô la").build();
+        when(lookupService.searchAll(List.of("Cocoa powder", "Bột ca cao"), 3))
+                .thenReturn(Map.of("Cocoa powder", List.of(candidate(cocoa)), "Bột ca cao", List.of(candidate(chocolate))));
+
+        IngredientImageRecognitionResponse response = imageService.recognize(photo);
+
+        assertThat(response.ingredients()).singleElement().satisfies(item ->
+                assertThat(item.candidates()).extracting(IngredientCandidate::ingredientId).containsExactly(cocoa.getId()));
+    }
+
+    // UTCID18
+    @Test
+    void recognize_visionTimeout_shouldRefundPointsAndRestoreQuota() {
+        givenReadyToRecognize();
+        when(visionClient.recognize(DATA_URL))
+                .thenThrow(new AppException(IngredientImageErrorCode.VISION_TIMEOUT))
+                .thenReturn(List.of());
+
+        assertAppException(() -> imageService.recognize(photo), IngredientImageErrorCode.VISION_TIMEOUT);
+        verify(loyaltyService).refundAiError(usageId, "AI gặp lỗi");
+
+        assertThat(recognizeNothing().remainingDailyQuota()).isEqualTo(4);
+    }
+
+    // UTCID19
+    @Test
+    void recognize_knownAndUnknownIngredients_shouldListMatchedFirstAndSearchOnlyUnknownNames() {
+        givenReadyToRecognize();
+        givenDetected(detected("Mystery spice", "", true), detected("Flour", "Bột mì", false));
+        when(ingredientResolver.resolveExact("Mystery spice")).thenReturn(Optional.empty());
+        when(ingredientResolver.resolveExact("")).thenReturn(Optional.empty());
+        givenResolved("Flour", flour);
+        when(lookupService.searchAll(List.of("Mystery spice"), 3)).thenReturn(Map.of("Mystery spice", List.of()));
+
+        IngredientImageRecognitionResponse response = imageService.recognize(photo);
+
+        assertThat(response.ingredients()).extracting(Item::observedName).containsExactly("Flour", "Mystery spice");
+        assertThat(response.ingredients()).extracting(Item::matched).containsExactly(true, false);
+        assertThat(response.ingredients().get(1).candidates()).isEmpty();
+        verify(lookupService).searchAll(List.of("Mystery spice"), 3);
+    }
+
+    // UTCID20
+    @Test
+    void recognize_nothingDetected_shouldReturnEmptyListAndKeepCharge() {
+        givenReadyToRecognize();
+        givenDetected();
+
+        IngredientImageRecognitionResponse response = imageService.recognize(photo);
+
+        assertThat(response.ingredients()).isEmpty();
+        assertThat(response.pointsCharged()).isEqualTo(PRICE);
+        assertThat(response.remainingDailyQuota()).isEqualTo(4);
+        verify(loyaltyService).chargeForAi(customer.getId(), AiFeature.INGREDIENT_IMAGE);
+        verify(loyaltyService, never()).refundAiError(any(), anyString());
+    }
+
+    // UTCID15
+    @Test
+    void recognize_matchedIngredientWithMyAllergen_shouldWarnOnThatItem() {
+        givenReadyToRecognize();
+        givenDetected(detected("Butter", "Bơ", false), detected("Sugar", "Đường", false), detected("Rare spice", "", false));
+        givenResolved("Butter", butter);
+        givenResolved("Sugar", sugar);
+        when(ingredientResolver.resolveExact("Rare spice")).thenReturn(Optional.empty());
+        when(ingredientResolver.resolveExact("")).thenReturn(Optional.empty());
+        when(lookupService.searchAll(List.of("Rare spice"), 3)).thenReturn(Map.of());
+        AllergenResponse dairy = new AllergenResponse(UUID.randomUUID(), "Sữa", null, true);
+        when(allergenWarningHelper.byIngredient(List.of(butter.getId(), sugar.getId())))
+                .thenReturn(Map.of(butter.getId(), List.of(dairy)));
+        when(allergenWarningHelper.customerAllergenIds(customer.getId())).thenReturn(Set.of(dairy.id()));
+
+        IngredientImageRecognitionResponse response = imageService.recognize(photo);
+
+        assertThat(response.ingredients()).hasSize(3);
+        assertThat(response.ingredients().get(0).allergens()).containsExactly(dairy);
+        assertThat(response.ingredients().get(0).myAllergenWarnings()).containsExactly(dairy);
+        assertThat(response.ingredients().get(1).allergens()).isEmpty();
+        assertThat(response.ingredients().get(2).matched()).isFalse();
+        assertThat(response.ingredients().get(2).allergens()).isEmpty();
+    }
+
+    // UTCID16
+    @Test
+    void recognize_nothingMatched_shouldNotLookUpAllergens() {
+        givenReadyToRecognize();
+        givenDetected();
+
+        imageService.recognize(photo);
+
+        verifyNoInteractions(allergenWarningHelper);
+    }
+}

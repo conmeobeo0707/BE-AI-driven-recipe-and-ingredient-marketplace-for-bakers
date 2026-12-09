@@ -7,11 +7,11 @@ import com.manhnv.capstonebakerai.recipe.entity.RecipeImage;
 import com.manhnv.capstonebakerai.user.dto.UserSummaryResponse;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeIngredientItemResponse;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeToolItemResponse;
-import com.manhnv.capstonebakerai.recipe.entity.Ingredient;
+import com.manhnv.capstonebakerai.catalog.entity.Ingredient;
 import com.manhnv.capstonebakerai.recipe.entity.Recipe;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeIngredient;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeTool;
-import com.manhnv.capstonebakerai.recipe.entity.Tool;
+import com.manhnv.capstonebakerai.catalog.entity.Tool;
 
 import java.util.Collections;
 import java.util.List;

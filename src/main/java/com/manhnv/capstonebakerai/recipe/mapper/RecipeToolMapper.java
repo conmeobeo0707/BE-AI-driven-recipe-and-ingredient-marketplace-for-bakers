@@ -3,7 +3,7 @@ package com.manhnv.capstonebakerai.recipe.mapper;
 import com.manhnv.capstonebakerai.recipe.dto.request.RecipeToolRequest;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeToolResponse;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeTool;
-import com.manhnv.capstonebakerai.recipe.entity.Tool;
+import com.manhnv.capstonebakerai.catalog.entity.Tool;
 
 public class RecipeToolMapper {
 

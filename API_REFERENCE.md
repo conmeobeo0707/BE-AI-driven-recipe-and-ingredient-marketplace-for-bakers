@@ -5,7 +5,7 @@
 
 **Response envelope:** every endpoint below wraps its payload in `ApiResponse<T>`:
 ```json
-{ "message": "string | null", "success": true, "data": { /* T */ } }
+{ "message": "string | null", "success": true, "data": "<T>" }
 ```
 (`ApiResponse.success(data)` sets `success=true`, omits `message` (`@JsonInclude(NON_NULL)`); `ApiResponse.error(message)` sets `success=false`.)
 Exceptions that do **not** follow this envelope:
@@ -22,7 +22,8 @@ Exceptions that do **not** follow this envelope:
 - `/api/v1/customers/me`, `/api/v1/customers/me/**` — `hasRole('CUSTOMER')` (this also covers `CustomerLoyaltyController` at `/api/v1/customers/me/loyalty` and `RecipeInteractionController` at `/api/v1/customers/me/interaction-history`).
 - `/api/v1/recommendations/**` — `hasRole('CUSTOMER')`.
 - `/api/v1/admin/recommendations`, `/api/v1/admin/recommendations/**` — `hasRole('ADMIN')`.
-- `/api/v1/management/ingredient-catalog`, `/api/v1/management/ingredient-catalog/**` — `hasRole('BAKER_STAFF')`.
+- `GET /api/v1/ingredients/*/aliases`, `GET /api/v1/units/*/aliases` — `authenticated()`; other methods on `/api/v1/ingredients/*/aliases/**` and `/api/v1/units/*/aliases/**` — `hasAnyRole('ADMIN','MANAGER','BAKER_STAFF')`.
+- `PATCH /api/v1/{ingredients,tools,units}/{id}/approve` (`CATALOG_APPROVE_PATHS`) — `hasAnyRole('ADMIN','MANAGER','BAKER_STAFF')`.
 - `/api/v1/recipe-suggestions`, `/api/v1/recipe-suggestions/**` — `hasRole('CUSTOMER')`.
 - `/api/v1/admin/hobbies`, `/api/v1/admin/hobbies/**` — `hasRole('ADMIN')`.
 - `GET /api/v1/hobbies` — `hasAnyRole('CUSTOMER','ADMIN')`.
@@ -70,7 +71,7 @@ Base path: `/api/v1/users/me`
 | PUT | `/avatar` (multipart) | form field `file`(MultipartFile, required; JPEG/PNG/WebP, max 5 MB) | `UserProfileResponse` | `authenticated()` | Upload/replace avatar (old avatar cleaned from R2) |
 | DELETE | `/avatar` | — | `UserProfileResponse` | `authenticated()` | Remove avatar URL + clean R2 object |
 
-**`user/dto/UserSummaryResponse.java`**: `{id, fullName, avatarUrl}` — lightweight actor summary embedded as `createdBy`/`updatedBy`/`handledBy` across many other modules' responses (Order, Expense Voucher, Receipt Voucher, Product unit price history, Request Quote, Voucher, Stock Transaction, Supplier Payment). **Not** the same class as `recipe/dto/response/UserSummaryResponse.java` (see §24 below).
+**`user/dto/UserSummaryResponse.java`**: `{id, fullName, avatarUrl}` — lightweight actor summary embedded as `createdBy`/`updatedBy`/`handledBy` across many other modules' responses (Order, Expense Voucher, Receipt Voucher, Product unit price history, Request Quote, Voucher, Stock Transaction, Supplier Payment, Recipe Comment — see §27).
 
 ## 4. Customer — `customer/controller/CustomerProfileController.java`
 Base path: `/api/v1/customers/me`
@@ -231,7 +232,7 @@ Base path: `/api/v1/recipes`
 | DELETE | `/{recipeId}` | — | `String` `"Deleted"` | Global default | Delete recipe |
 | GET | `/search` | query `userId?`, `categoryId?`, `search?`, `difficulty?`, `recipeStatus?`, `Pageable` (default `page=0,size=10`, sort `createdAt desc`) | `PageResponse<RecipeResponse>` (custom `recipe.dto.response.PageResponse<T>{content, totalElements, totalPages, currentPage}`) | Global default | Search/filter recipes |
 
-## 19. Recipe — `recipe/controller/RecipeCategoryController.java`
+## 19. Recipe — `catalog/controller/RecipeCategoryController.java`
 Base path: `/api/v1/recipe-categories`
 
 | Method | Path | Request/Query | Response Body | Auth | Purpose |
@@ -242,29 +243,35 @@ Base path: `/api/v1/recipe-categories`
 | PUT | `/{categoryId}` | `RecipeCategoryRequest{name(NotNull)}` | `RecipeCategoryResponse` | Global default | Update category (full replace, not partial) |
 | DELETE | `/{categoryId}` | — | `String` `"Deleted"` | Global default | Delete category |
 
-## 20. Recipe — catalog-level ingredients — `recipe/controller/IngredientController.java`
+## 20. Recipe — catalog-level ingredients — `catalog/controller/IngredientController.java`
 Base path: `/api/v1/ingredients`
 **Restructured 2026-11-13**: this controller no longer has a `GET /recipe/{recipeId}` endpoint — it now manages the flat `Ingredient` catalog entity only. Per-recipe linkage moved to `RecipeIngredientController` (§22).
 
 | Method | Path | Request/Query | Response Body | Auth | Purpose |
 |---|---|---|---|---|---|
-| GET | `` | query `search?`, `Pageable` (default `page=0,size=10`, sort `name asc`) | `PageResponse<IngredientResponse{id, recipeId?, name, unit, quantity?, catalogIngredientId?}>` | Global default | List ingredients |
-| GET | `/{ingredientId}` | path | `IngredientResponse` | Global default | Get ingredient |
-| POST | `` | `IngredientRequest{name(NotNull), unit(NotNull)}` | `IngredientResponse` | Global default | Create ingredient |
-| PUT | `/{ingredientId}` | `IngredientRequest` | `IngredientResponse` | Global default | Update ingredient (full replace) |
-| DELETE | `/{ingredientId}` | — | `String` `"Deleted"` | Global default | Delete ingredient |
+| GET | `` | query `status?(CatalogStatus, default PUBLISHED)`, `search?`, `allergenId?(UUID)`, `missingAllergenInfo=false`, `Pageable` (default `page=0,size=10`, sort `name asc`) | `PageResponse<IngredientResponse{id, name, status(PUBLISHED\|AI_GENERATED), usageCount, allergens: AllergenResponse{id, name, description?, active}[]}>` | Global default; `status=AI_GENERATED` only for ADMIN/MANAGER/BAKER_STAFF | List ingredients. `usageCount` = recipe-ingredient rows using it; `allergenId` keeps only ingredients containing that allergen; `missingAllergenInfo=true` keeps only ingredients with no allergen tagged (then `allergenId` is ignored) |
+| GET | `/{ingredientId}` | path | `IngredientResponse{id, name, status, usageCount, aliases: IngredientAliasResponse[], allergens[]}` | Global default; an AI_GENERATED ingredient is visible only to staff | Get ingredient with aliases (§34) and allergens |
+| POST | `` | `IngredientRequest{name(NotNull), aliases?: SaveIngredientAliasRequest[](max 20, create only), allergenIds?: Set<UUID>(max 20, active allergens)}` | `IngredientResponse` | `hasAnyRole('ADMIN','MANAGER','BAKER_STAFF')` | Create a PUBLISHED ingredient; an AI_GENERATED ingredient with the same normalized name is published instead. The unit lives on the recipe ingredient, not here |
+| PUT | `/{ingredientId}` | `IngredientRequest` (`aliases` ignored — edit them via §34; `allergenIds`: null = keep, `[]` = clear, list = replace) | `IngredientResponse` | `hasAnyRole('ADMIN','MANAGER','BAKER_STAFF')` | Update ingredient; newly tagged allergens must be active (`INVALID_ALLERGEN_SELECTION` otherwise), already tagged ones are kept even if deactivated |
+| PATCH | `/{ingredientId}/approve` | `ApproveCatalogItemRequest{name?(max 150)}` (body optional) | `IngredientResponse` | `hasAnyRole('ADMIN','MANAGER','BAKER_STAFF')` | Approve an AI_GENERATED ingredient (→ PUBLISHED), optionally renaming it |
+| DELETE | `/{ingredientId}` | — | `String` `"Deleted"` | `hasAnyRole('ADMIN','MANAGER','BAKER_STAFF')` | Delete ingredient; 409 `INGREDIENT_IN_USE` if a recipe ingredient uses it |
+| GET | `/import-template` | — | `.xlsx` file | `hasAnyRole('ADMIN','MANAGER','BAKER_STAFF')` | Excel template (sheet `NhapLieu`: Tên, Alias separated by `;`; sheet `DuLieuHienCo` lists existing ingredients) |
+| POST | `/import` | multipart `file`, query `dryRun=false` | `CatalogImportResultResponse` (see §34) | `hasAnyRole('ADMIN','MANAGER','BAKER_STAFF')` | Import ingredients and aliases (add only: existing names SKIPPED but new aliases added, AI_GENERATED names PUBLISHED); on any row error returns 400 with the per-row error list and saves nothing |
 
-## 21. Recipe — catalog-level tools — `recipe/controller/ToolController.java`
+## 21. Recipe — catalog-level tools — `catalog/controller/ToolController.java`
 Base path: `/api/v1/tools`
 Same 2026-11-13 restructuring as §20: no more `GET /recipe/{recipeId}`.
 
 | Method | Path | Request/Query | Response Body | Auth | Purpose |
 |---|---|---|---|---|---|
-| GET | `` | query `search?`, `Pageable` (default `page=0,size=10`, sort `name asc`) | `PageResponse<ToolResponse{id, recipeId?, name, quantity?}>` | Global default | List tools |
-| GET | `/{toolId}` | path | `ToolResponse` | Global default | Get tool |
-| POST | `` | `ToolRequest{name(NotNull)}` | `ToolResponse` | Global default | Create tool |
-| PUT | `/{toolId}` | `ToolRequest` | `ToolResponse` | Global default | Update tool |
-| DELETE | `/{toolId}` | — | `String` `"Deleted"` | Global default | Delete tool |
+| GET | `` | query `status?(CatalogStatus, default PUBLISHED)`, `search?`, `Pageable` (default `page=0,size=10`, sort `name asc`) | `PageResponse<ToolResponse{id, name, status(PUBLISHED\|AI_GENERATED), usageCount}>` | Global default; `status=AI_GENERATED` only for ADMIN/MANAGER/BAKER_STAFF | List tools; `usageCount` = recipe-tool rows using it |
+| GET | `/{toolId}` | path | `ToolResponse` | Global default; an AI_GENERATED tool is visible only to staff | Get tool |
+| POST | `` | `ToolRequest{name(NotNull, not blank)}` | `ToolResponse` | `hasAnyRole('ADMIN','MANAGER','BAKER_STAFF')` | Create a PUBLISHED tool; an AI_GENERATED tool with the same normalized name is published instead; 409 `TOOL_NAME_ALREADY_EXISTS` if a PUBLISHED tool has that name. Tools have no aliases |
+| PUT | `/{toolId}` | `ToolRequest` | `ToolResponse` | `hasAnyRole('ADMIN','MANAGER','BAKER_STAFF')` | Rename tool; 409 `TOOL_NAME_ALREADY_EXISTS` if another tool has the normalized name |
+| PATCH | `/{toolId}/approve` | `ApproveCatalogItemRequest{name?(max 150)}` (body optional) | `ToolResponse` | `hasAnyRole('ADMIN','MANAGER','BAKER_STAFF')` | Approve an AI_GENERATED tool (→ PUBLISHED), optionally renaming it |
+| DELETE | `/{toolId}` | — | `String` `"Deleted"` | `hasAnyRole('ADMIN','MANAGER','BAKER_STAFF')` | Delete tool; 409 `TOOL_IN_USE` if a recipe tool uses it |
+| GET | `/import-template` | — | `.xlsx` file | `hasAnyRole('ADMIN','MANAGER','BAKER_STAFF')` | Excel template (sheet `NhapLieu`: Tên; sheet `DuLieuHienCo` lists existing tools) |
+| POST | `/import` | multipart `file`, query `dryRun=false` | `CatalogImportResultResponse` (see §34) | `hasAnyRole('ADMIN','MANAGER','BAKER_STAFF')` | Import tools (add only: existing names SKIPPED, AI_GENERATED names PUBLISHED, alias column ignored); on any row error returns 400 with the per-row error list and saves nothing |
 
 ## 22. Recipe — recipe↔ingredient link — `recipe/controller/RecipeIngredientController.java` *(new controller)*
 Base path: `/api/v1/recipe-ingredients`
@@ -333,16 +340,16 @@ Base path: `/api/v1/recipe-comments`
 
 | Method | Path | Request/Query | Response Body | Auth | Purpose |
 |---|---|---|---|---|---|
-| GET | `` | query `search?`, `Pageable` (default `page=0,size=10`, sort `createdAt desc`) | `PageResponse<RecipeCommentResponse{id, recipeId, userId, user: recipe.dto.response.UserSummaryResponse{id, avatar_url, full_name}, content, parentId?, createdAt, updatedAt}>` | Global default | List all comments |
+| GET | `` | query `search?`, `Pageable` (default `page=0,size=10`, sort `createdAt desc`) | `PageResponse<RecipeCommentResponse{id, recipeId, userId, user: UserSummaryResponse{id, fullName, avatarUrl}, content, parentId?, deleted, replyCount, createdAt, updatedAt}>` | Global default | List all comments |
 | GET | `/{commentId}` | path | `RecipeCommentResponse` | Global default | Get comment |
 | GET | `/recipe/{recipeId}` | path; query `search?`, `Pageable` | `PageResponse<RecipeCommentResponse>` | Global default | Comments for a recipe |
 | GET | `/user/{userId}` | path; query `search?`, `Pageable` | `PageResponse<RecipeCommentResponse>` | Global default | Comments by a user |
 | GET | `/reply/{parentId}` | path; query `search?`, `Pageable` | `PageResponse<RecipeCommentResponse>` | Global default | Replies to a comment |
 | POST | `` | `RecipeCommentRequest{recipeId(NotNull), content(NotNull), parentId?}` | `RecipeCommentResponse` | Global default | Create comment/reply |
-| PUT | `/{commentId}` | `RecipeCommentRequest` | `RecipeCommentResponse` | Global default | Update comment (`parentId` null → detaches from parent) |
-| DELETE | `/{commentId}` | — | `String` `"Deleted"` | Global default | Delete comment |
+| PUT | `/{commentId}` | `RecipeCommentUpdateRequest{content(NotBlank, max 255)}` | `RecipeCommentResponse` | `isAuthenticated()`; only the author or ADMIN | Update comment content only (author, recipe and parent unchanged) |
+| DELETE | `/{commentId}` | — | `String` `"Deleted"` | `isAuthenticated()`; only the author or ADMIN | Soft delete (`deleted = true`, replies kept) |
 
-**`recipe/dto/response/UserSummaryResponse.java` is a SEPARATE class** from `user/dto/UserSummaryResponse.java` (§3). It has literal snake_case fields `{id, avatar_url, full_name}` and is used **only** as `RecipeCommentResponse.user`. Do not confuse it with the camelCase `UserSummaryResponse{id, fullName, avatarUrl}` used everywhere else (Order/Expense/Receipt/Voucher/Quote/Product/StockTransaction/SupplierPayment).
+`RecipeCommentResponse.user` uses the shared `user/dto/UserSummaryResponse.java` `{id, fullName, avatarUrl}` (§3); the old snake_case `recipe/dto/response/UserSummaryResponse.java` no longer exists.
 
 ## 28. Recipe — `recipe/controller/RecipeRatingController.java`
 Base path: `/api/v1/recipe-ratings`
@@ -378,7 +385,7 @@ Base path: `/api/v1/customers/me/interaction-history`
 | GET | `` | query `type?(VIEW\|BOOKMARK\|RATING)`, `Pageable` (default `page=0,size=20`, sort `occurredAt desc`) | `PageResponse<RecipeInteractionResponse{id, type, recipeId, recipeTitle, ratingScore?, recommId?, occurredAt(Instant), active?(Boolean)}>` | `hasRole('CUSTOMER')` (URL-level, via `/api/v1/customers/me/**`) | Current customer's interaction log. For BOOKMARK/RATING, `active=true` means this row is the customer's current bookmark/rating; `active=false` means unbookmarked/deleted/superseded. `active` is always `null` for VIEW rows |
 | POST | `/views/{recipeId}` | path `recipeId`; query `recommId?(max 100)` | `String` `"View recorded"` | `hasRole('CUSTOMER')` | Record that the customer viewed a PUBLISHED recipe (404 if not published); re-views within 30 minutes count once |
 
-## 31. Recipe — `recipe/controller/RecipeVideoController.java` *(new controller)*
+## 31. Recipe — `videorender/controller/RecipeVideoController.java` *(new controller)*
 Base path: `/api/v1/recipes`
 
 | Method | Path | Request Body | Response Body | Auth | Purpose |
@@ -396,42 +403,58 @@ Base path: `/api/v1/media`
 | POST | `/videos` | form field `file`(MultipartFile, required, ≤50 MB; MP4/MOV/WebM) | `MediaResponse` | Global default | Upload one video |
 | DELETE | `/{id}` | path `id` | `MediaResponse` | Global default | Delete media by id; only allowed while status is TEMP or DELETING |
 
-## 33. Media — `media/controller/ShotstackWebhookController.java`
+## 33. Media — `videorender/controller/ShotstackWebhookController.java`
 Base path: `/api/v1/media/videos`
 
 | Method | Path | Request Body | Response Body | Auth | Purpose |
 |---|---|---|---|---|---|
 | POST | `/webhook` | `ShotstackWebhookRequest{type?, action?, id?, status?, url?, error?}` (unknown JSON fields ignored) | `ApiResponse<Void>` | `permitAll()` (explicit `POST`-only matcher in `SecurityConfig`) | Shotstack render-completion/failure callback |
 
-## 34. Ingredient Catalog — `recipe/ingredientcatalog/controller/IngredientCatalogManagementController.java`
-Base path: `/api/v1/management/ingredient-catalog`
-Class not annotated with `@PreAuthorize`, but URL matched by `SecurityConfig` to `hasRole('BAKER_STAFF')`.
+## 34. Catalog — aliases & measurement units — `catalog/controller/IngredientAliasController.java`, `catalog/controller/MeasurementUnitController.java`, `catalog/controller/MeasurementUnitAliasController.java`
+The old `IngredientCatalogManagementController` (`/api/v1/management/ingredient-catalog`) was removed; ingredients are managed directly in §20 and their aliases below.
+
+**Ingredient aliases** — base path `/api/v1/ingredients/{ingredientId}/aliases`
+
+| Method | Path | Request Body | Response Body | Auth | Purpose |
+|---|---|---|---|---|---|
+| GET | `` | — | `List<IngredientAliasResponse{id, ingredientId, alias, normalizedAlias, languageCode?, createdAt}>` | `isAuthenticated()` | List an ingredient's aliases; 404 if the ingredient does not exist |
+| POST | `` | `SaveIngredientAliasRequest{alias(NotBlank, max 150), languageCode?(max 10, e.g. vi, en, en-US)}` (201) | `IngredientAliasResponse` | `hasAnyRole('ADMIN','MANAGER','BAKER_STAFF')` | Add alias; 409 `ALIAS_ALREADY_EXISTS` if already an alias of this ingredient, 409 `NAME_ALREADY_IN_USE` if it is the name/alias of another ingredient |
+| PUT | `/{aliasId}` | `SaveIngredientAliasRequest` | `IngredientAliasResponse` | `hasAnyRole('ADMIN','MANAGER','BAKER_STAFF')` | Rename alias (same rules); 404 if the alias does not belong to this ingredient |
+| DELETE | `/{aliasId}` | — | `Void` | `hasAnyRole('ADMIN','MANAGER','BAKER_STAFF')` | Delete alias; recipes are not affected |
+
+**Measurement units** — base path `/api/v1/units`
 
 | Method | Path | Request Body / Query | Response Body | Auth | Purpose |
 |---|---|---|---|---|---|
-| GET | `` | query `active?(Boolean)` | `List<IngredientCatalogResponse{id, canonicalName, normalizedName, active, createdAt, updatedAt}>` | `hasRole('BAKER_STAFF')` | Browse the standard-ingredient catalog |
-| GET | `/{id}` | path `id` | `IngredientCatalogResponse` | `hasRole('BAKER_STAFF')` | Get one catalog entry (including inactive); 404 if not found |
-| POST | `` | `SaveIngredientCatalogRequest{canonicalName(NotBlank, max 150)}` (201) | `IngredientCatalogResponse` | `hasRole('BAKER_STAFF')` | Create a canonical ingredient; auto-creates a self-alias; 409 if the normalized name belongs to another catalog entry (even inactive); auto-links any not-yet-linked recipe ingredient rows with a matching raw name |
-| PUT | `/{id}` | `SaveIngredientCatalogRequest{canonicalName(NotBlank, max 150)}` | `IngredientCatalogResponse` | `hasRole('BAKER_STAFF')` | Rename canonical name (old name kept as an alias); auto-links matching unlinked rows to the new name |
-| PATCH | `/{id}/active` | `UpdateIngredientCatalogActiveRequest{active(NotNull, Boolean)}` | `IngredientCatalogResponse` | `hasRole('BAKER_STAFF')` | Toggle active (soft delete only — no hard delete); 409 if deactivating a catalog entry still used by a PUBLISHED recipe; reactivating re-links matching unlinked rows |
-| GET | `/{id}/aliases` | path `id` | `List<IngredientAliasResponse{id, catalogIngredientId, alias, normalizedAlias, languageCode?, createdAt}>` | `hasRole('BAKER_STAFF')` | List a catalog entry's aliases (including the self-alias) |
-| POST | `/{id}/aliases` | `SaveIngredientAliasRequest{alias(NotBlank, max 150), languageCode?(max 10, Pattern language-tag-ish)}` (201) | `IngredientAliasResponse` | `hasRole('BAKER_STAFF')` | Add alias; 409 on duplicate normalized alias; auto-links matching unlinked rows if catalog is active |
-| PUT | `/{id}/aliases/{aliasId}` | `SaveIngredientAliasRequest` | `IngredientAliasResponse` | `hasRole('BAKER_STAFF')` | Rename alias (cannot rename the self-alias to a different canonicalized value; new name must not collide with another catalog/alias) |
-| DELETE | `/{id}/aliases/{aliasId}` | — | `Void` | `hasRole('BAKER_STAFF')` | Delete alias (409 if it is the current canonical self-alias); does not affect already-saved recipe links |
-| GET | `/ingredient-links` | query `keyword?(max 150)`, `page=0`, `size=20(1-100)` | `PageResponse<UnlinkedIngredientGroup{name, normalizedName, rowCount(long), spellings: String[], candidates: IngredientCatalogCandidate[](max 3)}>` sorted by `rowCount desc` | `hasRole('BAKER_STAFF')` | View unlinked recipe-ingredient raw names grouped by normalized name, with up to 3 suggested catalog candidates (suggestions only, not auto-linked) |
-| POST | `/ingredient-links/by-name` | `LinkByNameRequest{name(NotBlank, max 150), catalogIngredientId(NotNull)}` | `LinkByNameResponse{catalogIngredientId, canonicalName, name, aliasCreated(boolean), linkedIngredientCount(int)}` | `hasRole('BAKER_STAFF')` | Link every unlinked recipe-ingredient row with a matching raw name to the given active catalog entry (creates an alias if the name isn't already one); 409 if name belongs to a different catalog entry, 400 if target catalog is missing/inactive |
+| GET | `` | query `status?(CatalogStatus, default PUBLISHED)`, `search?`, `Pageable` (default `page=0,size=10`, sort `name asc`) | `PageResponse<MeasurementUnitResponse{id, name, status, usageCount}>` | Global default; `status=AI_GENERATED` only for ADMIN/MANAGER/BAKER_STAFF | List units; `usageCount` = recipe-ingredient rows using the unit |
+| GET | `/{unitId}` | path | `MeasurementUnitResponse{id, name, status, usageCount, aliases: MeasurementUnitAliasResponse[]}` | Global default | Get one unit with aliases |
+| POST | `` | `MeasurementUnitRequest{name(NotNull), aliases?: SaveMeasurementUnitAliasRequest[](max 20)}` | `MeasurementUnitResponse` | `hasAnyRole('ADMIN','MANAGER','BAKER_STAFF')` | Create unit; an AI_GENERATED unit with the same name is published instead |
+| PUT | `/{unitId}` | `MeasurementUnitRequest` (only `name` is used) | `MeasurementUnitResponse` | `hasAnyRole('ADMIN','MANAGER','BAKER_STAFF')` | Rename unit |
+| PATCH | `/{unitId}/approve` | `ApproveCatalogItemRequest{name?(max 150)}` (body optional) | `MeasurementUnitResponse` | `hasAnyRole('ADMIN','MANAGER','BAKER_STAFF')` | Approve an AI_GENERATED unit (→ PUBLISHED), optionally renaming it |
+| DELETE | `/{unitId}` | — | `String` `"Deleted"` | `hasAnyRole('ADMIN','MANAGER','BAKER_STAFF')` | Delete unit; 409 `UNIT_IN_USE` if a recipe ingredient uses it |
+| GET | `/import-template` | — | `.xlsx` file | `hasAnyRole('ADMIN','MANAGER','BAKER_STAFF')` | Excel template (sheet `NhapLieu`: Tên, Alias separated by `;`) |
+| POST | `/import` | multipart `file`, query `dryRun=false` | `CatalogImportResultResponse{dryRun, createdCount, publishedCount, skippedCount, aliasesAddedCount, rows: {rowNumber, name, action(CREATED\|PUBLISHED\|SKIPPED), aliasesAdded[]}[]}` | `hasAnyRole('ADMIN','MANAGER','BAKER_STAFF')` | Import units (add only); on any row error returns 400 with the per-row error list and saves nothing |
 
-`IngredientCatalogCandidate{catalogIngredientId, canonicalName, matchedName, similarity(double), matchType(EXACT\|PARTIAL\|FUZZY)}` is shared with the Recipe Suggestion module (§35).
+**Measurement unit aliases** — base path `/api/v1/units/{unitId}/aliases`
 
-## 35. Recipe Suggestion — `recipe/suggestion/controller/RecipeSuggestionController.java`
+| Method | Path | Request Body | Response Body | Auth | Purpose |
+|---|---|---|---|---|---|
+| GET | `` | — | `List<MeasurementUnitAliasResponse{id, unitId, alias, normalizedAlias, createdAt}>` | `isAuthenticated()` | List a unit's aliases |
+| POST | `` | `SaveMeasurementUnitAliasRequest{alias(NotBlank, max 50)}` (201) | `MeasurementUnitAliasResponse` | `hasAnyRole('ADMIN','MANAGER','BAKER_STAFF')` | Add alias; 409 `ALIAS_ALREADY_EXISTS` / `NAME_ALREADY_IN_USE` |
+| PUT | `/{aliasId}` | `SaveMeasurementUnitAliasRequest` | `MeasurementUnitAliasResponse` | `hasAnyRole('ADMIN','MANAGER','BAKER_STAFF')` | Rename alias |
+| DELETE | `/{aliasId}` | — | `Void` | `hasAnyRole('ADMIN','MANAGER','BAKER_STAFF')` | Delete alias |
+
+`IngredientCandidate{ingredientId, ingredientName, matchedName, similarity(double), matchType(EXACT\|PARTIAL\|FUZZY)}` (`catalog/dto/response/IngredientCandidate.java`) is used by the Recipe Suggestion module (§35).
+
+## 35. Recipe Suggestion — `suggestion/controller/RecipeSuggestionController.java`
 Base path: `/api/v1/recipe-suggestions`
 Class not annotated, but URL matched by `SecurityConfig` to `hasRole('CUSTOMER')`.
 
 | Method | Path | Request Body / Query | Response Body | Auth | Purpose |
 |---|---|---|---|---|---|
-| GET | `/catalog-ingredients` | query `keyword?(max 150)`, `limit=10(1-20)` | `List<IngredientCatalogCandidate{catalogIngredientId, canonicalName, matchedName, similarity, matchType(EXACT\|PARTIAL\|FUZZY)}>` | `hasRole('CUSTOMER')` | Typeahead search over canonical names + aliases; empty `keyword` lists active catalog entries (then `matchType=null`, `similarity=0`) |
-| POST | `` | `RecipeSuggestionRequest{catalogIngredientIds(NotEmpty, 1-20 UUIDs), limit?(1-5, default 3)}` | `RecipeSuggestionResponse{selectedIngredients: {catalogIngredientId, canonicalName}[], recipes: RecipeSuggestionItem[]{recipeId, title, matchedIngredientCount, totalIngredientCount, coverage(double), matchedIngredients: String[], missingIngredients: String[], unmappedIngredientCount(int)}, coverageBasis, warnings: String[]}` | `hasRole('CUSTOMER')` | Find recipes matching the selected catalog ingredients, ranked by ingredient-type coverage (not quantity); no AI call |
-| POST | `/images/recognize` | multipart `file`(required; JPEG/PNG, ≤5 MB, ≤16 MP) | `IngredientImageRecognitionResponse{remainingDailyQuota(int), pointsCharged(int), pointsBalance(int), ingredients: Item[]{observedName, vietnameseName, uncertain(boolean), matched(boolean), catalogIngredientId?, canonicalName?, candidates: IngredientCatalogCandidate[]}}` | `hasRole('CUSTOMER')` | AI ingredient recognition from a photo. Quota 5/day (resets midnight Vietnam time) → 429 when exhausted (not charged); costs loyalty points per `GET /api/v1/customers/me/loyalty` price → 402 if insufficient points (quota not consumed); image not stored on R2; AI error/timeout refunds points, AI refusal/no-detection does not |
+| GET | `/ingredients` | query `keyword?(max 150)`, `limit=10(1-20)` | `List<IngredientCandidate>` | `hasRole('CUSTOMER')` | Typeahead search over ingredient names + aliases (EXACT/PARTIAL/FUZZY, each ingredient once); empty `keyword` lists ingredients by name (then `matchType=null`, `similarity=0`) |
+| POST | `` | `RecipeSuggestionRequest{ingredientIds(NotEmpty, 1-20 UUIDs), limit?(1-5, default 3)}` | `RecipeSuggestionResponse{selectedIngredients: {ingredientId, ingredientName, allergens[], myAllergenWarnings[]}[], recipes: RecipeSuggestionItem[]{recipeId, title, matchedIngredientCount, totalIngredientCount, coverage(double), matchedIngredients: String[], missingIngredients: String[], allergens[], myAllergenWarnings[]}, warnings: String[]}` | `hasRole('CUSTOMER')` | Find recipes for the selected ingredients, ranked by ingredient-type coverage (not quantity); no AI call; duplicate ids merged, unknown id → 400; allergens only warn, never hide a recipe |
+| POST | `/images/recognize` | multipart `file`(required; JPEG/PNG, ≤5 MB, ≤16 MP) | `IngredientImageRecognitionResponse{remainingDailyQuota(int), pointsCharged(int), pointsBalance(int), ingredients: Item[]{observedName, vietnameseName, uncertain(boolean), matched(boolean), ingredientId?, ingredientName?, candidates: IngredientCandidate[], allergens[], myAllergenWarnings[]}}` | `hasRole('CUSTOMER')` | AI ingredient recognition from a photo. Quota 5/day (resets midnight Vietnam time) → 429 when exhausted (not charged); costs loyalty points per `GET /api/v1/customers/me/loyalty` price → 402 if insufficient points (quota not consumed); image not stored on R2; AI error/timeout refunds points, AI refusal/no-detection does not |
 
 ## 36. Recommendation — `recommendation/controller/RecipeRecommendationController.java`
 Base path: `/api/v1/recommendations`
@@ -700,4 +723,4 @@ No `@PreAuthorize` — Global default (authenticated, any role).
 13. **`CustomerVoucherController.available` (`GET /api/v1/vouchers/available`) is documented in Swagger as not requiring login, but no code enforces that**: there's no `@PreAuthorize` and no `SecurityConfig` URL matcher for `/api/v1/vouchers/**`, so the global `anyRequest().authenticated()` rule applies and a Bearer token is actually required. Confirm with backend whether the intent is to make this endpoint truly public.
 14. **Warehouse module auth is now a patchwork, not uniformly open.** Most of `InventoryController`, `StockInController`, `StockOutController`, `StocktakeController`, `SupplierController`, `SupplierPaymentController` still have zero `@PreAuthorize` (any authenticated role, including `CUSTOMER`, can call them) — but `StockInController.summary()` and the entirety of `StockTransactionController` are now method-level `hasAnyRole('MANAGER','STAFF')`. Check each endpoint individually.
 15. **Pagination defaults vary by module** for hand-rolled `page`/`size` query params (not bound `Pageable`): most default to `page=0,size=20`; `NotificationController` defaults to `size=10`; `ReceiptVoucherController` defaults to `size=10` (and has the `page` bug in #9); loyalty endpoints cap `size` at 100 server-side (`Math.min(size, 100)`), silently clamping rather than rejecting an oversized request.
-16. **`RecipeResponse.ingredients`/`.tools` use the catalog-shaped `IngredientResponse`/`ToolResponse` DTOs** (`recipe/dto/response/IngredientResponse.java`, `ToolResponse.java`), which are the *same* classes returned by the catalog-level `IngredientController`/`ToolController` list endpoints (§20/§21) — not the link-entity DTOs `RecipeIngredientResponse`/`RecipeToolResponse` used by the new `RecipeIngredientController`/`RecipeToolController` (§22/§23). The two shapes carry different field sets (e.g. `ToolResponse` has `name`+`quantity`+`recipeId`, no separate `toolId`; `RecipeToolResponse` has both `toolId` and `toolName`). Do not conflate them when generating FE types.
+16. **Three ingredient/tool shapes — do not conflate them when generating FE types.** `RecipeResponse.ingredients`/`.tools` use `RecipeIngredientItemResponse{id, ingredientId, ingredientName, ingredientStatus, note, unitId, unitName, quantity}` / `RecipeToolItemResponse{id, toolId, toolName, toolStatus, note, quantity}` (`recipe/dto/response/`). The link endpoints of `RecipeIngredientController`/`RecipeToolController` (§22/§23) return `RecipeIngredientResponse`/`RecipeToolResponse`, the same fields plus `recipeId`. The catalog endpoints (§20/§21) return `IngredientResponse{id, name, status, usageCount, aliases?, allergens}` / `ToolResponse{id, name, status, usageCount}` (`catalog/dto/response/`), which describe the catalog item itself and carry no quantity, unit or recipe.

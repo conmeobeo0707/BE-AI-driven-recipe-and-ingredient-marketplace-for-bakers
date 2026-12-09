@@ -1,16 +1,16 @@
 package com.manhnv.capstonebakerai.videoextraction.service;
 
-import com.manhnv.capstonebakerai.recipe.entity.Ingredient;
-import com.manhnv.capstonebakerai.recipe.entity.RecipeCategory;
-import com.manhnv.capstonebakerai.recipe.entity.Tool;
-import com.manhnv.capstonebakerai.recipe.ingredientalias.entity.IngredientAlias;
-import com.manhnv.capstonebakerai.recipe.ingredientalias.repository.IngredientAliasRepository;
-import com.manhnv.capstonebakerai.recipe.ingredientalias.service.IngredientNormalizer;
-import com.manhnv.capstonebakerai.recipe.repository.IngredientRepository;
-import com.manhnv.capstonebakerai.recipe.repository.RecipeCategoryRepository;
-import com.manhnv.capstonebakerai.recipe.repository.ToolRepository;
-import com.manhnv.capstonebakerai.recipe.service.CatalogItemResolver;
-import com.manhnv.capstonebakerai.recipe.unit.entity.MeasurementUnit;
+import com.manhnv.capstonebakerai.catalog.entity.Ingredient;
+import com.manhnv.capstonebakerai.catalog.entity.RecipeCategory;
+import com.manhnv.capstonebakerai.catalog.entity.Tool;
+import com.manhnv.capstonebakerai.catalog.entity.IngredientAlias;
+import com.manhnv.capstonebakerai.catalog.repository.IngredientAliasRepository;
+import com.manhnv.capstonebakerai.catalog.service.IngredientNormalizer;
+import com.manhnv.capstonebakerai.catalog.repository.IngredientRepository;
+import com.manhnv.capstonebakerai.catalog.repository.RecipeCategoryRepository;
+import com.manhnv.capstonebakerai.catalog.repository.ToolRepository;
+import com.manhnv.capstonebakerai.catalog.service.CatalogItemResolver;
+import com.manhnv.capstonebakerai.catalog.entity.MeasurementUnit;
 import com.manhnv.capstonebakerai.videoextraction.dto.RecipeExtractionDiscrepancyResponse;
 import com.manhnv.capstonebakerai.videoextraction.dto.RecipeVideoExtractionResponse;
 import lombok.RequiredArgsConstructor;

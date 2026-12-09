@@ -5,7 +5,7 @@ import com.manhnv.capstonebakerai.recipe.dto.response.RecipeStepToolItemResponse
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeStepToolResponse;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeStepTool;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeTool;
-import com.manhnv.capstonebakerai.recipe.entity.Tool;
+import com.manhnv.capstonebakerai.catalog.entity.Tool;
 
 public class RecipeStepToolMapper {
 
