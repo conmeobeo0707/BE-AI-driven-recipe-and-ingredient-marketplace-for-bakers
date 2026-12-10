@@ -220,6 +220,23 @@ public class IngredientImageServiceImplTest {
 
     // UTCID03
     @Test
+    void recognize_unknownIngredientWithEnglishCandidates_shouldUseEnglishCandidates() {
+        givenReadyToRecognize();
+        givenDetected(detected("Cocoa powder", "Bột ca cao", false));
+        when(ingredientResolver.resolveExact(anyString())).thenReturn(Optional.empty());
+        Ingredient cocoa = Ingredient.builder().id(UUID.randomUUID()).name("Ca cao").build();
+        Ingredient chocolate = Ingredient.builder().id(UUID.randomUUID()).name("Sô cô la").build();
+        when(lookupService.searchAll(List.of("Cocoa powder", "Bột ca cao"), 3))
+                .thenReturn(Map.of("Cocoa powder", List.of(candidate(cocoa)), "Bột ca cao", List.of(candidate(chocolate))));
+
+        IngredientImageRecognitionResponse response = imageService.recognize(photo);
+
+        assertThat(response.ingredients()).singleElement().satisfies(item ->
+                assertThat(item.candidates()).extracting(IngredientCandidate::ingredientId).containsExactly(cocoa.getId()));
+    }
+
+    // UTCID04
+    @Test
     void recognize_englishNameUnknownButVietnameseNameKnown_shouldMatchByVietnameseName() {
         givenReadyToRecognize();
         givenDetected(detected("All purpose flour", "Bột mì", false));
@@ -235,50 +252,47 @@ public class IngredientImageServiceImplTest {
         verify(lookupService).searchAll(List.of(), 3);
     }
 
-    // UTCID04
-    @Test
-    void recognize_sameNameTwice_shouldMergeIntoOneRowKeepingUncertainFlag() {
-        givenReadyToRecognize();
-        givenDetected(detected("Sugar", "", false), detected("SUGAR", "Đường", true));
-        givenResolved("Sugar", sugar);
-
-        IngredientImageRecognitionResponse response = imageService.recognize(photo);
-
-        assertThat(response.ingredients()).singleElement().satisfies(item -> {
-            assertThat(item.ingredientId()).isEqualTo(sugar.getId());
-            assertThat(item.vietnameseName()).isEqualTo("Đường");
-            assertThat(item.uncertain()).isTrue();
-        });
-        verify(ingredientResolver, times(1)).resolveExact(anyString());
-    }
-
     // UTCID05
     @Test
-    void recognize_twoNamesForSameIngredient_shouldReturnOneRow() {
+    void recognize_sameNameTwiceOrTwoNamesForOneIngredient_shouldMergeIntoOneRowKeepingUncertainFlag() {
         givenReadyToRecognize();
-        givenDetected(detected("Flour", "Bột mì", false), detected("Wheat flour", "Bột lúa mì", true));
+        givenDetected(detected("Sugar", "", false), detected("SUGAR", "Đường", true),
+                detected("Flour", "Bột mì", false), detected("Wheat flour", "Bột lúa mì", true));
+        givenResolved("Sugar", sugar);
         givenResolved("Flour", flour);
         givenResolved("Wheat flour", flour);
 
         IngredientImageRecognitionResponse response = imageService.recognize(photo);
 
-        assertThat(response.ingredients()).singleElement().satisfies(item -> {
-            assertThat(item.ingredientId()).isEqualTo(flour.getId());
-            assertThat(item.observedName()).isEqualTo("Flour");
-            assertThat(item.uncertain()).isTrue();
-        });
+        assertThat(response.ingredients()).extracting(Item::ingredientId).containsExactly(sugar.getId(), flour.getId());
+        Item sugarRow = response.ingredients().get(0);
+        assertThat(sugarRow.vietnameseName()).isEqualTo("Đường");
+        assertThat(sugarRow.uncertain()).isTrue();
+        Item flourRow = response.ingredients().get(1);
+        assertThat(flourRow.observedName()).isEqualTo("Flour");
+        assertThat(flourRow.uncertain()).isTrue();
+        // "SUGAR" is the same name as "Sugar", so it is looked up only once.
+        verify(ingredientResolver, times(1)).resolveExact("Sugar");
+        verify(ingredientResolver, never()).resolveExact("SUGAR");
     }
 
     // UTCID06
     @Test
-    void recognize_nameWithOnlySymbols_shouldBeSkipped() {
+    void recognize_knownUnknownAndSymbolOnlyNames_shouldListMatchedFirstAndSearchOnlyUnknownNames() {
         givenReadyToRecognize();
-        givenDetected(detected("!!!", "", false), detected("Flour", "Bột mì", false));
+        givenDetected(detected("!!!", "", false), detected("Mystery spice", "", true), detected("Flour", "Bột mì", false));
+        when(ingredientResolver.resolveExact("Mystery spice")).thenReturn(Optional.empty());
+        when(ingredientResolver.resolveExact("")).thenReturn(Optional.empty());
         givenResolved("Flour", flour);
+        when(lookupService.searchAll(List.of("Mystery spice"), 3)).thenReturn(Map.of("Mystery spice", List.of()));
 
         IngredientImageRecognitionResponse response = imageService.recognize(photo);
 
-        assertThat(response.ingredients()).extracting(Item::observedName).containsExactly("Flour");
+        // "!!!" has no letters or digits and is skipped.
+        assertThat(response.ingredients()).extracting(Item::observedName).containsExactly("Flour", "Mystery spice");
+        assertThat(response.ingredients()).extracting(Item::matched).containsExactly(true, false);
+        assertThat(response.ingredients().get(1).candidates()).isEmpty();
+        verify(lookupService).searchAll(List.of("Mystery spice"), 3);
     }
 
     // UTCID07
@@ -312,15 +326,18 @@ public class IngredientImageServiceImplTest {
 
     // UTCID09
     @Test
-    void recognize_visionServiceFails_shouldRefundPointsAndRestoreQuota() {
+    void recognize_visionFailsOrTimesOut_shouldRefundPointsAndRestoreQuota() {
         givenReadyToRecognize();
         when(visionClient.recognize(DATA_URL))
                 .thenThrow(new AppException(IngredientImageErrorCode.VISION_UNAVAILABLE))
+                .thenThrow(new AppException(IngredientImageErrorCode.VISION_TIMEOUT))
                 .thenReturn(List.of());
 
         assertAppException(() -> imageService.recognize(photo), IngredientImageErrorCode.VISION_UNAVAILABLE);
-        verify(loyaltyService).refundAiError(usageId, "AI gặp lỗi");
+        assertAppException(() -> imageService.recognize(photo), IngredientImageErrorCode.VISION_TIMEOUT);
+        verify(loyaltyService, times(2)).refundAiError(usageId, "AI gặp lỗi");
 
+        // Both failed calls gave their quota back: the next call is the first of the day.
         assertThat(recognizeNothing().remainingDailyQuota()).isEqualTo(4);
     }
 
@@ -383,86 +400,27 @@ public class IngredientImageServiceImplTest {
 
     // UTCID14
     @Test
-    void recognize_visionDisabled_shouldThrowNotConfigured() {
+    void recognize_visionDisabledOrBlankKeyOrBlankModel_shouldThrowNotConfigured() {
         givenCustomer();
-        properties.setEnabled(false);
+        List<Runnable> misconfigurations = List.of(
+                () -> properties.setEnabled(false),
+                () -> properties.setApiKey("   "),
+                () -> properties.setModel("   "));
 
-        assertAppException(() -> imageService.recognize(photo), IngredientImageErrorCode.VISION_NOT_CONFIGURED);
+        for (Runnable misconfigure : misconfigurations) {
+            properties.setEnabled(true);
+            properties.setApiKey("test-key");
+            properties.setModel("vision-model");
+            misconfigure.run();
+
+            assertAppException(() -> imageService.recognize(photo), IngredientImageErrorCode.VISION_NOT_CONFIGURED);
+        }
         verifyNoInteractions(imagePreprocessor, loyaltyService, visionClient);
     }
 
     // UTCID15
     @Test
-    void recognize_blankApiKey_shouldThrowNotConfigured() {
-        givenCustomer();
-        properties.setApiKey("   ");
-
-        assertAppException(() -> imageService.recognize(photo), IngredientImageErrorCode.VISION_NOT_CONFIGURED);
-        verifyNoInteractions(imagePreprocessor, loyaltyService, visionClient);
-    }
-
-    // UTCID16
-    @Test
-    void recognize_blankModel_shouldThrowNotConfigured() {
-        givenCustomer();
-        properties.setModel("   ");
-
-        assertAppException(() -> imageService.recognize(photo), IngredientImageErrorCode.VISION_NOT_CONFIGURED);
-        verifyNoInteractions(imagePreprocessor, loyaltyService, visionClient);
-    }
-
-    // UTCID17
-    @Test
-    void recognize_unknownIngredientWithEnglishCandidates_shouldUseEnglishCandidates() {
-        givenReadyToRecognize();
-        givenDetected(detected("Cocoa powder", "Bột ca cao", false));
-        when(ingredientResolver.resolveExact(anyString())).thenReturn(Optional.empty());
-        Ingredient cocoa = Ingredient.builder().id(UUID.randomUUID()).name("Ca cao").build();
-        Ingredient chocolate = Ingredient.builder().id(UUID.randomUUID()).name("Sô cô la").build();
-        when(lookupService.searchAll(List.of("Cocoa powder", "Bột ca cao"), 3))
-                .thenReturn(Map.of("Cocoa powder", List.of(candidate(cocoa)), "Bột ca cao", List.of(candidate(chocolate))));
-
-        IngredientImageRecognitionResponse response = imageService.recognize(photo);
-
-        assertThat(response.ingredients()).singleElement().satisfies(item ->
-                assertThat(item.candidates()).extracting(IngredientCandidate::ingredientId).containsExactly(cocoa.getId()));
-    }
-
-    // UTCID18
-    @Test
-    void recognize_visionTimeout_shouldRefundPointsAndRestoreQuota() {
-        givenReadyToRecognize();
-        when(visionClient.recognize(DATA_URL))
-                .thenThrow(new AppException(IngredientImageErrorCode.VISION_TIMEOUT))
-                .thenReturn(List.of());
-
-        assertAppException(() -> imageService.recognize(photo), IngredientImageErrorCode.VISION_TIMEOUT);
-        verify(loyaltyService).refundAiError(usageId, "AI gặp lỗi");
-
-        assertThat(recognizeNothing().remainingDailyQuota()).isEqualTo(4);
-    }
-
-    // UTCID19
-    @Test
-    void recognize_knownAndUnknownIngredients_shouldListMatchedFirstAndSearchOnlyUnknownNames() {
-        givenReadyToRecognize();
-        givenDetected(detected("Mystery spice", "", true), detected("Flour", "Bột mì", false));
-        when(ingredientResolver.resolveExact("Mystery spice")).thenReturn(Optional.empty());
-        when(ingredientResolver.resolveExact("")).thenReturn(Optional.empty());
-        givenResolved("Flour", flour);
-        when(lookupService.searchAll(List.of("Mystery spice"), 3)).thenReturn(Map.of("Mystery spice", List.of()));
-
-        IngredientImageRecognitionResponse response = imageService.recognize(photo);
-
-        assertThat(response.ingredients()).extracting(Item::observedName).containsExactly("Flour", "Mystery spice");
-        assertThat(response.ingredients()).extracting(Item::matched).containsExactly(true, false);
-        assertThat(response.ingredients().get(1).candidates()).isEmpty();
-        verify(lookupService).searchAll(List.of("Mystery spice"), 3);
-    }
-
-    // UTCID20
-    @Test
-    void recognize_nothingDetected_shouldReturnEmptyListAndKeepCharge() {
+    void recognize_nothingDetected_shouldReturnEmptyListKeepChargeAndSkipAllergens() {
         givenReadyToRecognize();
         givenDetected();
 
@@ -473,9 +431,82 @@ public class IngredientImageServiceImplTest {
         assertThat(response.remainingDailyQuota()).isEqualTo(4);
         verify(loyaltyService).chargeForAi(customer.getId(), AiFeature.INGREDIENT_IMAGE);
         verify(loyaltyService, never()).refundAiError(any(), anyString());
+        verifyNoInteractions(allergenWarningHelper);
     }
 
-    // UTCID15
+    // UTCID16
+    @Test
+    void recognize_countedAmountWithCatalogUnit_shouldReturnQuantityAndUnit() {
+        givenReadyToRecognize();
+        givenDetected(detected("Egg", "Trứng gà", "3", "quả"));
+        givenResolved("Egg", egg);
+        Map<String, MeasurementUnit> index = givenUnitIndex();
+        when(catalogItemResolver.resolveUnit("quả", index)).thenReturn(Optional.of(eggUnit));
+
+        Item item = imageService.recognize(photo).ingredients().getFirst();
+
+        assertThat(item.quantity()).isEqualByComparingTo("3");
+        assertThat(item.unitId()).isEqualTo(eggUnit.getId());
+        assertThat(item.unitName()).isEqualTo("quả");
+        assertThat(item.quantityText()).isEqualTo("3 quả");
+    }
+
+    // UTCID17
+    @Test
+    void recognize_unmatchedIngredientWithUnknownUnit_shouldKeepQuantityAndRawText() {
+        givenReadyToRecognize();
+        givenDetected(detected("Mystery herb", "", "5", "bunch"));
+        when(ingredientResolver.resolveExact("Mystery herb")).thenReturn(Optional.empty());
+        when(ingredientResolver.resolveExact("")).thenReturn(Optional.empty());
+        when(lookupService.searchAll(List.of("Mystery herb"), 3)).thenReturn(Map.of());
+        Map<String, MeasurementUnit> index = givenUnitIndex();
+        when(catalogItemResolver.resolveUnit("bunch", index)).thenReturn(Optional.empty());
+
+        Item item = imageService.recognize(photo).ingredients().getFirst();
+
+        assertThat(item.matched()).isFalse();
+        assertThat(item.quantity()).isEqualByComparingTo("5");
+        assertThat(item.unitId()).isNull();
+        assertThat(item.unitName()).isNull();
+        assertThat(item.quantityText()).isEqualTo("5 bunch");
+    }
+
+    // UTCID18
+    @Test
+    void recognize_noAmountDetected_shouldLeaveAmountEmptyAndSkipUnitLookup() {
+        givenReadyToRecognize();
+        givenDetected(detected("Flour", "Bột mì", false));
+        givenResolved("Flour", flour);
+
+        Item item = imageService.recognize(photo).ingredients().getFirst();
+
+        assertThat(item.quantity()).isNull();
+        assertThat(item.unitId()).isNull();
+        assertThat(item.unitName()).isNull();
+        assertThat(item.quantityText()).isNull();
+        verify(catalogItemResolver, never()).unitIndex(anyBoolean());
+    }
+
+    // UTCID19
+    @Test
+    void recognize_twoNamesForOneIngredient_shouldKeepAmountWithCatalogUnitWithoutAddingUp() {
+        givenReadyToRecognize();
+        givenDetected(detected("Egg", "Trứng", "2", "carton"), detected("Chicken egg", "Trứng gà", "3", "quả"));
+        givenResolved("Egg", egg);
+        givenResolved("Chicken egg", egg);
+        Map<String, MeasurementUnit> index = givenUnitIndex();
+        when(catalogItemResolver.resolveUnit("carton", index)).thenReturn(Optional.empty());
+        when(catalogItemResolver.resolveUnit("quả", index)).thenReturn(Optional.of(eggUnit));
+
+        List<Item> items = imageService.recognize(photo).ingredients();
+
+        assertThat(items).hasSize(1);
+        assertThat(items.getFirst().quantity()).isEqualByComparingTo("3");
+        assertThat(items.getFirst().unitId()).isEqualTo(eggUnit.getId());
+        assertThat(items.getFirst().quantityText()).isEqualTo("3 quả");
+    }
+
+    // UTCID20
     @Test
     void recognize_matchedIngredientWithMyAllergen_shouldWarnOnThatItem() {
         givenReadyToRecognize();
@@ -498,88 +529,5 @@ public class IngredientImageServiceImplTest {
         assertThat(response.ingredients().get(1).allergens()).isEmpty();
         assertThat(response.ingredients().get(2).matched()).isFalse();
         assertThat(response.ingredients().get(2).allergens()).isEmpty();
-    }
-
-    // UTCID16
-    @Test
-    void recognize_nothingMatched_shouldNotLookUpAllergens() {
-        givenReadyToRecognize();
-        givenDetected();
-
-        imageService.recognize(photo);
-
-        verifyNoInteractions(allergenWarningHelper);
-    }
-
-    // UTCID21
-    @Test
-    void recognize_countedAmountWithCatalogUnit_shouldReturnQuantityAndUnit() {
-        givenReadyToRecognize();
-        givenDetected(detected("Egg", "Trứng gà", "3", "quả"));
-        givenResolved("Egg", egg);
-        Map<String, MeasurementUnit> index = givenUnitIndex();
-        when(catalogItemResolver.resolveUnit("quả", index)).thenReturn(Optional.of(eggUnit));
-
-        Item item = imageService.recognize(photo).ingredients().getFirst();
-
-        assertThat(item.quantity()).isEqualByComparingTo("3");
-        assertThat(item.unitId()).isEqualTo(eggUnit.getId());
-        assertThat(item.unitName()).isEqualTo("quả");
-        assertThat(item.quantityText()).isEqualTo("3 quả");
-    }
-
-    // UTCID22
-    @Test
-    void recognize_unmatchedIngredientWithUnknownUnit_shouldKeepQuantityAndRawText() {
-        givenReadyToRecognize();
-        givenDetected(detected("Mystery herb", "", "5", "bunch"));
-        when(ingredientResolver.resolveExact("Mystery herb")).thenReturn(Optional.empty());
-        when(ingredientResolver.resolveExact("")).thenReturn(Optional.empty());
-        when(lookupService.searchAll(List.of("Mystery herb"), 3)).thenReturn(Map.of());
-        Map<String, MeasurementUnit> index = givenUnitIndex();
-        when(catalogItemResolver.resolveUnit("bunch", index)).thenReturn(Optional.empty());
-
-        Item item = imageService.recognize(photo).ingredients().getFirst();
-
-        assertThat(item.matched()).isFalse();
-        assertThat(item.quantity()).isEqualByComparingTo("5");
-        assertThat(item.unitId()).isNull();
-        assertThat(item.unitName()).isNull();
-        assertThat(item.quantityText()).isEqualTo("5 bunch");
-    }
-
-    // UTCID23
-    @Test
-    void recognize_noAmountDetected_shouldLeaveAmountEmptyAndSkipUnitLookup() {
-        givenReadyToRecognize();
-        givenDetected(detected("Flour", "Bột mì", false));
-        givenResolved("Flour", flour);
-
-        Item item = imageService.recognize(photo).ingredients().getFirst();
-
-        assertThat(item.quantity()).isNull();
-        assertThat(item.unitId()).isNull();
-        assertThat(item.unitName()).isNull();
-        assertThat(item.quantityText()).isNull();
-        verify(catalogItemResolver, never()).unitIndex(anyBoolean());
-    }
-
-    // UTCID24
-    @Test
-    void recognize_twoNamesForOneIngredient_shouldKeepAmountWithCatalogUnitWithoutAddingUp() {
-        givenReadyToRecognize();
-        givenDetected(detected("Egg", "Trứng", "2", "carton"), detected("Chicken egg", "Trứng gà", "3", "quả"));
-        givenResolved("Egg", egg);
-        givenResolved("Chicken egg", egg);
-        Map<String, MeasurementUnit> index = givenUnitIndex();
-        when(catalogItemResolver.resolveUnit("carton", index)).thenReturn(Optional.empty());
-        when(catalogItemResolver.resolveUnit("quả", index)).thenReturn(Optional.of(eggUnit));
-
-        List<Item> items = imageService.recognize(photo).ingredients();
-
-        assertThat(items).hasSize(1);
-        assertThat(items.getFirst().quantity()).isEqualByComparingTo("3");
-        assertThat(items.getFirst().unitId()).isEqualTo(eggUnit.getId());
-        assertThat(items.getFirst().quantityText()).isEqualTo("3 quả");
     }
 }
