@@ -72,7 +72,8 @@ public class RecipeSuggestionController {
                     fulfillment = trung bình điểm từng nguyên liệu (đủ hoặc không rõ lượng = 1, thiếu = có/cần, chưa có = 0);
                     recipe xếp theo fulfillment, rồi coverage = số loại có / tổng số loại. Không gửi lượng thì fulfillment = coverage.
                     batchRatio = số lần làm được món với lượng đang có (chỉ tính nguyên liệu so được lượng, làm tròn xuống),
-                    possibleServings = servings x batchRatio; null khi không so được lượng nào.
+                    possibleServings = servings x batchRatio; cả hai null khi không so được lượng nào
+                    hoặc món còn nguyên liệu MISSING (chưa mua đủ loại thì chưa làm được mẻ nào).
                     Món thiếu lượng vẫn hiện, chỉ xếp sau.
                     Dị ứng chỉ cảnh báo, không ẩn món: mỗi recipe có allergens (chất trong món) và
                     myAllergenWarnings (chất trùng với dị ứng của customer); mỗi nguyên liệu đã chọn cũng có

@@ -236,32 +236,36 @@ public class RecipeSuggestionServiceImpl implements RecipeSuggestionService {
         List<String> missing = new ArrayList<>();
         List<IngredientCheck> checks = new ArrayList<>();
         double scoreSum = 0;
-        BigDecimal batchRatio = null;
+        // Smallest have/need over the ingredients whose amounts could be compared, unrounded.
+        BigDecimal lowestRatio = null;
         for (Ingredient ingredient : ingredients.values()) {
             Available have = available.get(ingredient.getId());
             (have != null ? matched : missing).add(ingredient.getName());
             Required need = required(linesByIngredient.get(ingredient.getId()));
-            IngredientCheck check = check(ingredient, need, have);
-            checks.add(check);
-            switch (check.status()) {
+            Checked checked = check(ingredient, need, have);
+            checks.add(checked.check());
+            switch (checked.check().status()) {
                 case ENOUGH, UNKNOWN_QUANTITY -> scoreSum += 1;
-                case NOT_ENOUGH -> scoreSum += check.availableQuantity()
-                        .divide(check.requiredQuantity(), MathContext.DECIMAL64).doubleValue();
+                case NOT_ENOUGH -> scoreSum += checked.ratio().doubleValue();
                 case MISSING -> {
                 }
             }
-            if (check.status() == Status.ENOUGH || check.status() == Status.NOT_ENOUGH) {
-                BigDecimal times = check.availableQuantity().divide(check.requiredQuantity(), 2, RoundingMode.DOWN);
-                batchRatio = batchRatio == null ? times : batchRatio.min(times);
+            if (checked.ratio() != null) {
+                lowestRatio = lowestRatio == null ? checked.ratio() : lowestRatio.min(checked.ratio());
             }
         }
         matched.sort(String.CASE_INSENSITIVE_ORDER);
         missing.sort(String.CASE_INSENSITIVE_ORDER);
         checks.sort(Comparator.comparing(IngredientCheck::ingredientName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)));
         int total = ingredients.size();
+        if (!missing.isEmpty()) {
+            // The recipe cannot be made at all until the missing ingredients are bought: no batch count.
+            lowestRatio = null;
+        }
+        BigDecimal batchRatio = lowestRatio == null ? null : plainDown(lowestRatio, 2);
         Integer servings = recipe.getServings();
-        BigDecimal possibleServings = servings == null || batchRatio == null ? null
-                : batchRatio.multiply(BigDecimal.valueOf(servings)).setScale(1, RoundingMode.DOWN);
+        BigDecimal possibleServings = servings == null || lowestRatio == null ? null
+                : plainDown(lowestRatio.multiply(BigDecimal.valueOf(servings)), 1);
         //coverage = matched / total
         return new Candidate(new RecipeSuggestionItem(recipe.getId(), recipe.getTitle(), matched.size(), total,
                 total == 0 ? 0 : (double) matched.size() / total, matched, missing, List.of(), List.of(),
@@ -269,29 +273,38 @@ public class RecipeSuggestionServiceImpl implements RecipeSuggestionService {
                 ingredients.keySet());
     }
 
-    private IngredientCheck check(Ingredient ingredient, Required need, Available have) {
-        BigDecimal required = need == null ? null : display(need.quantity());
+    // The check shown to the customer, plus have/need unrounded (null unless both amounts are known),
+    // so scores and batch counts are not skewed by the rounding of the displayed amounts.
+    private record Checked(IngredientCheck check, BigDecimal ratio) {
+    }
+
+    private Checked check(Ingredient ingredient, Required need, Available have) {
+        BigDecimal required = need == null ? null : display(need.quantity(), RoundingMode.HALF_UP);
         UUID unitId = need == null ? null : need.unit().getId();
         String unitName = need == null ? null : need.unit().getName();
         if (have == null) {
-            return new IngredientCheck(ingredient.getId(), ingredient.getName(), Status.MISSING,
-                    required, null, null, unitId, unitName);
+            return new Checked(new IngredientCheck(ingredient.getId(), ingredient.getName(), Status.MISSING,
+                    required, null, null, unitId, unitName), null);
         }
         Optional<BigDecimal> converted = need == null || have.quantity() == null
                 ? Optional.empty()
                 : unitConverter.convert(have.quantity(), have.unit(), need.unit());
         if (converted.isEmpty()) {
-            return new IngredientCheck(ingredient.getId(), ingredient.getName(), Status.UNKNOWN_QUANTITY,
-                    required, null, null, unitId, unitName);
+            return new Checked(new IngredientCheck(ingredient.getId(), ingredient.getName(), Status.UNKNOWN_QUANTITY,
+                    required, null, null, unitId, unitName), null);
         }
         BigDecimal haveInRecipeUnit = converted.get();
+        BigDecimal ratio = haveInRecipeUnit.divide(need.quantity(), MathContext.DECIMAL64);
         if (haveInRecipeUnit.compareTo(need.quantity()) >= 0) {
-            return new IngredientCheck(ingredient.getId(), ingredient.getName(), Status.ENOUGH,
-                    required, display(haveInRecipeUnit), BigDecimal.ZERO, unitId, unitName);
+            return new Checked(new IngredientCheck(ingredient.getId(), ingredient.getName(), Status.ENOUGH,
+                    required, display(haveInRecipeUnit, RoundingMode.HALF_UP), BigDecimal.ZERO, unitId, unitName),
+                    ratio);
         }
-        return new IngredientCheck(ingredient.getId(), ingredient.getName(), Status.NOT_ENOUGH,
-                required, display(haveInRecipeUnit), display(need.quantity().subtract(haveInRecipeUnit)),
-                unitId, unitName);
+        // Rounded so the shown numbers never claim more than the customer has or less than is missing.
+        return new Checked(new IngredientCheck(ingredient.getId(), ingredient.getName(), Status.NOT_ENOUGH,
+                required, display(haveInRecipeUnit, RoundingMode.DOWN),
+                display(need.quantity().subtract(haveInRecipeUnit), RoundingMode.UP), unitId, unitName),
+                ratio);
     }
 
     // Sum of the recipe's lines for one ingredient, or null when a line has no amount or the units cannot be added.
@@ -314,9 +327,14 @@ public class RecipeSuggestionServiceImpl implements RecipeSuggestionService {
         return unit == null ? null : new Required(total, unit);
     }
 
-    // Amounts are shown with at most 2 decimals, like recipe_ingredients.quantity.
-    private static BigDecimal display(BigDecimal value) {
-        BigDecimal rounded = value.setScale(2, RoundingMode.HALF_UP);
+    // Amounts are shown with at most 3 decimals: enough for grams written in kg (5 g = 0.005 kg).
+    private static BigDecimal display(BigDecimal value, RoundingMode roundingMode) {
+        BigDecimal rounded = value.setScale(3, roundingMode);
+        return rounded.signum() == 0 ? BigDecimal.ZERO : UnitConverter.plain(rounded);
+    }
+
+    private static BigDecimal plainDown(BigDecimal value, int scale) {
+        BigDecimal rounded = value.setScale(scale, RoundingMode.DOWN);
         return rounded.signum() == 0 ? BigDecimal.ZERO : UnitConverter.plain(rounded);
     }
 

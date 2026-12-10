@@ -46,6 +46,7 @@ import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -529,7 +530,9 @@ public class RecipeSuggestionServiceImplTest {
         assertThat(checkOf(item, egg).status()).isEqualTo(Status.ENOUGH);
         assertThat(item.fulfillment()).isEqualTo(0.5);
         assertThat(item.missingIngredients()).containsExactly("Sữa tươi");
-        assertThat(item.batchRatio()).isEqualByComparingTo("1.5");
+        // Enough eggs for 1.5 batches, but no milk: the recipe cannot be made, so no batch count.
+        assertThat(item.batchRatio()).isNull();
+        assertThat(item.possibleServings()).isNull();
     }
 
     // UTCID23
@@ -634,5 +637,33 @@ public class RecipeSuggestionServiceImplTest {
                         withAmounts(have(flour, "100", aiUnit), have(sugar, "1", unit("chén")))),
                 RecipeSuggestionErrorCode.INVALID_INGREDIENT_AMOUNT);
         verifyNoInteractions(recipeRepository);
+    }
+
+    // UTCID31
+    @Test
+    void suggest_smallAmountsAcrossUnits_shouldScoreUnroundedAndNeverShowZeroShortage() {
+        givenCustomer();
+        givenSharedIngredients(flour, sugar);
+        givenUnits(gram);
+        givenPublishedRecipes(recipe("Bánh nhỏ", 2, line(flour, "0.5", kilogram), line(sugar, "0.01", kilogram)));
+
+        RecipeSuggestionResponse response = recipeSuggestionService.suggest(
+                withAmounts(have(flour, "499.9", gram), have(sugar, "5", gram)));
+
+        RecipeSuggestionItem item = response.recipes().getFirst();
+        // 5 g = 0.005 kg: half of what is needed, even though 0.005 would round up to 0.01 at 2 decimals.
+        IngredientCheck sugarCheck = checkOf(item, sugar);
+        assertThat(sugarCheck.status()).isEqualTo(Status.NOT_ENOUGH);
+        assertThat(sugarCheck.requiredQuantity()).isEqualByComparingTo("0.01");
+        assertThat(sugarCheck.availableQuantity()).isEqualByComparingTo("0.005");
+        assertThat(sugarCheck.shortageQuantity()).isEqualByComparingTo("0.005");
+        // 499.9 g = 0.4999 kg: shown as 0.499 available and 0.001 short, never as "short 0".
+        IngredientCheck flourCheck = checkOf(item, flour);
+        assertThat(flourCheck.status()).isEqualTo(Status.NOT_ENOUGH);
+        assertThat(flourCheck.availableQuantity()).isEqualByComparingTo("0.499");
+        assertThat(flourCheck.shortageQuantity()).isEqualByComparingTo("0.001");
+        assertThat(item.fulfillment()).isCloseTo((0.5 + 0.9998) / 2, within(1e-9));
+        assertThat(item.batchRatio()).isEqualByComparingTo("0.5");
+        assertThat(item.possibleServings()).isEqualByComparingTo("1");
     }
 }
