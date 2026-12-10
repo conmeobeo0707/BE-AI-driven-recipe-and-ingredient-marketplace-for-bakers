@@ -195,6 +195,14 @@ public class SecurityConfig {
                         )
                         .hasAnyRole("CUSTOMER", "ADMIN")
                         .requestMatchers(
+                                "/api/v1/admin/allergens",
+                                "/api/v1/admin/allergens/**"
+                        ).hasRole("ADMIN")
+                        .requestMatchers(
+                                HttpMethod.GET, "/api/v1/allergens"
+                        )
+                        .authenticated()
+                        .requestMatchers(
                                 "/api/v1/admin/recipes/video-extractions",
                                 "/api/v1/admin/recipes/video-extractions/**"
                         ).hasAnyRole("ADMIN", "MANAGER", "BAKER_STAFF")

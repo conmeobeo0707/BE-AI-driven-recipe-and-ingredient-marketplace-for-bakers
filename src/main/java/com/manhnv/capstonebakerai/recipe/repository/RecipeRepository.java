@@ -2,7 +2,6 @@ package com.manhnv.capstonebakerai.recipe.repository;
 
 import com.manhnv.capstonebakerai.recipe.entity.Recipe;
 import com.manhnv.capstonebakerai.recipe.enums.RecipeStatus;
-import com.manhnv.capstonebakerai.recipe.suggestion.repository.RecipeIngredientMatch;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
@@ -22,7 +21,7 @@ public interface RecipeRepository extends JpaRepository<Recipe, UUID>, JpaSpecif
     List<Recipe> findByRecipeStatusOrderByCreatedAtDesc(
             com.manhnv.capstonebakerai.recipe.enums.RecipeStatus recipeStatus);
 
-    @Query("select r.title from Recipe r where r.user.id = :userId and r.title is not null")
+    @Query("select r.title from Recipe r where r.user.userId = :userId and r.title is not null")
     List<String> findTitlesByUserId(@Param("userId") UUID userId);
 
     long countByRecipeStatus(RecipeStatus recipeStatus);
@@ -63,7 +62,8 @@ public interface RecipeRepository extends JpaRepository<Recipe, UUID>, JpaSpecif
 
     @EntityGraph(attributePaths = {
             "ingredients",
-            "ingredients.ingredient"
+            "ingredients.ingredient",
+            "ingredients.unit"
     })
     @Query("""
         select distinct r

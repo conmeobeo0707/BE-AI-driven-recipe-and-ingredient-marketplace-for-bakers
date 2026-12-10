@@ -32,7 +32,8 @@ public final class RecommendationData {
         }
     }
 
-    // A published recipe as the recommender sees it. ingredients: catalog ingredient ID -> name.
+    // A published recipe as the recommender sees it. ingredients: catalog ingredient ID -> name;
+    // allergenIds: allergens of those ingredients.
     public record RecipeItem(
             UUID id,
             String title,
@@ -40,17 +41,32 @@ public final class RecommendationData {
             String categoryName,
             DifficultyEnum difficulty,
             Instant createdAt,
-            Map<UUID, String> ingredients
+            Map<UUID, String> ingredients,
+            Set<UUID> allergenIds
     ) {
+        public RecipeItem(UUID id, String title, UUID categoryId, String categoryName, DifficultyEnum difficulty,
+                          Instant createdAt, Map<UUID, String> ingredients) {
+            this(id, title, categoryId, categoryName, difficulty, createdAt, ingredients, Set.of());
+        }
     }
 
-    // One customer: declared skill level and hobbies, plus their signals (oldest first).
-    public record CustomerData(UUID id, SkillLevel skillLevel, Set<UUID> hobbyIds, List<Signal> signals) {
+    // One customer: declared skill level, hobbies and allergens, plus their signals (oldest first).
+    public record CustomerData(UUID id, SkillLevel skillLevel, Set<UUID> hobbyIds, List<Signal> signals,
+                               Set<UUID> allergenIds) {
+
+        public CustomerData(UUID id, SkillLevel skillLevel, Set<UUID> hobbyIds, List<Signal> signals) {
+            this(id, skillLevel, hobbyIds, signals, Set.of());
+        }
 
         // The same customer as they were at an earlier moment (only what happened strictly before it).
         public CustomerData before(Instant cutoff) {
             return new CustomerData(id, skillLevel, hobbyIds,
-                    signals.stream().filter(signal -> signal.at().isBefore(cutoff)).toList());
+                    signals.stream().filter(signal -> signal.at().isBefore(cutoff)).toList(), allergenIds);
+        }
+
+        // Recipes with one of the customer's allergens are never recommended.
+        public boolean canEat(RecipeItem recipe) {
+            return allergenIds.isEmpty() || Collections.disjoint(allergenIds, recipe.allergenIds());
         }
     }
 
@@ -73,6 +89,19 @@ public final class RecommendationData {
                 Map<UUID, String> hobbyNames,
                 Instant loadedAt
         ) {
+            return of(recipes, signals, skillLevels, hobbies, Map.of(), skillFit, hobbyNames, loadedAt);
+        }
+
+        public static Snapshot of(
+                List<RecipeItem> recipes,
+                List<Signal> signals,
+                Map<UUID, SkillLevel> skillLevels,
+                Map<UUID, Set<UUID>> hobbies,
+                Map<UUID, Set<UUID>> allergens,
+                Map<SkillLevel, Map<DifficultyEnum, Double>> skillFit,
+                Map<UUID, String> hobbyNames,
+                Instant loadedAt
+        ) {
             Map<UUID, RecipeItem> byId = new LinkedHashMap<>();
             recipes.forEach(recipe -> byId.put(recipe.id(), recipe));
 
@@ -83,10 +112,11 @@ public final class RecommendationData {
 
             Set<UUID> customerIds = new HashSet<>(skillLevels.keySet());
             customerIds.addAll(byCustomer.keySet());
+            customerIds.addAll(allergens.keySet());
             Map<UUID, CustomerData> customers = new HashMap<>();
             for (UUID id : customerIds) {
                 customers.put(id, new CustomerData(id, skillLevels.get(id), hobbies.getOrDefault(id, Set.of()),
-                        byCustomer.getOrDefault(id, List.of())));
+                        byCustomer.getOrDefault(id, List.of()), allergens.getOrDefault(id, Set.of())));
             }
             return new Snapshot(List.copyOf(recipes), byId, List.copyOf(sorted), customers, skillFit, hobbyNames, loadedAt);
         }

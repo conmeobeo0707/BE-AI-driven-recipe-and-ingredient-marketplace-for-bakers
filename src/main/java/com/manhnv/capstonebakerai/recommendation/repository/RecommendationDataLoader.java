@@ -43,7 +43,7 @@ public class RecommendationDataLoader {
                 .getResultList()) {
             skillLevels.put((UUID) row[0], (SkillLevel) row[1]);
         }
-        return Snapshot.of(publishedRecipes(), signals, skillLevels, activeHobbies(null),
+        return Snapshot.of(publishedRecipes(), signals, skillLevels, activeHobbies(null), allergens(null),
                 skillFit(), hobbyNames(), Instant.now());
     }
 
@@ -61,7 +61,8 @@ public class RecommendationDataLoader {
                 .getResultList();
         SkillLevel skillLevel = skillLevels.isEmpty() ? null : skillLevels.get(0);
         return new CustomerData(customerId, skillLevel,
-                activeHobbies(customerId).getOrDefault(customerId, Set.of()), signals);
+                activeHobbies(customerId).getOrDefault(customerId, Set.of()), signals,
+                allergens(customerId).getOrDefault(customerId, Set.of()));
     }
 
     public Map<SkillLevel, Map<DifficultyEnum, Double>> skillFit() {
@@ -94,6 +95,16 @@ public class RecommendationDataLoader {
                 .getResultList()) {
             ingredients.computeIfAbsent((UUID) row[0], id -> new LinkedHashMap<>()).put((UUID) row[1], (String) row[2]);
         }
+        Map<UUID, Set<UUID>> allergens = new HashMap<>();
+        for (Object[] row : entityManager.createQuery("""
+                select distinct ri.recipe.id, ia.allergenId
+                from RecipeIngredient ri, IngredientAllergen ia
+                where ia.ingredientId = ri.ingredient.id and ri.recipe.recipeStatus = :status
+                """, Object[].class)
+                .setParameter("status", RecipeStatus.PUBLISHED)
+                .getResultList()) {
+            allergens.computeIfAbsent((UUID) row[0], id -> new HashSet<>()).add((UUID) row[1]);
+        }
         List<RecipeItem> recipes = new ArrayList<>();
         for (Object[] row : entityManager.createQuery("""
                 select r.id, r.title, c.id, c.name, r.difficulty, r.createdAt
@@ -104,7 +115,8 @@ public class RecommendationDataLoader {
                 .getResultList()) {
             recipes.add(new RecipeItem((UUID) row[0], (String) row[1], (UUID) row[2], (String) row[3],
                     (DifficultyEnum) row[4], toInstant((LocalDateTime) row[5], null),
-                    Map.copyOf(ingredients.getOrDefault((UUID) row[0], Map.of()))));
+                    Map.copyOf(ingredients.getOrDefault((UUID) row[0], Map.of())),
+                    Set.copyOf(allergens.getOrDefault((UUID) row[0], Set.of()))));
         }
         return recipes;
     }
@@ -166,6 +178,16 @@ public class RecommendationDataLoader {
         for (Object[] row : query("select ch.customerId, ch.hobbyId from CustomerHobby ch, Hobby h"
                 + " where h.id = ch.hobbyId and h.active = true"
                 + (customerId == null ? "" : " and ch.customerId = :customerId"), customerId).getResultList()) {
+            result.computeIfAbsent((UUID) row[0], id -> new HashSet<>()).add((UUID) row[1]);
+        }
+        return result;
+    }
+
+    // customer -> allergens they declared. Allergens an Admin turned off still count: the customer still has them.
+    private Map<UUID, Set<UUID>> allergens(UUID customerId) {
+        Map<UUID, Set<UUID>> result = new HashMap<>();
+        for (Object[] row : query("select ca.customerId, ca.allergenId from CustomerAllergen ca"
+                + (customerId == null ? "" : " where ca.customerId = :customerId"), customerId).getResultList()) {
             result.computeIfAbsent((UUID) row[0], id -> new HashSet<>()).add((UUID) row[1]);
         }
         return result;

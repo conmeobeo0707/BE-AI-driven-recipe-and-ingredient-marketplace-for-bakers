@@ -3,15 +3,16 @@ package com.manhnv.capstonebakerai.recipe.controller;
 import com.manhnv.capstonebakerai.common.response.ApiResponse;
 import com.manhnv.capstonebakerai.recipe.dto.request.RecipeRequest;
 import com.manhnv.capstonebakerai.recipe.dto.request.UpdateRecipeStatusRequest;
-import com.manhnv.capstonebakerai.recipe.dto.response.PageResponse;
+import com.manhnv.capstonebakerai.common.response.PageResponse;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeResponse;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeSummaryResponse;
 import com.manhnv.capstonebakerai.recipe.enums.DifficultyEnum;
 import com.manhnv.capstonebakerai.recipe.enums.RecipeStatus;
-import com.manhnv.capstonebakerai.recipe.pdf.RecipePdfFile;
-import com.manhnv.capstonebakerai.recipe.pdf.RecipePdfService;
+import com.manhnv.capstonebakerai.recipe.service.pdf.RecipePdfFile;
+import com.manhnv.capstonebakerai.recipe.service.pdf.RecipePdfService;
 import com.manhnv.capstonebakerai.recipe.service.RecipeService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -99,6 +100,9 @@ public class RecipeController {
             @RequestParam(required = false) String search,
             @RequestParam(required = false) DifficultyEnum difficulty,
             @RequestParam(required = false) RecipeStatus recipeStatus,
+            @Parameter(description = "true: bỏ các món có nguyên liệu chứa chất gây dị ứng Customer đang đăng nhập đã khai báo. "
+                    + "Không có tác dụng với khách hoặc vai trò khác. Mỗi món trong kết quả có containsMyAllergens.")
+            @RequestParam(defaultValue = "false") boolean excludeMyAllergens,
             @ParameterObject
             @PageableDefault(page = 0, size = 10)
             @SortDefault.SortDefaults({
@@ -111,6 +115,7 @@ public class RecipeController {
                 search,
                 difficulty,
                 recipeStatus,
+                excludeMyAllergens,
                 pageable
         );
 

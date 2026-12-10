@@ -20,33 +20,33 @@ import com.manhnv.capstonebakerai.media.enums.R2BucketType;
 import com.manhnv.capstonebakerai.media.repository.MediaRepository;
 import com.manhnv.capstonebakerai.media.service.R2StorageService;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeResponse;
-import com.manhnv.capstonebakerai.recipe.entity.Ingredient;
+import com.manhnv.capstonebakerai.catalog.entity.Ingredient;
 import com.manhnv.capstonebakerai.recipe.entity.Recipe;
-import com.manhnv.capstonebakerai.recipe.entity.RecipeCategory;
+import com.manhnv.capstonebakerai.catalog.entity.RecipeCategory;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeIngredient;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeStep;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeStepIngredient;
-import com.manhnv.capstonebakerai.recipe.entity.Tool;
+import com.manhnv.capstonebakerai.catalog.entity.Tool;
 import com.manhnv.capstonebakerai.recipe.enums.DifficultyEnum;
 import com.manhnv.capstonebakerai.recipe.enums.RecipeStatus;
 import com.manhnv.capstonebakerai.recipe.enums.RecipeStepType;
-import com.manhnv.capstonebakerai.recipe.ingredientalias.entity.IngredientAlias;
-import com.manhnv.capstonebakerai.recipe.ingredientalias.repository.IngredientAliasRepository;
-import com.manhnv.capstonebakerai.recipe.ingredientalias.service.IngredientNormalizer;
-import com.manhnv.capstonebakerai.recipe.repository.IngredientRepository;
-import com.manhnv.capstonebakerai.recipe.repository.RecipeCategoryRepository;
+import com.manhnv.capstonebakerai.catalog.entity.IngredientAlias;
+import com.manhnv.capstonebakerai.catalog.repository.IngredientAliasRepository;
+import com.manhnv.capstonebakerai.catalog.service.IngredientNormalizer;
+import com.manhnv.capstonebakerai.catalog.repository.IngredientRepository;
+import com.manhnv.capstonebakerai.catalog.repository.RecipeCategoryRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeIngredientRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeStepIngredientRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeStepRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeStepToolRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeToolRepository;
-import com.manhnv.capstonebakerai.recipe.repository.ToolRepository;
-import com.manhnv.capstonebakerai.recipe.service.CatalogItemResolver;
-import com.manhnv.capstonebakerai.recipe.unit.entity.MeasurementUnit;
-import com.manhnv.capstonebakerai.recipe.enums.CatalogStatus;
-import com.manhnv.capstonebakerai.recipe.unit.repository.MeasurementUnitAliasRepository;
-import com.manhnv.capstonebakerai.recipe.unit.repository.MeasurementUnitRepository;
+import com.manhnv.capstonebakerai.catalog.repository.ToolRepository;
+import com.manhnv.capstonebakerai.catalog.service.CatalogItemResolver;
+import com.manhnv.capstonebakerai.catalog.entity.MeasurementUnit;
+import com.manhnv.capstonebakerai.catalog.enums.CatalogStatus;
+import com.manhnv.capstonebakerai.catalog.repository.MeasurementUnitAliasRepository;
+import com.manhnv.capstonebakerai.catalog.repository.MeasurementUnitRepository;
 import com.manhnv.capstonebakerai.recipe.service.RecipeService;
 import com.manhnv.capstonebakerai.testsupport.TestAuth;
 import com.manhnv.capstonebakerai.user.entity.User;
@@ -487,13 +487,22 @@ class VideoExtractionServicesUnitTest {
 
     @Test
     void MatchExtractedRecipe_UTCID01() {
-        RecipeVideoExtractionResponse result = matcher.match(video.getId(), extracted("banh ngot", List.of(ing("i1", "Bột Mì")),
+        RecipeVideoExtractionResponse result = matcher.match(video.getId(), extracted("BÁNH NGỌT", List.of(ing("i1", "Bột Mì")),
                 List.of(new ExtractedRecipe.Tool("t1", "tô trộn", BigDecimal.ONE, null))), false);
         assertThat(result.category().matched()).isTrue();
         assertThat(result.category().categoryId()).isEqualTo(cake.getId());
         assertThat(result.ingredients().get(0).matched()).isTrue();
         assertThat(result.ingredients().get(0).ingredientId()).isEqualTo(flour.getId());
         assertThat(result.tools().get(0).toolId()).isEqualTo(bowl.getId());
+    }
+
+    @Test
+    void MatchExtractedRecipe_namesWithoutDiacritics_shouldNotMatch() {
+        RecipeVideoExtractionResponse result = matcher.match(video.getId(), extracted("banh ngot", List.of(ing("i1", "bot mi")),
+                List.of(new ExtractedRecipe.Tool("t1", "to tron", BigDecimal.ONE, null))), false);
+        assertThat(result.category().matched()).isFalse();
+        assertThat(result.ingredients().get(0).matched()).isFalse();
+        assertThat(result.tools().get(0).matched()).isFalse();
     }
 
     @Test

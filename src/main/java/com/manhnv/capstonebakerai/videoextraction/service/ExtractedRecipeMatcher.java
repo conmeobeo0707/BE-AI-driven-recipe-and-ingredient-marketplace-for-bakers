@@ -1,16 +1,16 @@
 package com.manhnv.capstonebakerai.videoextraction.service;
 
-import com.manhnv.capstonebakerai.recipe.entity.Ingredient;
-import com.manhnv.capstonebakerai.recipe.entity.RecipeCategory;
-import com.manhnv.capstonebakerai.recipe.entity.Tool;
-import com.manhnv.capstonebakerai.recipe.ingredientalias.entity.IngredientAlias;
-import com.manhnv.capstonebakerai.recipe.ingredientalias.repository.IngredientAliasRepository;
-import com.manhnv.capstonebakerai.recipe.ingredientalias.service.IngredientNormalizer;
-import com.manhnv.capstonebakerai.recipe.repository.IngredientRepository;
-import com.manhnv.capstonebakerai.recipe.repository.RecipeCategoryRepository;
-import com.manhnv.capstonebakerai.recipe.repository.ToolRepository;
-import com.manhnv.capstonebakerai.recipe.service.CatalogItemResolver;
-import com.manhnv.capstonebakerai.recipe.unit.entity.MeasurementUnit;
+import com.manhnv.capstonebakerai.catalog.entity.Ingredient;
+import com.manhnv.capstonebakerai.catalog.entity.RecipeCategory;
+import com.manhnv.capstonebakerai.catalog.entity.Tool;
+import com.manhnv.capstonebakerai.catalog.entity.IngredientAlias;
+import com.manhnv.capstonebakerai.catalog.repository.IngredientAliasRepository;
+import com.manhnv.capstonebakerai.catalog.service.IngredientNormalizer;
+import com.manhnv.capstonebakerai.catalog.repository.IngredientRepository;
+import com.manhnv.capstonebakerai.catalog.repository.RecipeCategoryRepository;
+import com.manhnv.capstonebakerai.catalog.repository.ToolRepository;
+import com.manhnv.capstonebakerai.catalog.service.CatalogItemResolver;
+import com.manhnv.capstonebakerai.catalog.entity.MeasurementUnit;
 import com.manhnv.capstonebakerai.videoextraction.dto.RecipeExtractionDiscrepancyResponse;
 import com.manhnv.capstonebakerai.videoextraction.dto.RecipeVideoExtractionResponse;
 import lombok.RequiredArgsConstructor;
@@ -74,11 +74,11 @@ public class ExtractedRecipeMatcher {
 
     private RecipeVideoExtractionResponse.Category matchCategory(String rawName, boolean createOther) {
         Map<String, RecipeCategory> byName = byNormalizedName(categoryRepository.findAll(), RecipeCategory::getName);
-        RecipeCategory matched = byName.get(normalizer.normalize(rawName));
+        RecipeCategory matched = byName.get(normalizer.canonical(rawName));
         if (matched != null) {
             return new RecipeVideoExtractionResponse.Category(rawName, matched.getId(), true, matched.getName());
         }
-        RecipeCategory other = byName.get(normalizer.normalize(OTHER_CATEGORY_NAME));
+        RecipeCategory other = byName.get(normalizer.canonical(OTHER_CATEGORY_NAME));
         if (other == null && createOther) {
             other = categoryRepository.save(RecipeCategory.builder().name(OTHER_CATEGORY_NAME).build());
         }
@@ -91,7 +91,7 @@ public class ExtractedRecipeMatcher {
             return List.of();
         }
         Set<String> normalizedNames = items.stream()
-                .map(item -> normalizer.normalize(item.name()))
+                .map(item -> normalizer.canonical(item.name()))
                 .filter(name -> !name.isEmpty())
                 .collect(Collectors.toSet());
         Map<String, Ingredient> byAlias = new HashMap<>();
@@ -102,7 +102,7 @@ public class ExtractedRecipeMatcher {
         Map<String, MeasurementUnit> units = catalogItemResolver.unitIndex(false);
 
         return items.stream().map(item -> {
-            String normalized = normalizer.normalize(item.name());
+            String normalized = normalizer.canonical(item.name());
             Ingredient ingredient = byAlias.getOrDefault(normalized, byName.get(normalized));
             boolean matched = ingredient != null;
             MeasurementUnit unit = catalogItemResolver.resolveUnit(item.unit(), units).orElse(null);
@@ -122,7 +122,7 @@ public class ExtractedRecipeMatcher {
         }
         Map<String, Tool> byName = byNormalizedName(toolRepository.findAll(), Tool::getName);
         return items.stream().map(item -> {
-            Tool tool = byName.get(normalizer.normalize(item.name()));
+            Tool tool = byName.get(normalizer.canonical(item.name()));
             boolean matched = tool != null;
             return new RecipeVideoExtractionResponse.Tool(item.key(), item.name(), item.quantity(), item.note(),
                     matched,
@@ -149,7 +149,7 @@ public class ExtractedRecipeMatcher {
     private <T> Map<String, T> byNormalizedName(List<T> entities, Function<T, String> name) {
         Map<String, T> map = new HashMap<>();
         for (T entity : entities) {
-            String normalized = normalizer.normalize(name.apply(entity));
+            String normalized = normalizer.canonical(name.apply(entity));
             if (!normalized.isEmpty()) {
                 map.putIfAbsent(normalized, entity);
             }

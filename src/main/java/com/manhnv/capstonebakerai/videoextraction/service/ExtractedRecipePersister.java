@@ -4,29 +4,29 @@ import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.common.exception.CommonErrorCode;
 import com.manhnv.capstonebakerai.media.enums.MediaStatus;
 import com.manhnv.capstonebakerai.media.repository.MediaRepository;
-import com.manhnv.capstonebakerai.recipe.entity.Ingredient;
+import com.manhnv.capstonebakerai.catalog.entity.Ingredient;
 import com.manhnv.capstonebakerai.recipe.entity.Recipe;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeIngredient;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeStep;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeStepIngredient;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeStepTool;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeTool;
-import com.manhnv.capstonebakerai.recipe.entity.Tool;
+import com.manhnv.capstonebakerai.catalog.entity.Tool;
 import com.manhnv.capstonebakerai.recipe.enums.DifficultyEnum;
 import com.manhnv.capstonebakerai.recipe.enums.RecipeStatus;
-import com.manhnv.capstonebakerai.recipe.repository.IngredientRepository;
-import com.manhnv.capstonebakerai.recipe.repository.RecipeCategoryRepository;
+import com.manhnv.capstonebakerai.catalog.repository.IngredientRepository;
+import com.manhnv.capstonebakerai.catalog.repository.RecipeCategoryRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeIngredientRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeStepIngredientRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeStepRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeStepToolRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeToolRepository;
-import com.manhnv.capstonebakerai.recipe.repository.ToolRepository;
-import com.manhnv.capstonebakerai.recipe.ingredientalias.service.IngredientNormalizer;
-import com.manhnv.capstonebakerai.recipe.service.CatalogItemResolver;
-import com.manhnv.capstonebakerai.recipe.unit.entity.MeasurementUnit;
-import com.manhnv.capstonebakerai.recipe.unit.repository.MeasurementUnitRepository;
+import com.manhnv.capstonebakerai.catalog.repository.ToolRepository;
+import com.manhnv.capstonebakerai.catalog.service.IngredientNormalizer;
+import com.manhnv.capstonebakerai.catalog.service.CatalogItemResolver;
+import com.manhnv.capstonebakerai.catalog.entity.MeasurementUnit;
+import com.manhnv.capstonebakerai.catalog.repository.MeasurementUnitRepository;
 import com.manhnv.capstonebakerai.user.entity.User;
 import com.manhnv.capstonebakerai.user.repository.UserRepository;
 import com.manhnv.capstonebakerai.videoextraction.dto.RecipeVideoExtractionResponse;
@@ -104,7 +104,7 @@ public class ExtractedRecipePersister {
             ingredientsByKey.put(item.key(), RecipeIngredient.builder()
                     .recipe(saved)
                     .ingredient(item.matched() ? ingredientRepository.getReferenceById(item.ingredientId())
-                            : aiIngredients.computeIfAbsent(normalizer.normalize(item.rawName()),
+                            : aiIngredients.computeIfAbsent(normalizer.canonical(item.rawName()),
                                     name -> catalogItemResolver.findOrCreateAiIngredient(item.rawName())))
                     .quantity(item.quantity())
                     .unit(unitOf(item, aiUnits))
@@ -119,7 +119,7 @@ public class ExtractedRecipePersister {
             toolsByKey.put(item.key(), RecipeTool.builder()
                     .recipe(saved)
                     .tool(item.matched() ? toolRepository.getReferenceById(item.toolId())
-                            : aiTools.computeIfAbsent(normalizer.normalize(item.rawName()),
+                            : aiTools.computeIfAbsent(normalizer.canonical(item.rawName()),
                                     name -> catalogItemResolver.findOrCreateAiTool(item.rawName())))
                     .quantity(item.quantity())
                     .note(item.note())
@@ -193,7 +193,7 @@ public class ExtractedRecipePersister {
         if (item.unit() == null || item.unit().isBlank()) {
             return null;
         }
-        return aiUnits.computeIfAbsent(normalizer.normalize(item.unit()),
+        return aiUnits.computeIfAbsent(normalizer.canonical(item.unit()),
                 name -> catalogItemResolver.findOrCreateAiUnit(item.unit()));
     }
 }

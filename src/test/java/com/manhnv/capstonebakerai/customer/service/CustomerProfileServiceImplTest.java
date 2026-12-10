@@ -1,14 +1,21 @@
 package com.manhnv.capstonebakerai.customer.service;
 
+import com.manhnv.capstonebakerai.allergen.dto.AllergenResponse;
+import com.manhnv.capstonebakerai.allergen.service.AllergenService;
 import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.common.exception.ErrorCode;
+import com.manhnv.capstonebakerai.customer.dto.request.UpdateCustomerAllergensRequest;
 import com.manhnv.capstonebakerai.customer.dto.request.UpdateCustomerHobbiesRequest;
 import com.manhnv.capstonebakerai.customer.dto.request.UpdateCustomerProfileRequest;
 import com.manhnv.capstonebakerai.customer.dto.response.CustomerProfileResponse;
 import com.manhnv.capstonebakerai.customer.dto.response.CustomerPublicProfileResponse;
 import com.manhnv.capstonebakerai.customer.entity.Customer;
+import com.manhnv.capstonebakerai.customer.entity.CustomerAllergen;
 import com.manhnv.capstonebakerai.customer.entity.CustomerHobby;
 import com.manhnv.capstonebakerai.customer.enums.SkillLevel;
+import com.manhnv.capstonebakerai.allergen.exception.AllergenErrorCode;
 import com.manhnv.capstonebakerai.customer.exception.CustomerErrorCode;
+import com.manhnv.capstonebakerai.customer.repository.CustomerAllergenRepository;
 import com.manhnv.capstonebakerai.customer.repository.CustomerHobbyRepository;
 import com.manhnv.capstonebakerai.customer.repository.CustomerRepository;
 import com.manhnv.capstonebakerai.hobby.dto.HobbyResponse;
@@ -41,16 +48,18 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.*;
 
 /**
- * Unit test cases for CustomerProfileServiceImpl (skill level, hobbies, public profile).
- * UTCID numbers match sheets "GetCustomerProfile", "GetPublicProfile", "UpdateSkillLevel" and "UpdateHobbies"
- * in Report5_Unit Test.
+ * Unit test cases for CustomerProfileServiceImpl (skill level, hobbies, allergens, public profile).
+ * UTCID numbers match sheets "GetCustomerProfile", "GetPublicProfile", "UpdateSkillLevel", "UpdateHobbies"
+ * and "UpdateAllergens" in Report5_Unit Test.
  */
 @ExtendWith(MockitoExtension.class)
 public class CustomerProfileServiceImplTest {
 
     @Mock CustomerRepository customerRepository;
     @Mock CustomerHobbyRepository customerHobbyRepository;
+    @Mock CustomerAllergenRepository customerAllergenRepository;
     @Mock HobbyService hobbyService;
+    @Mock AllergenService allergenService;
     @Mock ApplicationEventPublisher eventPublisher;
 
     @InjectMocks CustomerProfileServiceImpl customerProfileService;
@@ -58,6 +67,9 @@ public class CustomerProfileServiceImplTest {
     private final UUID hobbyCake = UUID.randomUUID();
     private final UUID hobbyBread = UUID.randomUUID();
     private final UUID hobbyCookie = UUID.randomUUID();
+    private final UUID allergenMilk = UUID.randomUUID();
+    private final UUID allergenEgg = UUID.randomUUID();
+    private final UUID allergenPeanut = UUID.randomUUID();
     private User user;
     private Customer customer;
 
@@ -82,7 +94,7 @@ public class CustomerProfileServiceImplTest {
 
     // ---------- helpers ----------
 
-    private static void assertAppException(ThrowingCallable call, CustomerErrorCode errorCode) {
+    private static void assertAppException(ThrowingCallable call, ErrorCode errorCode) {
         assertThatThrownBy(call)
                 .isInstanceOf(AppException.class)
                 .extracting(exception -> ((AppException) exception).getErrorCode())
@@ -111,6 +123,21 @@ public class CustomerProfileServiceImplTest {
         when(hobbyService.getByIds(Set.of(hobbyIds))).thenReturn(hobbies);
     }
 
+    private static AllergenResponse allergen(UUID id, String name) {
+        return new AllergenResponse(id, name, name + " allergy", true);
+    }
+
+    /** Stored allergen links of the customer and their resolved allergen details. */
+    private void givenSelectedAllergens(UUID... allergenIds) {
+        List<CustomerAllergen> links = java.util.Arrays.stream(allergenIds)
+                .map(allergenId -> new CustomerAllergen(customer.getId(), allergenId))
+                .toList();
+        when(customerAllergenRepository.findAllByCustomerId(customer.getId())).thenReturn(links);
+        List<AllergenResponse> allergens = java.util.Arrays.stream(allergenIds)
+                .map(id -> allergen(id, "Allergen " + id)).toList();
+        when(allergenService.getByIds(Set.of(allergenIds))).thenReturn(allergens);
+    }
+
     // ================= getProfile =================
     @Nested
     class GetProfile {
@@ -120,6 +147,7 @@ public class CustomerProfileServiceImplTest {
         void getProfile_customerWithHobbies_shouldReturnSkillVerificationAndHobbies() {
             givenCustomerFound();
             givenSelectedHobbies(hobbyCake, hobbyBread);
+            givenSelectedAllergens(allergenMilk, allergenEgg);
 
             CustomerProfileResponse response = customerProfileService.getProfile(user.getUserId());
 
@@ -127,6 +155,8 @@ public class CustomerProfileServiceImplTest {
             assertThat(response.skillLevel()).isEqualTo(SkillLevel.INTERMEDIATE);
             assertThat(response.emailVerified()).isTrue();
             assertThat(response.hobbies()).extracting(HobbyResponse::id).containsExactlyInAnyOrder(hobbyCake, hobbyBread);
+            assertThat(response.allergens()).extracting(AllergenResponse::id)
+                    .containsExactlyInAnyOrder(allergenMilk, allergenEgg);
         }
 
         // UTCID02
@@ -136,12 +166,14 @@ public class CustomerProfileServiceImplTest {
             customer.setConfirmed(false);
             givenCustomerFound();
             givenSelectedHobbies();
+            givenSelectedAllergens();
 
             CustomerProfileResponse response = customerProfileService.getProfile(user.getUserId());
 
             assertThat(response.skillLevel()).isNull();
             assertThat(response.emailVerified()).isFalse();
             assertThat(response.hobbies()).isEmpty();
+            assertThat(response.allergens()).isEmpty();
         }
 
         // UTCID03
@@ -152,7 +184,7 @@ public class CustomerProfileServiceImplTest {
 
             assertAppException(() -> customerProfileService.getProfile(staffUserId),
                     CustomerErrorCode.CUSTOMER_PROFILE_NOT_FOUND);
-            verifyNoInteractions(customerHobbyRepository, hobbyService);
+            verifyNoInteractions(customerHobbyRepository, hobbyService, customerAllergenRepository, allergenService);
         }
     }
 
@@ -176,6 +208,8 @@ public class CustomerProfileServiceImplTest {
             assertThat(response.gender()).isEqualTo("MALE");
             assertThat(response.dateOfBirth()).isEqualTo("2002-05-21");
             assertThat(response.hobbies()).extracting(HobbyResponse::id).containsExactly(hobbyCake);
+            // allergens are health data and must never be read for the public profile
+            verifyNoInteractions(customerAllergenRepository, allergenService);
         }
 
         // UTCID02
@@ -223,12 +257,14 @@ public class CustomerProfileServiceImplTest {
             givenCustomerFound();
             givenSaveReturnsArgument();
             givenSelectedHobbies(hobbyCake);
+            givenSelectedAllergens(allergenPeanut);
 
             CustomerProfileResponse response = customerProfileService.updateProfile(user.getUserId(),
                     new UpdateCustomerProfileRequest(SkillLevel.ADVANCED));
 
             assertThat(response.skillLevel()).isEqualTo(SkillLevel.ADVANCED);
             assertThat(response.hobbies()).extracting(HobbyResponse::id).containsExactly(hobbyCake);
+            assertThat(response.allergens()).extracting(AllergenResponse::id).containsExactly(allergenPeanut);
             verify(customerRepository).save(customer);
             verify(eventPublisher).publishEvent(new CustomerProfileChangedEvent(customer.getId()));
         }
@@ -436,6 +472,173 @@ public class CustomerProfileServiceImplTest {
 
             assertAppException(() -> customerProfileService.updateHobbies(user.getUserId(),
                     new UpdateCustomerHobbiesRequest(Set.of(hobbyBread, hobbyCake))), CustomerErrorCode.INVALID_HOBBY_SELECTION);
+            assertNothingChanged();
+        }
+    }
+
+    // ================= updateAllergens =================
+    @Nested
+    class UpdateAllergens {
+
+        @SuppressWarnings("unchecked")
+        private List<CustomerAllergen> savedLinks() {
+            ArgumentCaptor<List<CustomerAllergen>> captor = ArgumentCaptor.forClass(List.class);
+            verify(customerAllergenRepository).saveAll(captor.capture());
+            return captor.getValue();
+        }
+
+        /** Allergens the customer has declared before this request. */
+        private void givenCurrentAllergens(UUID... allergenIds) {
+            when(customerAllergenRepository.findAllByCustomerId(customer.getId())).thenReturn(
+                    java.util.Arrays.stream(allergenIds).map(id -> new CustomerAllergen(customer.getId(), id)).toList());
+        }
+
+        private AllergenResponse inactiveAllergen(UUID id, String name) {
+            return new AllergenResponse(id, name, name + " allergy", false);
+        }
+
+        private void assertNothingChanged() {
+            verify(customerAllergenRepository, never()).deleteAllByCustomerId(any());
+            verify(customerAllergenRepository, never()).saveAll(anyList());
+            verifyNoInteractions(eventPublisher);
+        }
+
+        // UTCID01
+        @Test
+        void updateAllergens_twoActiveAllergens_shouldReplaceSelectionAndPublishEvent() {
+            givenCustomerFound();
+            givenSelectedHobbies(hobbyCake);
+            Set<UUID> selection = Set.of(allergenMilk, allergenEgg);
+            List<AllergenResponse> active = List.of(allergen(allergenMilk, "Milk"), allergen(allergenEgg, "Egg"));
+            when(allergenService.getActiveByIds(selection)).thenReturn(active);
+            when(allergenService.getByIds(selection)).thenReturn(active);
+
+            CustomerProfileResponse response = customerProfileService.updateAllergens(user.getUserId(),
+                    new UpdateCustomerAllergensRequest(selection));
+
+            InOrder order = inOrder(customerAllergenRepository, eventPublisher);
+            order.verify(customerAllergenRepository).deleteAllByCustomerId(customer.getId());
+            order.verify(customerAllergenRepository).saveAll(anyList());
+            order.verify(eventPublisher).publishEvent(new CustomerProfileChangedEvent(customer.getId()));
+            assertThat(savedLinks())
+                    .allSatisfy(link -> assertThat(link.getCustomerId()).isEqualTo(customer.getId()))
+                    .extracting(CustomerAllergen::getAllergenId).containsExactlyInAnyOrder(allergenMilk, allergenEgg);
+            assertThat(response.allergens()).isEqualTo(active);
+            assertThat(response.hobbies()).extracting(HobbyResponse::id).containsExactly(hobbyCake);
+            verify(customerHobbyRepository, never()).deleteAllByCustomerId(any());
+        }
+
+        // UTCID02
+        @Test
+        void updateAllergens_emptySelection_shouldRemoveAllAllergens() {
+            givenCustomerFound();
+            when(allergenService.getActiveByIds(Set.of())).thenReturn(List.of());
+
+            CustomerProfileResponse response = customerProfileService.updateAllergens(user.getUserId(),
+                    new UpdateCustomerAllergensRequest(Set.of()));
+
+            verify(customerAllergenRepository).deleteAllByCustomerId(customer.getId());
+            assertThat(savedLinks()).isEmpty();
+            assertThat(response.allergens()).isEmpty();
+            verify(eventPublisher).publishEvent(new CustomerProfileChangedEvent(customer.getId()));
+        }
+
+        // UTCID03
+        @Test
+        void updateAllergens_oneAllergenReplacingPreviousSelection_shouldKeepOnlyNewAllergen() {
+            givenCustomerFound();
+            when(allergenService.getActiveByIds(Set.of(allergenPeanut))).thenReturn(List.of(allergen(allergenPeanut, "Peanut")));
+            when(allergenService.getByIds(Set.of(allergenPeanut))).thenReturn(List.of(allergen(allergenPeanut, "Peanut")));
+
+            CustomerProfileResponse response = customerProfileService.updateAllergens(user.getUserId(),
+                    new UpdateCustomerAllergensRequest(Set.of(allergenPeanut)));
+
+            verify(customerAllergenRepository).deleteAllByCustomerId(customer.getId());
+            assertThat(savedLinks()).extracting(CustomerAllergen::getAllergenId).containsExactly(allergenPeanut);
+            assertThat(response.allergens()).extracting(AllergenResponse::id).containsExactly(allergenPeanut);
+        }
+
+        // UTCID04
+        @Test
+        void updateAllergens_oneInactiveOrUnknownAllergen_shouldRejectAndKeepOldSelection() {
+            givenCustomerFound();
+            Set<UUID> selection = Set.of(allergenMilk, allergenEgg);
+            when(allergenService.getActiveByIds(selection)).thenReturn(List.of(allergen(allergenMilk, "Milk")));
+
+            assertAppException(() -> customerProfileService.updateAllergens(user.getUserId(),
+                    new UpdateCustomerAllergensRequest(selection)), AllergenErrorCode.INVALID_ALLERGEN_SELECTION);
+            assertNothingChanged();
+        }
+
+        // UTCID05
+        @Test
+        void updateAllergens_allAllergensUnknown_shouldRejectAndKeepOldSelection() {
+            givenCustomerFound();
+            Set<UUID> selection = Set.of(UUID.randomUUID());
+            when(allergenService.getActiveByIds(selection)).thenReturn(List.of());
+
+            assertAppException(() -> customerProfileService.updateAllergens(user.getUserId(),
+                    new UpdateCustomerAllergensRequest(selection)), AllergenErrorCode.INVALID_ALLERGEN_SELECTION);
+            assertNothingChanged();
+        }
+
+        // UTCID06
+        @Test
+        void updateAllergens_noCustomerProfile_shouldThrowProfileNotFound() {
+            UUID unknown = UUID.randomUUID();
+            givenNoCustomerProfile(unknown);
+
+            assertAppException(() -> customerProfileService.updateAllergens(unknown,
+                    new UpdateCustomerAllergensRequest(Set.of(allergenMilk))), CustomerErrorCode.CUSTOMER_PROFILE_NOT_FOUND);
+            verifyNoInteractions(allergenService);
+            assertNothingChanged();
+        }
+
+        // UTCID07
+        @Test
+        void updateAllergens_addAllergenWhileKeepingOneThatWasTurnedOff_shouldSaveAll() {
+            givenCustomerFound();
+            givenCurrentAllergens(allergenMilk, allergenEgg);
+            Set<UUID> selection = Set.of(allergenMilk, allergenEgg, allergenPeanut);
+            when(allergenService.getActiveByIds(Set.of(allergenPeanut))).thenReturn(List.of(allergen(allergenPeanut, "Peanut")));
+            List<AllergenResponse> selected = List.of(inactiveAllergen(allergenMilk, "Milk"), allergen(allergenEgg, "Egg"),
+                    allergen(allergenPeanut, "Peanut"));
+            when(allergenService.getByIds(selection)).thenReturn(selected);
+
+            CustomerProfileResponse response = customerProfileService.updateAllergens(user.getUserId(),
+                    new UpdateCustomerAllergensRequest(selection));
+
+            assertThat(savedLinks()).extracting(CustomerAllergen::getAllergenId)
+                    .containsExactlyInAnyOrder(allergenMilk, allergenEgg, allergenPeanut);
+            assertThat(response.allergens()).isEqualTo(selected);
+            verify(eventPublisher).publishEvent(new CustomerProfileChangedEvent(customer.getId()));
+        }
+
+        // UTCID08
+        @Test
+        void updateAllergens_removeAllergenThatWasTurnedOff_shouldKeepTheRest() {
+            givenCustomerFound();
+            givenCurrentAllergens(allergenMilk, allergenEgg);
+            when(allergenService.getActiveByIds(Set.of())).thenReturn(List.of());
+            when(allergenService.getByIds(Set.of(allergenEgg))).thenReturn(List.of(allergen(allergenEgg, "Egg")));
+
+            CustomerProfileResponse response = customerProfileService.updateAllergens(user.getUserId(),
+                    new UpdateCustomerAllergensRequest(Set.of(allergenEgg)));
+
+            verify(customerAllergenRepository).deleteAllByCustomerId(customer.getId());
+            assertThat(savedLinks()).extracting(CustomerAllergen::getAllergenId).containsExactly(allergenEgg);
+            assertThat(response.allergens()).extracting(AllergenResponse::id).containsExactly(allergenEgg);
+        }
+
+        // UTCID09
+        @Test
+        void updateAllergens_addAllergenThatIsTurnedOff_shouldRejectAndKeepOldSelection() {
+            givenCustomerFound();
+            givenCurrentAllergens(allergenEgg);
+            when(allergenService.getActiveByIds(Set.of(allergenMilk))).thenReturn(List.of());
+
+            assertAppException(() -> customerProfileService.updateAllergens(user.getUserId(),
+                    new UpdateCustomerAllergensRequest(Set.of(allergenEgg, allergenMilk))), AllergenErrorCode.INVALID_ALLERGEN_SELECTION);
             assertNothingChanged();
         }
     }

@@ -1,5 +1,8 @@
 package com.manhnv.capstonebakerai.recipe.service.impl;
 
+import com.manhnv.capstonebakerai.allergen.dto.AllergenResponse;
+import com.manhnv.capstonebakerai.allergen.entity.IngredientAllergen;
+import com.manhnv.capstonebakerai.allergen.service.RecipeAllergenService;
 import com.manhnv.capstonebakerai.common.security.SecurityUtils;
 import com.manhnv.capstonebakerai.recipe.helper.RecipeDeletionHelper;
 import com.manhnv.capstonebakerai.recipe.helper.RecipeMediaHelper;
@@ -11,11 +14,11 @@ import com.manhnv.capstonebakerai.recipe.dto.request.IngredientEmbeddedRequest;
 import com.manhnv.capstonebakerai.recipe.dto.request.RecipeRequest;
 import com.manhnv.capstonebakerai.recipe.dto.request.RecipeStepEmbeddedRequest;
 import com.manhnv.capstonebakerai.recipe.dto.request.ToolEmbeddedRequest;
-import com.manhnv.capstonebakerai.recipe.dto.response.PageResponse;
+import com.manhnv.capstonebakerai.common.response.PageResponse;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeResponse;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeSummaryResponse;
 import com.manhnv.capstonebakerai.recipe.entity.Recipe;
-import com.manhnv.capstonebakerai.recipe.entity.RecipeCategory;
+import com.manhnv.capstonebakerai.catalog.entity.RecipeCategory;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeStep;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeImage;
 import com.manhnv.capstonebakerai.media.entity.Media;
@@ -25,8 +28,8 @@ import com.manhnv.capstonebakerai.recipe.enums.DifficultyEnum;
 import com.manhnv.capstonebakerai.media.enums.MediaType;
 import com.manhnv.capstonebakerai.recipe.enums.RecipeStatus;
 import com.manhnv.capstonebakerai.recipe.mapper.RecipeMapper;
-import com.manhnv.capstonebakerai.recipe.service.CatalogItemResolver;
-import com.manhnv.capstonebakerai.recipe.repository.RecipeCategoryRepository;
+import com.manhnv.capstonebakerai.catalog.service.CatalogItemResolver;
+import com.manhnv.capstonebakerai.catalog.repository.RecipeCategoryRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeStepRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeImageRepository;
@@ -40,6 +43,8 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
+import jakarta.persistence.criteria.Root;
+import jakarta.persistence.criteria.Subquery;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -47,7 +52,7 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.manhnv.capstonebakerai.common.exception.AppException;
-import com.manhnv.capstonebakerai.recipe.exception.RecipeCatalogErrorCode;
+import com.manhnv.capstonebakerai.catalog.exception.RecipeCatalogErrorCode;
 import com.manhnv.capstonebakerai.recipe.exception.RecipeErrorCode;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -75,6 +80,7 @@ public class RecipeServiceImpl implements RecipeService {
     private final RecipeStepDurationHelper durationHelper;
     private final UserSummaryService userSummaryService;
     private final RecipeDeletionHelper deletionHelper;
+    private final RecipeAllergenService recipeAllergenService;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -157,6 +163,12 @@ public class RecipeServiceImpl implements RecipeService {
     private RecipeResponse enrich(RecipeResponse response, Recipe entity) {
         UUID userId = entity.getUser() != null ? entity.getUser().getUserId() : null;
         response.setUser(userSummaryService.getSummary(userId));
+        List<AllergenResponse> allergens = recipeAllergenService.getByRecipeId(entity.getId());
+        Set<UUID> myAllergenIds = recipeAllergenService.currentCustomerAllergenIds();
+        response.setAllergens(allergens);
+        response.setMyAllergenWarnings(allergens.stream()
+                .filter(allergen -> myAllergenIds.contains(allergen.id()))
+                .toList());
         return response;
     }
 
@@ -404,9 +416,11 @@ public class RecipeServiceImpl implements RecipeService {
             String search,
             DifficultyEnum difficulty,
             RecipeStatus recipeStatus,
+            boolean excludeMyAllergens,
             Pageable pageable
     ) {
         boolean isManager = hasAnyRole(RECIPE_MANAGER_ROLES);
+        Set<UUID> myAllergenIds = recipeAllergenService.currentCustomerAllergenIds();
         UUID personalOwnerId = !isManager && hasAnyRole(CUSTOMER_ROLES)
                 ? SecurityUtils.getCurrentUserId()
                 : null;
@@ -446,6 +460,18 @@ public class RecipeServiceImpl implements RecipeService {
                 predicates.add(cb.equal(root.get("recipeStatus"), recipeStatus));
             }
 
+            // Leaves out recipes with an ingredient that contains one of the customer's allergens.
+            if (excludeMyAllergens && !myAllergenIds.isEmpty() && query != null) {
+                Subquery<Integer> withAllergen = query.subquery(Integer.class);
+                Root<RecipeIngredient> recipeIngredient = withAllergen.from(RecipeIngredient.class);
+                Root<IngredientAllergen> ingredientAllergen = withAllergen.from(IngredientAllergen.class);
+                withAllergen.select(cb.literal(1)).where(
+                        cb.equal(recipeIngredient.get("recipe"), root),
+                        cb.equal(ingredientAllergen.get("ingredientId"), recipeIngredient.get("ingredient").get("id")),
+                        ingredientAllergen.get("allergenId").in(myAllergenIds));
+                predicates.add(cb.not(cb.exists(withAllergen)));
+            }
+
             if (query != null && !Long.class.equals(query.getResultType()) && !long.class.equals(query.getResultType())) {
                 root.fetch("media", JoinType.LEFT);
             }
@@ -463,6 +489,10 @@ public class RecipeServiceImpl implements RecipeService {
                 .filter(java.util.Objects::nonNull)
                 .collect(Collectors.toSet()));
 
+        Map<UUID, Set<UUID>> allergenIdsByRecipeId = myAllergenIds.isEmpty()
+                ? Map.of()
+                : recipeAllergenService.getAllergenIdsByRecipeIds(recipeIds);
+
         Map<UUID, Long> stepCountByRecipeId = new HashMap<>();
         Map<UUID, List<RecipeImage>> imagesByRecipeId = new HashMap<>();
         if (!recipeIds.isEmpty()) {
@@ -474,12 +504,16 @@ public class RecipeServiceImpl implements RecipeService {
                             .add(image));
         }
 
-        List<RecipeSummaryResponse> content = recipes.stream().map(r -> RecipeMapper.toSummary(
-                r,
-                r.getUser() != null ? summariesByUserId.get(r.getUser().getUserId()) : null,
-                imagesByRecipeId.getOrDefault(r.getId(), List.of()),
-                stepCountByRecipeId.getOrDefault(r.getId(), 0L)
-        )).toList();
+        List<RecipeSummaryResponse> content = recipes.stream().map(r -> {
+            RecipeSummaryResponse summary = RecipeMapper.toSummary(
+                    r,
+                    r.getUser() != null ? summariesByUserId.get(r.getUser().getUserId()) : null,
+                    imagesByRecipeId.getOrDefault(r.getId(), List.of()),
+                    stepCountByRecipeId.getOrDefault(r.getId(), 0L));
+            summary.setContainsMyAllergens(!Collections.disjoint(
+                    allergenIdsByRecipeId.getOrDefault(r.getId(), Set.of()), myAllergenIds));
+            return summary;
+        }).toList();
 
         return PageResponse.<RecipeSummaryResponse>builder()
                 .content(content)
