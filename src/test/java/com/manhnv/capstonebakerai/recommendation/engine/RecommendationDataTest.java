@@ -241,6 +241,15 @@ public class RecommendationDataTest {
 
             assertThat(withAllergens.before(daysAgo(2)).allergenIds()).containsExactly(id(200));
         }
+
+        // UTCID05
+        @Test
+        void vegetarianDiet_shouldBeKept() {
+            CustomerData vegetarian = new CustomerData(CUSTOMER, null, Set.of(), HISTORY.signals(), Set.of(), true);
+
+            assertThat(vegetarian.before(daysAgo(2)).vegetarian()).isTrue();
+            assertThat(HISTORY.before(daysAgo(2)).vegetarian()).isFalse();
+        }
     }
 
     /** Sheet "BuildRecommendationSnapshot": Snapshot.of and customer. */
@@ -320,6 +329,18 @@ public class RecommendationDataTest {
             assertThat(snapshot.customer(an).allergenIds()).containsExactly(milk);
             assertThat(snapshot.customer(cuong).allergenIds()).containsExactly(milk);
             assertThat(snapshot.customer(binh).allergenIds()).isEmpty();
+        }
+
+        // UTCID07
+        @Test
+        void vegetarians_shouldBeMarkedAndJoinTheCustomers() {
+            Snapshot snapshot = Snapshot.of(recipes, List.of(view(an, id(10), daysAgo(1))), Map.of(), Map.of(),
+                    Map.of(), Set.of(cuong), skillFit(), Map.of(), NOW);
+
+            assertThat(snapshot.customers()).containsOnlyKeys(an, cuong);
+            assertThat(snapshot.customer(cuong).vegetarian()).isTrue();
+            assertThat(snapshot.customer(an).vegetarian()).isFalse();
+            assertThat(snapshot.customer(binh).vegetarian()).isFalse();
         }
     }
 

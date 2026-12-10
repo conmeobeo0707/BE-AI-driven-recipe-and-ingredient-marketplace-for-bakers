@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.suggestion.service;
 
+import com.manhnv.capstonebakerai.catalog.enums.VegetarianStatus;
+import com.manhnv.capstonebakerai.customer.enums.DietPreference;
 import com.manhnv.capstonebakerai.allergen.dto.AllergenResponse;
 import com.manhnv.capstonebakerai.allergen.service.AllergenWarningHelper;
 import com.manhnv.capstonebakerai.common.exception.AppException;
@@ -48,6 +50,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -529,5 +532,49 @@ public class IngredientImageServiceImplTest {
         assertThat(response.ingredients().get(1).allergens()).isEmpty();
         assertThat(response.ingredients().get(2).matched()).isFalse();
         assertThat(response.ingredients().get(2).allergens()).isEmpty();
+    }
+
+    // UTCID21
+    @Test
+    void recognize_vegetarianCustomer_shouldTagMatchedItemsAndWarnOnlyOnNonVegetarianOnes() {
+        customer.setDietPreference(DietPreference.LACTO_OVO_VEGETARIAN);
+        Ingredient gelatin = Ingredient.builder().id(UUID.randomUUID()).name("Gelatin")
+                .vegetarianStatus(VegetarianStatus.NON_VEGETARIAN).build();
+        Ingredient milk = Ingredient.builder().id(UUID.randomUUID()).name("Sữa tươi")
+                .vegetarianStatus(VegetarianStatus.VEGETARIAN).build();
+        givenReadyToRecognize();
+        // "Gelatin" and "Gelatin powder" are two names for one ingredient: merged into one row that keeps the tag.
+        givenDetected(detected("Gelatin", "Gelatin", false), detected("Milk", "Sữa tươi", false),
+                detected("Sugar", "Đường", false), detected("Rare spice", "", false),
+                detected("Gelatin powder", "Bột gelatin", true));
+        givenResolved("Gelatin", gelatin);
+        givenResolved("Gelatin powder", gelatin);
+        givenResolved("Milk", milk);
+        givenResolved("Sugar", sugar);
+        when(ingredientResolver.resolveExact("Rare spice")).thenReturn(Optional.empty());
+        when(ingredientResolver.resolveExact("")).thenReturn(Optional.empty());
+        when(lookupService.searchAll(List.of("Rare spice"), 3)).thenReturn(Map.of());
+
+        IngredientImageRecognitionResponse response = imageService.recognize(photo);
+
+        // Gelatin is NON_VEGETARIAN (warning), Sữa tươi VEGETARIAN, Đường not tagged yet; unmatched items have no tag.
+        assertThat(response.ingredients())
+                .extracting(IngredientImageRecognitionResponse.Item::ingredientName,
+                        IngredientImageRecognitionResponse.Item::vegetarianStatus,
+                        IngredientImageRecognitionResponse.Item::notVegetarianWarning)
+                .containsExactly(
+                        tuple("Gelatin", VegetarianStatus.NON_VEGETARIAN, true),
+                        tuple("Sữa tươi", VegetarianStatus.VEGETARIAN, false),
+                        tuple("Đường", VegetarianStatus.UNKNOWN, false),
+                        tuple(null, null, false));
+        assertThat(response.ingredients().get(0).uncertain()).isTrue();
+
+        // The same image for a customer who is not vegetarian: tags are shown, no warning.
+        customer.setDietPreference(DietPreference.NONE);
+        assertThat(imageService.recognize(photo).ingredients())
+                .extracting(IngredientImageRecognitionResponse.Item::vegetarianStatus,
+                        IngredientImageRecognitionResponse.Item::notVegetarianWarning)
+                .containsExactly(tuple(VegetarianStatus.NON_VEGETARIAN, false), tuple(VegetarianStatus.VEGETARIAN, false),
+                        tuple(VegetarianStatus.UNKNOWN, false), tuple(null, false));
     }
 }

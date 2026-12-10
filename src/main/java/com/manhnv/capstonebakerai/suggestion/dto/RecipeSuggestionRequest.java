@@ -14,8 +14,15 @@ import java.util.UUID;
 public record RecipeSuggestionRequest(
         @Size(max = 20) List<@NotNull UUID> ingredientIds,
         @Size(max = 20) List<@NotNull @Valid IngredientAmount> ingredients,
-        @Min(1) @Max(5) Integer limit
+        @Min(1) @Max(5) Integer limit,
+        // true: only vegetarian recipes (every ingredient tagged VEGETARIAN); false: every recipe;
+        // null: follow the customer's diet preference.
+        Boolean vegetarianOnly
 ) {
+
+    public RecipeSuggestionRequest(List<UUID> ingredientIds, List<IngredientAmount> ingredients, Integer limit) {
+        this(ingredientIds, ingredients, limit, null);
+    }
 
     /** quantity and unitId go together: both set, or both null when the customer does not know the amount. */
     public record IngredientAmount(

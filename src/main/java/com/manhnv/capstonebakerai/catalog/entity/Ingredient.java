@@ -1,6 +1,7 @@
 package com.manhnv.capstonebakerai.catalog.entity;
 
 import com.manhnv.capstonebakerai.catalog.enums.CatalogStatus;
+import com.manhnv.capstonebakerai.catalog.enums.VegetarianStatus;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -30,4 +31,11 @@ public class Ingredient {
     @Column(name = "status", nullable = false, length = 20)
     @Builder.Default
     private CatalogStatus status = CatalogStatus.PUBLISHED;
+
+    // Set by Baker Staff; UNKNOWN until tagged (a recipe with an UNKNOWN ingredient is not vegetarian).
+    @Enumerated(EnumType.STRING)
+    @ColumnDefault("'UNKNOWN'")
+    @Column(name = "vegetarian_status", nullable = false, length = 20)
+    @Builder.Default
+    private VegetarianStatus vegetarianStatus = VegetarianStatus.UNKNOWN;
 }

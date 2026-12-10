@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.recipe.dto.response;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.manhnv.capstonebakerai.catalog.enums.VegetarianStatus;
 import com.manhnv.capstonebakerai.recipe.enums.DifficultyEnum;
 import com.manhnv.capstonebakerai.recipe.enums.RecipeStatus;
 import com.manhnv.capstonebakerai.user.dto.UserSummaryResponse;
@@ -40,4 +42,7 @@ public class RecipeSummaryResponse {
     private long stepCount;
     // True when the recipe contains an allergen the signed-in customer declared.
     private boolean containsMyAllergens;
+    // Vegetarian status from the ingredients (see RecipeResponse); set by recipe search.
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private VegetarianStatus vegetarianStatus;
 }

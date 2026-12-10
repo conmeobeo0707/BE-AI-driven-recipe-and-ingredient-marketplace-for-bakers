@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.recipe.dto.response;
 
+import com.manhnv.capstonebakerai.catalog.enums.VegetarianStatus;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.manhnv.capstonebakerai.allergen.dto.AllergenResponse;
 import com.manhnv.capstonebakerai.recipe.enums.DifficultyEnum;
@@ -50,4 +51,8 @@ public class RecipeResponse {
     // The part of allergens the signed-in customer declared; empty for anyone else.
     @JsonInclude(JsonInclude.Include.NON_NULL)
     private List<AllergenResponse> myAllergenWarnings;
+    // VEGETARIAN (eggs and milk allowed) only when every ingredient is tagged VEGETARIAN;
+    // NON_VEGETARIAN when one ingredient is; otherwise UNKNOWN.
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private VegetarianStatus vegetarianStatus;
 }

@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.suggestion.dto;
 
+import com.manhnv.capstonebakerai.catalog.enums.VegetarianStatus;
 import com.manhnv.capstonebakerai.allergen.dto.AllergenResponse;
 
 import java.math.BigDecimal;
@@ -26,8 +27,20 @@ public record RecipeSuggestionItem(
         Integer servings,
         // servings x batchRatio, rounded down to 1 decimal; null when either is unknown.
         BigDecimal possibleServings,
-        List<IngredientCheck> ingredients
+        List<IngredientCheck> ingredients,
+        // VEGETARIAN only when every ingredient is tagged VEGETARIAN; NON_VEGETARIAN when one is; else UNKNOWN.
+        VegetarianStatus vegetarianStatus
 ) {
+    public RecipeSuggestionItem(UUID recipeId, String title, int matchedIngredientCount, int totalIngredientCount,
+                                double coverage, List<String> matchedIngredients, List<String> missingIngredients,
+                                List<AllergenResponse> allergens, List<AllergenResponse> myAllergenWarnings,
+                                double fulfillment, BigDecimal batchRatio, Integer servings,
+                                BigDecimal possibleServings, List<IngredientCheck> ingredients) {
+        this(recipeId, title, matchedIngredientCount, totalIngredientCount, coverage, matchedIngredients,
+                missingIngredients, allergens, myAllergenWarnings, fulfillment, batchRatio, servings,
+                possibleServings, ingredients, null);
+    }
+
 
     public enum Status {
         ENOUGH,

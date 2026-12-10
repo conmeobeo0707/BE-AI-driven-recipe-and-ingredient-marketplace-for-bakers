@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.customer.dto.response;
 
+import com.manhnv.capstonebakerai.customer.enums.DietPreference;
 import com.manhnv.capstonebakerai.allergen.dto.AllergenResponse;
 import com.manhnv.capstonebakerai.customer.enums.SkillLevel;
 import com.manhnv.capstonebakerai.hobby.dto.HobbyResponse;
@@ -19,6 +20,8 @@ public record CustomerProfileResponse(
         @Schema(description = "Danh sách hobby đã chọn; luôn là mảng, rỗng nếu chưa chọn")
         List<HobbyResponse> hobbies,
         @Schema(description = "Danh sách chất gây dị ứng đã khai báo; luôn là mảng, rỗng nếu chưa khai báo")
-        List<AllergenResponse> allergens
+        List<AllergenResponse> allergens,
+        @Schema(description = "Chế độ ăn: NONE hoặc LACTO_OVO_VEGETARIAN (chay có trứng sữa)", example = "NONE")
+        DietPreference dietPreference
 ) {
 }

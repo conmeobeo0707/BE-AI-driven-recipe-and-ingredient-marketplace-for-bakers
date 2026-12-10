@@ -12,6 +12,7 @@ public class IngredientMapper {
                 .id(entity.getId())
                 .name(entity.getName())
                 .status(entity.getStatus())
+                .vegetarianStatus(entity.getVegetarianStatus())
                 .build();
     }
 
