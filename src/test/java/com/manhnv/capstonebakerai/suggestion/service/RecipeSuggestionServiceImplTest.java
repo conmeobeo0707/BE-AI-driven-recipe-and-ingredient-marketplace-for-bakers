@@ -8,6 +8,15 @@ import com.manhnv.capstonebakerai.customer.entity.Customer;
 import com.manhnv.capstonebakerai.customer.exception.CustomerErrorCode;
 import com.manhnv.capstonebakerai.customer.repository.CustomerRepository;
 import com.manhnv.capstonebakerai.catalog.entity.Ingredient;
+import com.manhnv.capstonebakerai.catalog.entity.MeasurementUnit;
+import com.manhnv.capstonebakerai.catalog.enums.CatalogStatus;
+import com.manhnv.capstonebakerai.catalog.repository.MeasurementUnitRepository;
+import com.manhnv.capstonebakerai.catalog.service.IngredientNormalizer;
+import com.manhnv.capstonebakerai.catalog.service.UnitConverter;
+import com.manhnv.capstonebakerai.suggestion.dto.RecipeSuggestionItem.IngredientCheck;
+import com.manhnv.capstonebakerai.suggestion.dto.RecipeSuggestionItem.Status;
+import com.manhnv.capstonebakerai.suggestion.dto.RecipeSuggestionRequest;
+import com.manhnv.capstonebakerai.suggestion.dto.RecipeSuggestionRequest.IngredientAmount;
 import com.manhnv.capstonebakerai.recipe.entity.Recipe;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeIngredient;
 import com.manhnv.capstonebakerai.recipe.enums.RecipeStatus;
@@ -24,17 +33,20 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.*;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -52,6 +64,8 @@ public class RecipeSuggestionServiceImplTest {
     @Mock IngredientRepository ingredientRepository;
     @Mock RecipeRepository recipeRepository;
     @Mock AllergenWarningHelper allergenWarningHelper;
+    @Mock MeasurementUnitRepository unitRepository;
+    @Spy UnitConverter unitConverter = new UnitConverter(new IngredientNormalizer());
 
     @InjectMocks RecipeSuggestionServiceImpl recipeSuggestionService;
 
@@ -377,5 +391,279 @@ public class RecipeSuggestionServiceImplTest {
         assertThat(response.recipes().get(0).myAllergenWarnings()).isEmpty();
         assertThat(response.selectedIngredients()).allSatisfy(selected -> assertThat(selected.myAllergenWarnings()).isEmpty());
         assertThat(response.warnings()).containsExactly(COVERAGE_WARNING);
+    }
+
+    // ---------- amounts (UTCID19+) ----------
+
+    private static final String QUANTITY_WARNING = "Amounts are compared only between compatible units (g/kg, ml/l/spoons, "
+            + "or the same count unit); grams and millilitres are not converted, so such amounts show as UNKNOWN_QUANTITY.";
+
+    private final MeasurementUnit gram = unit("g");
+    private final MeasurementUnit kilogram = unit("kg");
+    private final MeasurementUnit millilitre = unit("ml");
+    private final MeasurementUnit piece = unit("quả");
+
+    private static MeasurementUnit unit(String name) {
+        return MeasurementUnit.builder().id(UUID.randomUUID()).name(name).build();
+    }
+
+    private static RecipeIngredient line(Ingredient ingredient, String quantity, MeasurementUnit unit) {
+        return RecipeIngredient.builder().ingredient(ingredient).quantity(new BigDecimal(quantity)).unit(unit).build();
+    }
+
+    private static Recipe recipe(String title, Integer servings, RecipeIngredient... lines) {
+        return Recipe.builder().id(UUID.randomUUID()).title(title).servings(servings).ingredients(List.of(lines)).build();
+    }
+
+    private static IngredientAmount have(Ingredient ingredient, String quantity, MeasurementUnit unit) {
+        return new IngredientAmount(ingredient.getId(), new BigDecimal(quantity), unit.getId());
+    }
+
+    private static IngredientAmount haveUnknown(Ingredient ingredient) {
+        return new IngredientAmount(ingredient.getId(), null, null);
+    }
+
+    private static RecipeSuggestionRequest withAmounts(IngredientAmount... amounts) {
+        return new RecipeSuggestionRequest(null, List.of(amounts), null);
+    }
+
+    private void givenUnits(MeasurementUnit... units) {
+        when(unitRepository.findAllById(any())).thenReturn(List.of(units));
+    }
+
+    private static IngredientCheck checkOf(RecipeSuggestionItem item, Ingredient ingredient) {
+        return item.ingredients().stream()
+                .filter(check -> check.ingredientId().equals(ingredient.getId()))
+                .findFirst().orElseThrow();
+    }
+
+    // UTCID19
+    @Test
+    void suggest_enoughOfEveryIngredient_shouldMarkEnoughAndComputeBatchRatioAndServings() {
+        givenCustomer();
+        givenSharedIngredients(flour, sugar);
+        givenUnits(kilogram, gram);
+        givenPublishedRecipes(recipe("Bánh quy", 4, line(flour, "200", gram), line(sugar, "100", gram)));
+
+        RecipeSuggestionResponse response = recipeSuggestionService.suggest(
+                withAmounts(have(flour, "0.5", kilogram), have(sugar, "150", gram)));
+
+        RecipeSuggestionItem item = response.recipes().getFirst();
+        IngredientCheck flourCheck = checkOf(item, flour);
+        assertThat(flourCheck.status()).isEqualTo(Status.ENOUGH);
+        assertThat(flourCheck.requiredQuantity()).isEqualByComparingTo("200");
+        assertThat(flourCheck.availableQuantity()).isEqualByComparingTo("500");
+        assertThat(flourCheck.shortageQuantity()).isEqualByComparingTo("0");
+        assertThat(flourCheck.unitName()).isEqualTo("g");
+        assertThat(checkOf(item, sugar).status()).isEqualTo(Status.ENOUGH);
+        assertThat(item.fulfillment()).isEqualTo(1.0);
+        assertThat(item.batchRatio()).isEqualByComparingTo("1.5");
+        assertThat(item.servings()).isEqualTo(4);
+        assertThat(item.possibleServings()).isEqualByComparingTo("6");
+        assertThat(response.warnings()).containsExactly(QUANTITY_WARNING);
+    }
+
+    // UTCID20
+    @Test
+    void suggest_notEnoughOfAnIngredient_shouldShowShortageAndRankTheRecipeLower() {
+        givenCustomer();
+        givenSharedIngredients(flour, sugar);
+        givenUnits(gram);
+        Recipe bigCake = recipe("Bánh lớn", 8, line(flour, "1000", gram), line(sugar, "100", gram));
+        Recipe smallCake = recipe("Bánh nhỏ", 2, line(flour, "200", gram), line(sugar, "100", gram));
+        givenPublishedRecipes(bigCake, smallCake);
+
+        RecipeSuggestionResponse response = recipeSuggestionService.suggest(
+                withAmounts(have(flour, "500", gram), have(sugar, "100", gram)));
+
+        assertThat(response.recipes()).extracting(RecipeSuggestionItem::title).containsExactly("Bánh nhỏ", "Bánh lớn");
+        RecipeSuggestionItem big = response.recipes().get(1);
+        IngredientCheck flourCheck = checkOf(big, flour);
+        assertThat(flourCheck.status()).isEqualTo(Status.NOT_ENOUGH);
+        assertThat(flourCheck.availableQuantity()).isEqualByComparingTo("500");
+        assertThat(flourCheck.shortageQuantity()).isEqualByComparingTo("500");
+        assertThat(big.fulfillment()).isEqualTo(0.75);
+        assertThat(big.coverage()).isEqualTo(1.0);
+        assertThat(big.batchRatio()).isEqualByComparingTo("0.5");
+        assertThat(big.possibleServings()).isEqualByComparingTo("4");
+        assertThat(response.warnings()).containsExactly(QUANTITY_WARNING,
+                "1 suggested recipe(s) need more of an ingredient than you have; see ingredients with status NOT_ENOUGH.");
+    }
+
+    // UTCID21
+    @Test
+    void suggest_amountInIncompatibleUnitOrWithoutAmount_shouldBeUnknownQuantityAndCountAsHave() {
+        givenCustomer();
+        givenSharedIngredients(flour, sugar);
+        givenUnits(millilitre);
+        givenPublishedRecipes(recipe("Bánh quy", 4, line(flour, "200", gram), line(sugar, "100", gram)));
+
+        RecipeSuggestionResponse response = recipeSuggestionService.suggest(
+                withAmounts(have(flour, "300", millilitre), haveUnknown(sugar)));
+
+        RecipeSuggestionItem item = response.recipes().getFirst();
+        assertThat(item.ingredients()).extracting(IngredientCheck::status)
+                .containsOnly(Status.UNKNOWN_QUANTITY);
+        assertThat(checkOf(item, flour).requiredQuantity()).isEqualByComparingTo("200");
+        assertThat(checkOf(item, flour).availableQuantity()).isNull();
+        assertThat(item.fulfillment()).isEqualTo(1.0);
+        assertThat(item.batchRatio()).isNull();
+        assertThat(item.possibleServings()).isNull();
+    }
+
+    // UTCID22
+    @Test
+    void suggest_recipeIngredientNotSelected_shouldBeMissingWithRequiredAmountAndScoreZero() {
+        givenCustomer();
+        givenSharedIngredients(egg);
+        givenUnits(piece);
+        givenPublishedRecipes(recipe("Bánh trứng", 2, line(egg, "4", piece), line(milk, "200", millilitre)));
+
+        RecipeSuggestionResponse response = recipeSuggestionService.suggest(withAmounts(have(egg, "6", piece)));
+
+        RecipeSuggestionItem item = response.recipes().getFirst();
+        IngredientCheck milkCheck = checkOf(item, milk);
+        assertThat(milkCheck.status()).isEqualTo(Status.MISSING);
+        assertThat(milkCheck.requiredQuantity()).isEqualByComparingTo("200");
+        assertThat(milkCheck.unitName()).isEqualTo("ml");
+        assertThat(milkCheck.availableQuantity()).isNull();
+        assertThat(checkOf(item, egg).status()).isEqualTo(Status.ENOUGH);
+        assertThat(item.fulfillment()).isEqualTo(0.5);
+        assertThat(item.missingIngredients()).containsExactly("Sữa tươi");
+        // Enough eggs for 1.5 batches, but no milk: the recipe cannot be made, so no batch count.
+        assertThat(item.batchRatio()).isNull();
+        assertThat(item.possibleServings()).isNull();
+    }
+
+    // UTCID23
+    @Test
+    void suggest_ingredientOnSeveralRecipeLines_shouldAddUpTheRequiredAmount() {
+        givenCustomer();
+        givenSharedIngredients(butter);
+        givenUnits(gram);
+        givenPublishedRecipes(recipe("Bánh bơ", 1, line(butter, "200", gram), line(butter, "0.1", kilogram)));
+
+        RecipeSuggestionResponse response = recipeSuggestionService.suggest(withAmounts(have(butter, "250", gram)));
+
+        IngredientCheck butterCheck = checkOf(response.recipes().getFirst(), butter);
+        assertThat(response.recipes().getFirst().ingredients()).hasSize(1);
+        assertThat(butterCheck.status()).isEqualTo(Status.NOT_ENOUGH);
+        assertThat(butterCheck.requiredQuantity()).isEqualByComparingTo("300");
+        assertThat(butterCheck.shortageQuantity()).isEqualByComparingTo("50");
+    }
+
+    // UTCID24
+    @Test
+    void suggest_onlyIngredientIdsInRequest_shouldBehaveLikeBeforeAmounts() {
+        givenCustomer();
+        givenSharedIngredients(flour, sugar);
+        givenPublishedRecipes(recipe("Bánh quy bơ", flour, sugar, butter));
+
+        RecipeSuggestionResponse response = recipeSuggestionService.suggest(
+                new RecipeSuggestionRequest(ids(flour, sugar), null, null));
+
+        RecipeSuggestionItem item = response.recipes().getFirst();
+        assertThat(item.fulfillment()).isEqualTo(item.coverage());
+        assertThat(checkOf(item, butter).status()).isEqualTo(Status.MISSING);
+        assertThat(checkOf(item, flour).status()).isEqualTo(Status.UNKNOWN_QUANTITY);
+        assertThat(response.warnings()).containsExactly(COVERAGE_WARNING);
+        verifyNoInteractions(unitRepository);
+    }
+
+    // UTCID25
+    @Test
+    void suggest_selectedIngredientsEchoTheSentAmounts() {
+        givenCustomer();
+        givenSharedIngredients(egg, sugar);
+        givenUnits(piece);
+        when(recipeRepository.findIngredientMatches(eq(RecipeStatus.PUBLISHED), any())).thenReturn(List.of());
+
+        RecipeSuggestionResponse response = recipeSuggestionService.suggest(
+                withAmounts(have(egg, "3", piece), haveUnknown(sugar)));
+
+        RecipeSuggestionResponse.SelectedIngredient selectedEgg = response.selectedIngredients().get(0);
+        assertThat(selectedEgg.quantity()).isEqualByComparingTo("3");
+        assertThat(selectedEgg.unitId()).isEqualTo(piece.getId());
+        assertThat(selectedEgg.unitName()).isEqualTo("quả");
+        assertThat(response.selectedIngredients().get(1).quantity()).isNull();
+        assertThat(response.warnings()).containsExactly(QUANTITY_WARNING, NO_MATCH_WARNING);
+    }
+
+    // UTCID26
+    @Test
+    void suggest_bothIngredientIdsAndIngredients_shouldReject() {
+        RecipeSuggestionRequest request = new RecipeSuggestionRequest(ids(flour),
+                List.of(have(sugar, "100", gram)), null);
+
+        assertRejectedBeforeQuerying(() -> recipeSuggestionService.suggest(request),
+                RecipeSuggestionErrorCode.INVALID_INGREDIENT_SELECTION);
+    }
+
+    // UTCID27
+    @Test
+    void suggest_sameIngredientTwiceWithAmounts_shouldReject() {
+        assertRejectedBeforeQuerying(() -> recipeSuggestionService.suggest(
+                        withAmounts(have(flour, "100", gram), have(flour, "200", gram))),
+                RecipeSuggestionErrorCode.INVALID_INGREDIENT_SELECTION);
+    }
+
+    // UTCID28
+    @Test
+    void suggest_quantityWithoutUnit_shouldRejectAmount() {
+        assertRejectedBeforeQuerying(() -> recipeSuggestionService.suggest(
+                        withAmounts(new IngredientAmount(flour.getId(), new BigDecimal("100"), null))),
+                RecipeSuggestionErrorCode.INVALID_INGREDIENT_AMOUNT);
+    }
+
+    // UTCID29
+    @Test
+    void suggest_zeroOrTooLargeQuantity_shouldRejectAmount() {
+        assertRejectedBeforeQuerying(() -> recipeSuggestionService.suggest(withAmounts(have(flour, "0", gram))),
+                RecipeSuggestionErrorCode.INVALID_INGREDIENT_AMOUNT);
+        assertRejectedBeforeQuerying(() -> recipeSuggestionService.suggest(withAmounts(have(flour, "100001", gram))),
+                RecipeSuggestionErrorCode.INVALID_INGREDIENT_AMOUNT);
+    }
+
+    // UTCID30
+    @Test
+    void suggest_unknownOrUnpublishedUnit_shouldRejectAmount() {
+        givenCustomer();
+        givenSharedIngredients(flour, sugar);
+        MeasurementUnit aiUnit = MeasurementUnit.builder().id(UUID.randomUUID()).name("bát")
+                .status(CatalogStatus.AI_GENERATED).build();
+        givenUnits(aiUnit);
+
+        assertAppException(() -> recipeSuggestionService.suggest(
+                        withAmounts(have(flour, "100", aiUnit), have(sugar, "1", unit("chén")))),
+                RecipeSuggestionErrorCode.INVALID_INGREDIENT_AMOUNT);
+        verifyNoInteractions(recipeRepository);
+    }
+
+    // UTCID31
+    @Test
+    void suggest_smallAmountsAcrossUnits_shouldScoreUnroundedAndNeverShowZeroShortage() {
+        givenCustomer();
+        givenSharedIngredients(flour, sugar);
+        givenUnits(gram);
+        givenPublishedRecipes(recipe("Bánh nhỏ", 2, line(flour, "0.5", kilogram), line(sugar, "0.01", kilogram)));
+
+        RecipeSuggestionResponse response = recipeSuggestionService.suggest(
+                withAmounts(have(flour, "499.9", gram), have(sugar, "5", gram)));
+
+        RecipeSuggestionItem item = response.recipes().getFirst();
+        // 5 g = 0.005 kg: half of what is needed, even though 0.005 would round up to 0.01 at 2 decimals.
+        IngredientCheck sugarCheck = checkOf(item, sugar);
+        assertThat(sugarCheck.status()).isEqualTo(Status.NOT_ENOUGH);
+        assertThat(sugarCheck.requiredQuantity()).isEqualByComparingTo("0.01");
+        assertThat(sugarCheck.availableQuantity()).isEqualByComparingTo("0.005");
+        assertThat(sugarCheck.shortageQuantity()).isEqualByComparingTo("0.005");
+        // 499.9 g = 0.4999 kg: shown as 0.499 available and 0.001 short, never as "short 0".
+        IngredientCheck flourCheck = checkOf(item, flour);
+        assertThat(flourCheck.status()).isEqualTo(Status.NOT_ENOUGH);
+        assertThat(flourCheck.availableQuantity()).isEqualByComparingTo("0.499");
+        assertThat(flourCheck.shortageQuantity()).isEqualByComparingTo("0.001");
+        assertThat(item.fulfillment()).isCloseTo((0.5 + 0.9998) / 2, within(1e-9));
+        assertThat(item.batchRatio()).isEqualByComparingTo("0.5");
+        assertThat(item.possibleServings()).isEqualByComparingTo("1");
     }
 }
