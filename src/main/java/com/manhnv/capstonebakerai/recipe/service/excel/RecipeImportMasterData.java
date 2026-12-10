@@ -11,7 +11,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.function.Function;
 
@@ -30,9 +29,9 @@ public final class RecipeImportMasterData {
                                    IngredientNormalizer normalizer) {
         this.normalizer = normalizer;
         this.units = units;
-        this.categories = group(categories, category -> simpleKey(category.getName()));
-        this.tools = group(tools, tool -> simpleKey(tool.getName()));
-        this.ingredientsByName = group(ingredients, ingredient -> normalizer.normalize(ingredient.getName()));
+        this.categories = group(categories, category -> normalizer.canonical(category.getName()));
+        this.tools = group(tools, tool -> normalizer.canonical(tool.getName()));
+        this.ingredientsByName = group(ingredients, ingredient -> normalizer.canonical(ingredient.getName()));
         Map<String, List<Ingredient>> byAlias = new HashMap<>();
         for (IngredientAlias alias : aliases) {
             if (alias.getIngredient() != null && alias.getNormalizedAlias() != null) {
@@ -53,15 +52,15 @@ public final class RecipeImportMasterData {
     }
 
     public Lookup<RecipeCategory> category(String name) {
-        return Lookup.of(categories.get(simpleKey(name)));
+        return Lookup.of(categories.get(normalizer.canonical(name)));
     }
 
     public Lookup<Tool> tool(String name) {
-        return Lookup.of(tools.get(simpleKey(name)));
+        return Lookup.of(tools.get(normalizer.canonical(name)));
     }
 
     public Lookup<Ingredient> ingredient(String name) {
-        String key = normalizer.normalize(name);
+        String key = normalizer.canonical(name);
         if (key.isEmpty()) {
             return Lookup.of(null);
         }
@@ -73,12 +72,8 @@ public final class RecipeImportMasterData {
     }
 
     public MeasurementUnit unit(String name) {
-        String key = normalizer.normalize(name);
+        String key = normalizer.canonical(name);
         return key.isEmpty() ? null : units.get(key);
-    }
-
-    private static String simpleKey(String name) {
-        return name == null ? "" : name.strip().toLowerCase(Locale.ROOT);
     }
 
     private static <T> Map<String, List<T>> group(Collection<T> items, Function<T, String> keyOf) {

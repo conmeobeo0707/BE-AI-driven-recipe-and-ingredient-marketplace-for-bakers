@@ -1,6 +1,7 @@
 package com.manhnv.capstonebakerai.recipe.dto.request;
 
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -21,6 +22,7 @@ public class RecipeStepToolRequest {
     private UUID recipeToolId;
 
     @NotNull
+    @Positive(message = "quantity must be greater than 0")
     private BigDecimal quantity;
 
     private String note;

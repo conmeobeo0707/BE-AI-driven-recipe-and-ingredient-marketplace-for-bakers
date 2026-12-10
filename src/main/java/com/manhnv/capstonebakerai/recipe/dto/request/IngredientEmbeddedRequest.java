@@ -2,6 +2,7 @@ package com.manhnv.capstonebakerai.recipe.dto.request;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import java.util.UUID;
 import lombok.*;
 
@@ -17,6 +18,7 @@ public class IngredientEmbeddedRequest {
     private UUID ingredientId;
     @Schema(example = "2")
     @NotNull(message = "quantity is required")
+    @Positive(message = "quantity must be greater than 0")
     private BigDecimal quantity;
     @Schema(nullable = true, description = "id đơn vị PUBLISHED từ /api/v1/units, chỉ dùng ở nguyên liệu của công thức; bỏ trống khi không có đơn vị")
     private UUID unitId;

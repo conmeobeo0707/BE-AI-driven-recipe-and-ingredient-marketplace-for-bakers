@@ -156,7 +156,7 @@ class RecipeCatalogApprovalUnitTest {
         entity.setId(UUID.randomUUID());
         entity.setUnit(unit);
         entity.setAlias(alias);
-        entity.setNormalizedAlias(normalizer.normalize(alias));
+        entity.setNormalizedAlias(normalizer.canonical(alias));
         unitAliases.put(entity.getId(), entity);
         when(unitAliasRepository.findByIdAndUnit_Id(entity.getId(), unit.getId())).thenReturn(Optional.of(entity));
         when(unitAliasRepository.findByNormalizedAlias(entity.getNormalizedAlias())).thenReturn(Optional.of(entity));
@@ -231,10 +231,10 @@ class RecipeCatalogApprovalUnitTest {
 
     @Test
     void CreateIngredient_UTCID09() {
-        IngredientResponse response = ingredientService.create(new IngredientRequest("bot tra xanh", null, null));
+        IngredientResponse response = ingredientService.create(new IngredientRequest("BỘT TRÀ XANH", null, null));
         assertThat(response.getId()).isEqualTo(matcha.getId());
         assertThat(response.getStatus()).isEqualTo(CatalogStatus.PUBLISHED);
-        assertThat(matcha.getName()).isEqualTo("bot tra xanh");
+        assertThat(matcha.getName()).isEqualTo("BỘT TRÀ XANH");
     }
 
     @Test
@@ -404,7 +404,7 @@ class RecipeCatalogApprovalUnitTest {
 
     @Test
     void CreateMeasurementUnit_UTCID03() {
-        MeasurementUnitResponse response = unitService.create(unitRequest("COC", null));
+        MeasurementUnitResponse response = unitService.create(unitRequest("CỐC", null));
         assertThat(response.getId()).isEqualTo(cup.getId());
         assertThat(response.getStatus()).isEqualTo(CatalogStatus.PUBLISHED);
     }
@@ -552,13 +552,13 @@ class RecipeCatalogApprovalUnitTest {
 
     @Test
     void AddMeasurementUnitAlias_UTCID03() {
-        unitAlias(cup, "chen");
+        unitAlias(cup, "chén");
         assertCode(() -> unitAliasService.add(gram.getId(), new SaveMeasurementUnitAliasRequest("chén")), MeasurementUnitErrorCode.NAME_ALREADY_IN_USE);
     }
 
     @Test
     void AddMeasurementUnitAlias_UTCID04() {
-        assertCode(() -> unitAliasService.add(gram.getId(), new SaveMeasurementUnitAliasRequest("coc")), MeasurementUnitErrorCode.NAME_ALREADY_IN_USE);
+        assertCode(() -> unitAliasService.add(gram.getId(), new SaveMeasurementUnitAliasRequest("CỐC")), MeasurementUnitErrorCode.NAME_ALREADY_IN_USE);
     }
 
     @Test
@@ -592,7 +592,7 @@ class RecipeCatalogApprovalUnitTest {
     @Test
     void UpdateMeasurementUnitAlias_UTCID04() {
         MeasurementUnitAlias alias = unitAlias(gram, "gam");
-        unitAlias(cup, "chen");
+        unitAlias(cup, "chén");
         assertCode(() -> unitAliasService.update(gram.getId(), alias.getId(), new SaveMeasurementUnitAliasRequest("chén")),
                 MeasurementUnitErrorCode.NAME_ALREADY_IN_USE);
         assertThat(alias.getAlias()).isEqualTo("gam");
@@ -736,10 +736,10 @@ class RecipeCatalogApprovalUnitTest {
 
     @Test
     void ResolveUnit_UTCID06() {
-        unitAlias(cup, "chen");
+        unitAlias(cup, "chén");
         Map<String, MeasurementUnit> idx = index(true);
         assertThat(resolver.resolveUnit("chén", idx)).isEmpty();
-        assertThat(idx).doesNotContainKey("chen");
+        assertThat(idx).doesNotContainKey("chén");
         assertThat(idx.values()).allSatisfy(u -> assertThat(u.getStatus()).isEqualTo(CatalogStatus.PUBLISHED));
         assertThat((Collection<MeasurementUnit>) idx.values()).contains(gram);
     }

@@ -66,7 +66,7 @@ class RecipeCatalogServicesUnitTest {
     private final RecipeIngredientRepository recipeIngredientRepository = mock(RecipeIngredientRepository.class);
 
     private final CatalogUsageCounter usageCounter = new RecipeCatalogUsageCounter(recipeIngredientRepository, recipeToolRepository);
-    private final RecipeCategoryServiceImpl categoryService = new RecipeCategoryServiceImpl(categoryRepository);
+    private final RecipeCategoryServiceImpl categoryService = new RecipeCategoryServiceImpl(categoryRepository, normalizer);
     private final ToolServiceImpl toolService = new ToolServiceImpl(toolRepository, usageCounter, normalizer);
     private final IngredientServiceImpl ingredientService = new IngredientServiceImpl(ingredientRepository, usageCounter,
             new IngredientAliasService(aliasRepository, ingredientRepository, normalizer), normalizer,
@@ -468,8 +468,15 @@ class RecipeCatalogServicesUnitTest {
 
     @Test
     void CreateIngredient_UTCID06() {
-        assertCode(() -> ingredientService.create(ingredient("bot mi", null)), IngredientAliasErrorCode.NAME_ALREADY_IN_USE);
+        assertCode(() -> ingredientService.create(ingredient("BỘT MÌ", null)), IngredientAliasErrorCode.NAME_ALREADY_IN_USE);
         verify(ingredientRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void CreateIngredient_sameNameWithoutDiacritics_shouldCreateNewIngredient() {
+        IngredientResponse response = ingredientService.create(ingredient("bot mi", null));
+        assertThat(response.getName()).isEqualTo("bot mi");
+        verify(ingredientRepository).saveAndFlush(any());
     }
 
     @Test

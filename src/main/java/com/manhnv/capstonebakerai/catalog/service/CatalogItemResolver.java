@@ -42,7 +42,7 @@ public class CatalogItemResolver {
                 : unitRepository.findAllByOrderByNameAscIdAsc();
         Map<String, MeasurementUnit> index = new HashMap<>();
         for (MeasurementUnit unit : units) {
-            putIfNotBlank(index, normalizer.normalize(unit.getName()), unit);
+            putIfNotBlank(index, normalizer.canonical(unit.getName()), unit);
         }
         for (MeasurementUnitAlias alias : unitAliasRepository.findAll()) {
             if (!publishedOnly || alias.getUnit().getStatus() == CatalogStatus.PUBLISHED) {
@@ -56,7 +56,7 @@ public class CatalogItemResolver {
         if (rawName == null || rawName.isBlank()) {
             return Optional.empty();
         }
-        return Optional.ofNullable(index.get(normalizer.normalize(rawName)));
+        return Optional.ofNullable(index.get(normalizer.canonical(rawName)));
     }
 
     public Ingredient requirePublishedIngredient(UUID id) {
@@ -105,11 +105,11 @@ public class CatalogItemResolver {
         return unitRepository.findByNormalizedName(trimmed).orElseThrow(() -> notCreated(finalName));
     }
 
-    private static String requireName(String name) {
+    private String requireName(String name) {
         if (name == null || name.isBlank()) {
             throw new AppException(CommonErrorCode.INVALID_REQUEST, "name is required");
         }
-        return name.trim();
+        return normalizer.tidy(name);
     }
 
     private static AppException notCreated(String name) {

@@ -22,7 +22,8 @@ public class IngredientResolver {
     private final IngredientRepository ingredientRepository;
 
     public Optional<Ingredient> resolveExact(String rawName) {
-        String normalized = normalizer.normalize(rawName);
+        // So có dấu, giống catalog: "bot mi" không khớp thẳng "Bột mì" (gợi ý không dấu nằm ở IngredientLookupService).
+        String normalized = normalizer.canonical(rawName);
         if (normalized.isBlank()) {
             return Optional.empty();
         }
@@ -32,7 +33,7 @@ public class IngredientResolver {
             return byAlias;
         }
         return ingredientRepository.findAllByStatusOrderByNameAscIdAsc(CatalogStatus.PUBLISHED).stream()
-                .filter(ingredient -> normalized.equals(normalizer.normalize(ingredient.getName())))
+                .filter(ingredient -> normalized.equals(normalizer.canonical(ingredient.getName())))
                 .findFirst();
     }
 }
