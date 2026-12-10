@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
@@ -33,6 +34,8 @@ public class ShipmentWebhookServiceImpl implements ShipmentWebhookService{
         Shipment shipment = shipmentRepository.findByExternalId(request.externalId())
                 .orElseThrow(() -> new AppException(ShipmentErrorCode.SHIPMENT_NOT_FOUND));
 
+        if (Set.of(ShipmentStatus.DELIVERED, ShipmentStatus.RETURNED, ShipmentStatus.CANCELLED).contains(shipment.getStatus())) return;
+
         ShipmentStatus next = GoshipStatusCode.toShipmentStatus(request.statusCode())
                 .orElse(null);
         if (next == null || shipment.getStatus() == next) {
@@ -48,8 +51,8 @@ public class ShipmentWebhookServiceImpl implements ShipmentWebhookService{
             case PICKING -> OrderStatus.READY_TO_SHIP;
             case IN_TRANSIT -> OrderStatus.SHIPPING;
             case DELIVERED -> OrderStatus.DELIVERED;
-            default -> null; // PENDING, FAILED, RETURNED, CANCELLED
-            // TODO: FAILED/RETURNED cần quy trình giao lại / hoàn hàng / hoàn kho
+            case RETURNED -> OrderStatus.RETURNED;
+            default -> null; // PENDING, FAILED, CANCELLED
         };
         if (target != null) {
             orderService.syncStatusFromShipment(shipment.getOrder().getId(), target);

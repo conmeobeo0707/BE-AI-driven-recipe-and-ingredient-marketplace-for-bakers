@@ -6,5 +6,6 @@ public enum ExpenseCategoryType {
     MARKETING,
     SHIPPING,
     UTILITY,
+    REFUND,
     OTHER
 }

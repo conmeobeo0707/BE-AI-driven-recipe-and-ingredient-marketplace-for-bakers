@@ -2,6 +2,7 @@ package com.manhnv.capstonebakerai.order.repository;
 
 import com.manhnv.capstonebakerai.order.entity.Order;
 import com.manhnv.capstonebakerai.order.enums.OrderStatus;
+import com.manhnv.capstonebakerai.order.enums.OrderType;
 import com.manhnv.capstonebakerai.report.dto.response.RevenueMonthRow;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.EntityGraph;
@@ -35,7 +36,8 @@ public interface OrderRepository extends JpaRepository<Order, UUID>, JpaSpecific
     @Query("select o from Order o where o.id = :id")
     Optional<Order> findByIdForUpdate(@Param("id") UUID id);
 
-    List<Order> findByStatusAndDeliveredAtGreaterThanEqualAndDeliveredAtLessThan(OrderStatus status, LocalDateTime from, LocalDateTime to);
+    List<Order> findByStatusAndTypeAndDeliveredAtGreaterThanEqualAndDeliveredAtLessThan(
+            OrderStatus status, OrderType type, LocalDateTime from, LocalDateTime to);
 
     long countByStatusIn(Collection<OrderStatus> statuses);
 
@@ -49,10 +51,12 @@ public interface OrderRepository extends JpaRepository<Order, UUID>, JpaSpecific
         sum(o.revenue))
     from Order o
     where o.status = :status
+        and o.type = :type
       and o.deliveredAt >= :from and o.deliveredAt < :to
     group by extract(year from o.deliveredAt), extract(month from o.deliveredAt)
     """)
     List<RevenueMonthRow> revenueByMonth(@Param("status") OrderStatus status,
+                                         @Param("type") OrderType type,
                                          @Param("from") LocalDateTime from,
                                          @Param("to") LocalDateTime to);
 }

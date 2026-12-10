@@ -176,6 +176,20 @@ public class ExpenseVoucherServiceImpl implements ExpenseVoucherService {
         return new ExpenseVoucherSummaryResponse(totalAmount, voucherCount, cancelledCount, averagePerVoucher);
     }
 
+    @Override
+    @Transactional
+    public void createByType(UUID userId, ExpenseCategoryType type, BigDecimal amount, String reason) {
+        ExpenseCategory category = categoryRepository.findFirstByType(type)
+                .orElseThrow(() -> new AppException(ExpenseCategoryErrorCode.EXPENSE_CATEGORY_NOT_FOUND));
+        voucherRepository.save(ExpenseVoucher.builder()
+                .code(generateCode())
+                .expenseCategory(category)
+                .amount(amount)
+                .reason(reason)
+                .createdBy(userId)
+                .build());
+    }
+
     /** Fills in the mapper-skipped `createdBy` with a resolved name/avatar for a single entity. */
     private ExpenseVoucherResponse enrich(ExpenseVoucher entity) {
         ExpenseVoucherResponse base = mapper.toResponse(entity);

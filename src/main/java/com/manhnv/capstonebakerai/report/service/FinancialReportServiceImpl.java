@@ -1,9 +1,11 @@
 package com.manhnv.capstonebakerai.report.service;
 
 import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.expense.enums.ExpenseCategoryType;
 import com.manhnv.capstonebakerai.expense.enums.ExpenseVoucherStatus;
 import com.manhnv.capstonebakerai.expense.repository.ExpenseVoucherRepository;
 import com.manhnv.capstonebakerai.order.enums.OrderStatus;
+import com.manhnv.capstonebakerai.order.enums.OrderType;
 import com.manhnv.capstonebakerai.order.exception.OrderErrorCode;
 import com.manhnv.capstonebakerai.order.repository.OrderRepository;
 import com.manhnv.capstonebakerai.report.dto.response.FinancialReportResponse;
@@ -50,7 +52,7 @@ public class FinancialReportServiceImpl implements FinancialReportService{
         LocalDateTime end = to.plusMonths(1).atDay(1).atStartOfDay();
 
         Map<String, RevenueMonthRow> revenue = orderRepository
-                .revenueByMonth(OrderStatus.DELIVERED, start, end).stream()
+                .revenueByMonth(OrderStatus.DELIVERED, OrderType.NORMAL, start, end).stream()
                 .collect(Collectors.toMap(RevenueMonthRow::key, Function.identity()));
 
         Map<String, BigDecimal> cogs = toMap(stockOutNoteRepository.cogsByMonth(
@@ -65,7 +67,7 @@ public class FinancialReportServiceImpl implements FinancialReportService{
                 .collect(Collectors.toMap(Map.Entry::getKey, e -> e.getValue().negate())); // âm -> dương
 
         Map<String, BigDecimal> expenses = toMap(expenseVoucherRepository.expensesByMonth(
-                ExpenseVoucherStatus.ACTIVE, start, end));
+                ExpenseVoucherStatus.ACTIVE, ExpenseCategoryType.REFUND, start, end));
 
         List<FinancialReportResponse.MonthlyFinancial> months = new ArrayList<>();
         for (YearMonth ym = from; !ym.isAfter(to); ym = ym.plusMonths(1)) {

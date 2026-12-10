@@ -1,5 +1,8 @@
 package com.manhnv.capstonebakerai.order.service;
 
+import com.manhnv.capstonebakerai.expense.enums.ExpenseCategoryType;
+import com.manhnv.capstonebakerai.expense.service.ExpenseVoucherService;
+import com.manhnv.capstonebakerai.order.enums.*;
 import com.manhnv.capstonebakerai.quote.service.RequestQuoteService;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.customer.entity.Customer;
@@ -9,10 +12,6 @@ import com.manhnv.capstonebakerai.order.dto.request.*;
 import com.manhnv.capstonebakerai.order.dto.response.*;
 import com.manhnv.capstonebakerai.order.entity.Order;
 import com.manhnv.capstonebakerai.order.entity.OrderItem;
-import com.manhnv.capstonebakerai.order.enums.OrderHistoryAction;
-import com.manhnv.capstonebakerai.order.enums.OrderStatus;
-import com.manhnv.capstonebakerai.order.enums.PaymentMethod;
-import com.manhnv.capstonebakerai.order.enums.RevenuePeriodType;
 import com.manhnv.capstonebakerai.order.event.OrderCreatedEvent;
 import com.manhnv.capstonebakerai.order.event.OrderStatusChangedEvent;
 import com.manhnv.capstonebakerai.order.exception.OrderErrorCode;
@@ -29,6 +28,9 @@ import com.manhnv.capstonebakerai.product.service.ProductPricing;
 import com.manhnv.capstonebakerai.shipment.dto.response.ShippingRateResponse;
 import com.manhnv.capstonebakerai.shipment.service.ShipmentService;
 import com.manhnv.capstonebakerai.shipment.service.ShippingRateService;
+import com.manhnv.capstonebakerai.support.enums.RequestStatus;
+import com.manhnv.capstonebakerai.support.repository.SupportRequestRepository;
+import com.manhnv.capstonebakerai.support.service.SupportRequestService;
 import com.manhnv.capstonebakerai.voucher.dto.request.ValidateVoucherRequest;
 import com.manhnv.capstonebakerai.voucher.dto.response.VoucherPreviewResponse;
 import com.manhnv.capstonebakerai.voucher.service.VoucherService;
@@ -79,6 +81,8 @@ public class OrderServiceImpl implements OrderService {
     ApplicationEventPublisher eventPublisher;
     UserSummaryService userSummaryService;
     RequestQuoteService requestQuoteService;
+    ExpenseVoucherService expenseVoucherService;
+    SupportRequestRepository supportRequestRepository;
 
     private OrderResponse enrich(Order order) {
         OrderResponse base = mapper.toResponse(order);
@@ -125,7 +129,7 @@ public class OrderServiceImpl implements OrderService {
     public OrderResponse cancelByCustomer(UUID userId, UUID orderId, CancelOrderRequest request) {
         Customer customer = findCustomerByUserId(userId);
         Order order = requireOwner(findForUpdate(orderId), customer);
-        if (!order.getStatus().isCancellableByCustomer()) {
+        if (order.isReplacement() || !order.getStatus().isCancellableByCustomer()) {
             throw new AppException(OrderErrorCode.ORDER_CANNOT_CANCEL);
         }
         applyCancel(order, request, true);
@@ -232,6 +236,49 @@ public class OrderServiceImpl implements OrderService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public List<ShippingRateResponse> previewReplacementRates(UUID originalId, Map<UUID, Integer> missing) {
+        Order src = findOrThrow(originalId);
+        List<OrderItem> items = replacementItems(src, missing);
+        return shippingRateService.getRates(src.getProvinceCode(), src.getDistrictCode(), src.getWardCode(),
+                items.stream().mapToInt(i -> i.getWeightGram() * i.getQuantity()).sum(),
+                BigDecimal.ZERO, declaredValue(src, missing));
+    }
+
+    @Override
+    @Transactional
+    public UUID createReplacement(UUID originalId, Map<UUID, Integer> missing, boolean deductStock,
+                                  String rateId, UUID managerId) {
+        Order src = findOrThrow(originalId);
+        Order order = Order.builder()
+                .code(generateCode()).type(OrderType.REPLACEMENT).originalOrderId(src.getId())
+                .customer(src.getCustomer()).createdBy(managerId)
+                .paymentMethod(PaymentMethod.COD).status(OrderStatus.PENDING)
+                .stockDeducted(deductStock).declaredValue(declaredValue(src, missing))
+                .receiverName(src.getReceiverName()).receiverPhone(src.getReceiverPhone())
+                .provinceCode(src.getProvinceCode()).districtCode(src.getDistrictCode())
+                .wardCode(src.getWardCode()).addressDetail(src.getAddressDetail())
+                .fullAddress(src.getFullAddress())
+                .build();
+        replacementItems(src, missing).forEach(order::addItem);
+
+        ShippingRateResponse rate = shippingRateService.requireRate(
+                order.getProvinceCode(), order.getDistrictCode(), order.getWardCode(),
+                order.totalWeightGram(), BigDecimal.ZERO, order.getDeclaredValue(), rateId);
+        order.setShippingRateId(rate.id());
+        order.setCarrierName(rate.carrierName());
+        order.setShippingService(rate.service());
+        order.setShopShippingCost(rate.totalFee());
+
+        Order saved = orderRepository.save(order);
+        historyService.record(saved.getId(), OrderHistoryAction.CREATED, null,
+                OrderStatus.PENDING, "Đơn giao bù cho " + src.getCode());
+        if (deductStock) deductStock(saved);
+        eventPublisher.publishEvent(new OrderCreatedEvent(saved.getId(), saved.getCode()));
+        return saved.getId();
+    }
+
+    @Override
     @Transactional
     public OrderResponse createByStaff(UUID staffUserId, boolean manager, StaffCreateOrderRequest request) {
         Customer customer = customerRepository.findById(request.customerId())
@@ -298,8 +345,7 @@ public class OrderServiceImpl implements OrderService {
         if (from.isAfter(to)) {
             throw new AppException(OrderErrorCode.INVALID_DATE_RANGE);
         }
-        List<Order> orders = orderRepository
-                .findByStatusAndDeliveredAtGreaterThanEqualAndDeliveredAtLessThan(OrderStatus.DELIVERED, from.atStartOfDay(), to.plusDays(1).atStartOfDay());
+        List<Order> orders = orderRepository.findByStatusAndTypeAndDeliveredAtGreaterThanEqualAndDeliveredAtLessThan(OrderStatus.DELIVERED, OrderType.NORMAL, from.atStartOfDay(), to.plusDays(1).atStartOfDay());
 
         Function<LocalDate, String> keyOf = switch (type) {
             case DAY -> LocalDate::toString;
@@ -477,14 +523,23 @@ public class OrderServiceImpl implements OrderService {
         switch (next) {
             case PENDING -> deductStock(order);
             case CONFIRMED -> shipmentService.createForOrder(order);
+            case SHIPPING -> {
+                if (order.isReplacement()) {
+                    expenseVoucherService.createByType(order.getCreatedBy(), ExpenseCategoryType.SHIPPING,
+                            order.getShopShippingCost(), "Phí ship đơn bù " + order.getCode());
+                }
+            }
             case DELIVERED -> {
                 order.setDeliveredAt(LocalDateTime.now());
                 order.setRevenue(order.getProductsPrice()
                         .subtract(order.getDiscountAmount())
                         .subtract(order.getVoucherDiscountAmount()));
-                if (order.getPaymentMethod() == PaymentMethod.COD) {
+                if (order.getPaymentMethod() == PaymentMethod.COD && !order.isReplacement()) {
                     paymentService.settleCod(order);
                 }
+            }
+            case RETURNED -> {
+                if (order.isStockDeducted()) inventoryService.restockForOrder(order.getId());
             }
             default -> { }
         }
@@ -510,11 +565,18 @@ public class OrderServiceImpl implements OrderService {
         order.setCancelledAt(LocalDateTime.now());
         order.setCancelReason(request != null ? request.reason() : null);
         historyService.record(order.getId(), OrderHistoryAction.CANCELLED, previous, OrderStatus.CANCELLED, order.getCancelReason());
-        if (previous != OrderStatus.AWAITING_PAYMENT) {
+        if (previous != OrderStatus.AWAITING_PAYMENT && order.isStockDeducted()) {
             inventoryService.restockForOrder(order.getId());
         }
         if (previous != OrderStatus.PENDING && previous != OrderStatus.AWAITING_PAYMENT) {
             shipmentService.cancelForOrder(order.getId());
+        }
+        if (order.isReplacement()) {
+            supportRequestRepository.findByReplacementOrderId(order.getId()).ifPresent(r -> {
+                r.setStatus(RequestStatus.IN_PROGRESS);
+                r.setReplacementOrderId(null);
+                r.setResolvedAt(null);
+            });
         }
         voucherService.refund(order.getId());
         requestQuoteService.reopenForCancelledOrder(order.getId(), byCustomer);
@@ -585,6 +647,25 @@ public class OrderServiceImpl implements OrderService {
     private List<StockLine> stockLines(Order order) {
         return order.getItems().stream()
                 .map(i -> new StockLine(i.getProductId(), i.getProductUnitId(), i.getQuantity())).toList();
+    }
+
+    private List<OrderItem> replacementItems(Order src, Map<UUID, Integer> missing) {
+        return src.getItems().stream()
+                .filter(i -> missing.containsKey(i.getId()))
+                .map(i -> OrderItem.builder()
+                        .productId(i.getProductId()).productUnitId(i.getProductUnitId())
+                        .productName(i.getProductName()).sku(i.getSku()).unitName(i.getUnitName())
+                        .quantity(missing.get(i.getId())).weightGram(i.getWeightGram())
+                        .unitPrice(BigDecimal.ZERO).lineTotal(BigDecimal.ZERO)
+                        .build())
+                .toList();
+    }
+
+    private BigDecimal declaredValue(Order src, Map<UUID, Integer> missing) {
+        return src.getItems().stream()
+                .filter(i -> missing.containsKey(i.getId()))
+                .map(i -> i.getUnitPrice().multiply(BigDecimal.valueOf(missing.get(i.getId()))))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
 }
