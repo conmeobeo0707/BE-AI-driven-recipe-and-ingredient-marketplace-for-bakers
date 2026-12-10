@@ -147,7 +147,7 @@ public class RecipeSuggestionServiceImplTest {
 
     // UTCID01
     @Test
-    void suggest_threeIngredientsDefaultLimit_shouldReturnTop3ByCoverage() {
+    void suggest_defaultLimitOrLimitOne_shouldReturnTopRecipesByCoverage() {
         givenCustomer();
         givenSharedIngredients(flour, sugar, egg);
         Recipe spongeCake = recipe("Bánh bông lan", flour, sugar, egg, butter);
@@ -171,17 +171,23 @@ public class RecipeSuggestionServiceImplTest {
         assertThat(sponge.matchedIngredients()).containsExactly("Bột mì", "Trứng gà", "Đường");
         assertThat(sponge.missingIngredients()).containsExactly("Bơ");
         assertThat(response.warnings()).containsExactly(COVERAGE_WARNING);
+
+        RecipeSuggestionResponse best = recipeSuggestionService.suggest(ids(flour, sugar, egg), 1);
+
+        assertThat(best.recipes()).extracting(RecipeSuggestionItem::title).containsExactly("Bánh quy");
     }
 
     // UTCID02
     @Test
-    void suggest_sameCoverage_shouldOrderByMatchedCountThenTitle() {
+    void suggest_sameCoverage_shouldOrderByMatchedCountThenTitleAndSkipUnrelatedRecipes() {
         givenCustomer();
         givenSharedIngredients(flour, sugar);
         Recipe cookie = recipe("Cookie", flour, sugar, butter, egg);   // 2/4
         Recipe bread = recipe("Bread", flour, salt);                    // 1/2
         Recipe applePie = recipe("Apple pie", flour, apple);           // 1/2
-        givenPublishedRecipes(bread, cookie, applePie);
+        Recipe empty = Recipe.builder().id(UUID.randomUUID()).title("Draft-like recipe").ingredients(List.of()).build();
+        Recipe unrelated = recipe("Bánh flan", egg, milk);
+        givenPublishedRecipes(bread, empty, cookie, unrelated, applePie);
 
         RecipeSuggestionResponse response = recipeSuggestionService.suggest(ids(flour, sugar), 5);
 
@@ -192,48 +198,7 @@ public class RecipeSuggestionServiceImplTest {
 
     // UTCID03
     @Test
-    void suggest_limitOne_shouldReturnOnlyBestRecipe() {
-        givenCustomer();
-        givenSharedIngredients(flour, sugar, egg);
-        givenPublishedRecipes(recipe("Bánh bông lan", flour, sugar, egg, butter), recipe("Bánh quy", flour, sugar));
-
-        RecipeSuggestionResponse response = recipeSuggestionService.suggest(ids(flour, sugar, egg), 1);
-
-        assertThat(response.recipes()).extracting(RecipeSuggestionItem::title).containsExactly("Bánh quy");
-    }
-
-    // UTCID04
-    @Test
-    void suggest_noPublishedRecipeMatches_shouldReturnEmptyListWithWarning() {
-        givenCustomer();
-        givenSharedIngredients(apple);
-        when(recipeRepository.findIngredientMatches(eq(RecipeStatus.PUBLISHED), any())).thenReturn(List.of());
-
-        RecipeSuggestionResponse response = recipeSuggestionService.suggest(ids(apple), null);
-
-        assertThat(response.recipes()).isEmpty();
-        assertThat(response.warnings()).containsExactly(COVERAGE_WARNING, NO_MATCH_WARNING);
-        verify(recipeRepository, never()).findSuggestionRecipesWithIngredients(any(), any());
-    }
-
-    // UTCID05
-    @Test
-    void suggest_recipesWithoutIngredientsOrMatches_shouldBeSkipped() {
-        givenCustomer();
-        givenSharedIngredients(flour);
-        Recipe empty = Recipe.builder().id(UUID.randomUUID()).title("Draft-like recipe").ingredients(List.of()).build();
-        Recipe unrelated = recipe("Bánh flan", egg, milk);
-        Recipe bread = recipe("Bánh mì", flour, salt, yeast);
-        givenPublishedRecipes(empty, unrelated, bread);
-
-        RecipeSuggestionResponse response = recipeSuggestionService.suggest(ids(flour), null);
-
-        assertThat(response.recipes()).extracting(RecipeSuggestionItem::title).containsExactly("Bánh mì");
-    }
-
-    // UTCID06
-    @Test
-    void suggest_duplicateIngredientIds_shouldBeMergedKeepingInputOrder() {
+    void suggest_duplicateIdsAndNoRecipeMatch_shouldMergeIdsAndReturnEmptyListWithWarning() {
         givenCustomer();
         givenSharedIngredients(sugar, flour);
         when(recipeRepository.findIngredientMatches(eq(RecipeStatus.PUBLISHED), any())).thenReturn(List.of());
@@ -245,9 +210,12 @@ public class RecipeSuggestionServiceImplTest {
                 .extracting(RecipeSuggestionResponse.SelectedIngredient::ingredientName)
                 .containsExactly("Bột mì", "Đường");
         verify(ingredientRepository).findAllById(new LinkedHashSet<>(List.of(flour.getId(), sugar.getId())));
+        assertThat(response.recipes()).isEmpty();
+        assertThat(response.warnings()).containsExactly(COVERAGE_WARNING, NO_MATCH_WARNING);
+        verify(recipeRepository, never()).findSuggestionRecipesWithIngredients(any(), any());
     }
 
-    // UTCID07
+    // UTCID04
     @Test
     void suggest_exactly20Ingredients_shouldBeAccepted() {
         givenCustomer();
@@ -260,53 +228,28 @@ public class RecipeSuggestionServiceImplTest {
         assertThat(response.selectedIngredients()).hasSize(20);
     }
 
-    // UTCID08
+    // UTCID05
     @Test
-    void suggest_21Ingredients_shouldThrowInvalidSelection() {
-        List<UUID> ids = IntStream.range(0, 21).mapToObj(i -> UUID.randomUUID()).toList();
+    void suggest_nullEmptyNullIdOr21Ingredients_shouldThrowInvalidSelection() {
+        List<UUID> twentyOne = IntStream.range(0, 21).mapToObj(i -> UUID.randomUUID()).toList();
+        List<List<UUID>> invalidLists = Arrays.asList(null, List.of(), Arrays.asList(flour.getId(), null), twentyOne);
 
-        assertRejectedBeforeQuerying(() -> recipeSuggestionService.suggest(ids, null),
-                RecipeSuggestionErrorCode.INVALID_INGREDIENT_SELECTION);
+        for (List<UUID> ids : invalidLists) {
+            assertRejectedBeforeQuerying(() -> recipeSuggestionService.suggest(ids, null),
+                    RecipeSuggestionErrorCode.INVALID_INGREDIENT_SELECTION);
+        }
     }
 
-    // UTCID09
+    // UTCID06
     @Test
-    void suggest_nullIngredientList_shouldThrowInvalidSelection() {
-        assertRejectedBeforeQuerying(() -> recipeSuggestionService.suggest(null, null),
-                RecipeSuggestionErrorCode.INVALID_INGREDIENT_SELECTION);
+    void suggest_limitZeroOrSix_shouldThrowInvalidLimit() {
+        for (int limit : new int[]{0, 6}) {
+            assertRejectedBeforeQuerying(() -> recipeSuggestionService.suggest(ids(flour), limit),
+                    RecipeSuggestionErrorCode.INVALID_SUGGESTION_LIMIT);
+        }
     }
 
-    // UTCID10
-    @Test
-    void suggest_emptyIngredientList_shouldThrowInvalidSelection() {
-        assertRejectedBeforeQuerying(() -> recipeSuggestionService.suggest(List.of(), null),
-                RecipeSuggestionErrorCode.INVALID_INGREDIENT_SELECTION);
-    }
-
-    // UTCID11
-    @Test
-    void suggest_listContainingNull_shouldThrowInvalidSelection() {
-        List<UUID> ids = Arrays.asList(flour.getId(), null);
-
-        assertRejectedBeforeQuerying(() -> recipeSuggestionService.suggest(ids, null),
-                RecipeSuggestionErrorCode.INVALID_INGREDIENT_SELECTION);
-    }
-
-    // UTCID12
-    @Test
-    void suggest_limitZero_shouldThrowInvalidLimit() {
-        assertRejectedBeforeQuerying(() -> recipeSuggestionService.suggest(ids(flour), 0),
-                RecipeSuggestionErrorCode.INVALID_SUGGESTION_LIMIT);
-    }
-
-    // UTCID13
-    @Test
-    void suggest_limitSix_shouldThrowInvalidLimit() {
-        assertRejectedBeforeQuerying(() -> recipeSuggestionService.suggest(ids(flour), 6),
-                RecipeSuggestionErrorCode.INVALID_SUGGESTION_LIMIT);
-    }
-
-    // UTCID14
+    // UTCID07
     @Test
     void suggest_userWithoutCustomerProfile_shouldThrowProfileNotFound() {
         when(customerRepository.findByUser_UserId(userId)).thenReturn(Optional.empty());
@@ -316,7 +259,7 @@ public class RecipeSuggestionServiceImplTest {
         verifyNoInteractions(ingredientRepository, recipeRepository);
     }
 
-    // UTCID15
+    // UTCID08
     @Test
     void suggest_unknownIngredientId_shouldThrowInvalidSelection() {
         givenCustomer();
@@ -337,47 +280,34 @@ public class RecipeSuggestionServiceImplTest {
         when(allergenWarningHelper.customerAllergenIds(any())).thenReturn(mine);
     }
 
-    // UTCID16
+    // UTCID09
     @Test
-    void suggest_missingIngredientWithMyAllergen_shouldWarnButKeepTheRecipe() {
-        givenCustomer();
-        givenSharedIngredients(flour, sugar);
-        Recipe cookie = recipe("Bánh quy bơ", flour, sugar, butter);
-        givenPublishedRecipes(cookie);
-        givenAllergens(Map.of(flour.getId(), List.of(gluten), butter.getId(), List.of(dairy)), Set.of(dairy.id()));
-
-        RecipeSuggestionResponse response = recipeSuggestionService.suggest(ids(flour, sugar), null);
-
-        RecipeSuggestionItem item = response.recipes().get(0);
-        assertThat(item.title()).isEqualTo("Bánh quy bơ");
-        assertThat(item.allergens()).containsExactly(gluten, dairy);
-        assertThat(item.myAllergenWarnings()).containsExactly(dairy);
-        assertThat(response.selectedIngredients()).allSatisfy(selected -> assertThat(selected.myAllergenWarnings()).isEmpty());
-        assertThat(response.warnings()).containsExactly(COVERAGE_WARNING,
-                "1 suggested recipe(s) contain your allergens; see myAllergenWarnings.");
-    }
-
-    // UTCID17
-    @Test
-    void suggest_selectedIngredientWithMyAllergen_shouldWarnAboutTheIngredient() {
+    void suggest_selectedAndMissingIngredientsWithMyAllergens_shouldWarnButKeepTheRecipe() {
         givenCustomer();
         givenSharedIngredients(butter, sugar);
-        givenPublishedRecipes(recipe("Kẹo đường", sugar));
-        givenAllergens(Map.of(butter.getId(), List.of(dairy)), Set.of(dairy.id()));
+        givenPublishedRecipes(recipe("Bánh quy bơ", flour, sugar, butter));
+        givenAllergens(Map.of(flour.getId(), List.of(gluten), butter.getId(), List.of(dairy)),
+                Set.of(gluten.id(), dairy.id()));
 
         RecipeSuggestionResponse response = recipeSuggestionService.suggest(ids(butter, sugar), null);
 
+        // Selected Bơ has my allergen Sữa; Đường has none.
         RecipeSuggestionResponse.SelectedIngredient selectedButter = response.selectedIngredients().get(0);
         assertThat(selectedButter.allergens()).containsExactly(dairy);
         assertThat(selectedButter.myAllergenWarnings()).containsExactly(dairy);
         assertThat(response.selectedIngredients().get(1).allergens()).isEmpty();
-        assertThat(response.recipes()).singleElement()
-                .satisfies(item -> assertThat(item.myAllergenWarnings()).isEmpty());
+        // The recipe is kept and warns about Gluten of the missing Bột mì too.
+        RecipeSuggestionItem item = response.recipes().get(0);
+        assertThat(item.title()).isEqualTo("Bánh quy bơ");
+        assertThat(item.missingIngredients()).containsExactly("Bột mì");
+        assertThat(item.allergens()).containsExactly(gluten, dairy);
+        assertThat(item.myAllergenWarnings()).containsExactly(gluten, dairy);
         assertThat(response.warnings()).containsExactly(COVERAGE_WARNING,
-                "Selected ingredient \"Bơ\" contains your allergens: Sữa.");
+                "Selected ingredient \"Bơ\" contains your allergens: Sữa.",
+                "1 suggested recipe(s) contain your allergens; see myAllergenWarnings.");
     }
 
-    // UTCID18
+    // UTCID10
     @Test
     void suggest_customerWithoutAllergens_shouldListAllergensWithoutWarnings() {
         givenCustomer();
@@ -393,7 +323,7 @@ public class RecipeSuggestionServiceImplTest {
         assertThat(response.warnings()).containsExactly(COVERAGE_WARNING);
     }
 
-    // ---------- amounts (UTCID19+) ----------
+    // ---------- amounts (UTCID11+) ----------
 
     private static final String QUANTITY_WARNING = "Amounts are compared only between compatible units (g/kg, ml/l/spoons, "
             + "or the same count unit); grams and millilitres are not converted, so such amounts show as UNKNOWN_QUANTITY.";
@@ -437,7 +367,7 @@ public class RecipeSuggestionServiceImplTest {
                 .findFirst().orElseThrow();
     }
 
-    // UTCID19
+    // UTCID11
     @Test
     void suggest_enoughOfEveryIngredient_shouldMarkEnoughAndComputeBatchRatioAndServings() {
         givenCustomer();
@@ -463,7 +393,7 @@ public class RecipeSuggestionServiceImplTest {
         assertThat(response.warnings()).containsExactly(QUANTITY_WARNING);
     }
 
-    // UTCID20
+    // UTCID12
     @Test
     void suggest_notEnoughOfAnIngredient_shouldShowShortageAndRankTheRecipeLower() {
         givenCustomer();
@@ -490,9 +420,9 @@ public class RecipeSuggestionServiceImplTest {
                 "1 suggested recipe(s) need more of an ingredient than you have; see ingredients with status NOT_ENOUGH.");
     }
 
-    // UTCID21
+    // UTCID13
     @Test
-    void suggest_amountInIncompatibleUnitOrWithoutAmount_shouldBeUnknownQuantityAndCountAsHave() {
+    void suggest_amountInIncompatibleUnitOrWithoutAmount_shouldBeUnknownQuantityAndEchoTheSentAmounts() {
         givenCustomer();
         givenSharedIngredients(flour, sugar);
         givenUnits(millilitre);
@@ -509,9 +439,16 @@ public class RecipeSuggestionServiceImplTest {
         assertThat(item.fulfillment()).isEqualTo(1.0);
         assertThat(item.batchRatio()).isNull();
         assertThat(item.possibleServings()).isNull();
+        // Selected ingredients echo what was sent: 300 ml of flour, no amount for sugar.
+        RecipeSuggestionResponse.SelectedIngredient selectedFlour = response.selectedIngredients().get(0);
+        assertThat(selectedFlour.quantity()).isEqualByComparingTo("300");
+        assertThat(selectedFlour.unitId()).isEqualTo(millilitre.getId());
+        assertThat(selectedFlour.unitName()).isEqualTo("ml");
+        assertThat(response.selectedIngredients().get(1).quantity()).isNull();
+        assertThat(response.selectedIngredients().get(1).unitName()).isNull();
     }
 
-    // UTCID22
+    // UTCID14
     @Test
     void suggest_recipeIngredientNotSelected_shouldBeMissingWithRequiredAmountAndScoreZero() {
         givenCustomer();
@@ -535,7 +472,7 @@ public class RecipeSuggestionServiceImplTest {
         assertThat(item.possibleServings()).isNull();
     }
 
-    // UTCID23
+    // UTCID15
     @Test
     void suggest_ingredientOnSeveralRecipeLines_shouldAddUpTheRequiredAmount() {
         givenCustomer();
@@ -552,7 +489,7 @@ public class RecipeSuggestionServiceImplTest {
         assertThat(butterCheck.shortageQuantity()).isEqualByComparingTo("50");
     }
 
-    // UTCID24
+    // UTCID16
     @Test
     void suggest_onlyIngredientIdsInRequest_shouldBehaveLikeBeforeAmounts() {
         givenCustomer();
@@ -570,61 +507,34 @@ public class RecipeSuggestionServiceImplTest {
         verifyNoInteractions(unitRepository);
     }
 
-    // UTCID25
+    // UTCID17
     @Test
-    void suggest_selectedIngredientsEchoTheSentAmounts() {
-        givenCustomer();
-        givenSharedIngredients(egg, sugar);
-        givenUnits(piece);
-        when(recipeRepository.findIngredientMatches(eq(RecipeStatus.PUBLISHED), any())).thenReturn(List.of());
-
-        RecipeSuggestionResponse response = recipeSuggestionService.suggest(
-                withAmounts(have(egg, "3", piece), haveUnknown(sugar)));
-
-        RecipeSuggestionResponse.SelectedIngredient selectedEgg = response.selectedIngredients().get(0);
-        assertThat(selectedEgg.quantity()).isEqualByComparingTo("3");
-        assertThat(selectedEgg.unitId()).isEqualTo(piece.getId());
-        assertThat(selectedEgg.unitName()).isEqualTo("quả");
-        assertThat(response.selectedIngredients().get(1).quantity()).isNull();
-        assertThat(response.warnings()).containsExactly(QUANTITY_WARNING, NO_MATCH_WARNING);
-    }
-
-    // UTCID26
-    @Test
-    void suggest_bothIngredientIdsAndIngredients_shouldReject() {
-        RecipeSuggestionRequest request = new RecipeSuggestionRequest(ids(flour),
+    void suggest_bothListsOrSameIngredientTwiceWithAmounts_shouldReject() {
+        RecipeSuggestionRequest bothLists = new RecipeSuggestionRequest(ids(flour),
                 List.of(have(sugar, "100", gram)), null);
+        RecipeSuggestionRequest sameIngredientTwice = withAmounts(have(flour, "100", gram), have(flour, "200", gram));
 
-        assertRejectedBeforeQuerying(() -> recipeSuggestionService.suggest(request),
-                RecipeSuggestionErrorCode.INVALID_INGREDIENT_SELECTION);
+        for (RecipeSuggestionRequest request : List.of(bothLists, sameIngredientTwice)) {
+            assertRejectedBeforeQuerying(() -> recipeSuggestionService.suggest(request),
+                    RecipeSuggestionErrorCode.INVALID_INGREDIENT_SELECTION);
+        }
     }
 
-    // UTCID27
+    // UTCID18
     @Test
-    void suggest_sameIngredientTwiceWithAmounts_shouldReject() {
-        assertRejectedBeforeQuerying(() -> recipeSuggestionService.suggest(
-                        withAmounts(have(flour, "100", gram), have(flour, "200", gram))),
-                RecipeSuggestionErrorCode.INVALID_INGREDIENT_SELECTION);
+    void suggest_quantityWithoutUnitZeroOrTooLarge_shouldRejectAmount() {
+        List<RecipeSuggestionRequest> invalidAmounts = List.of(
+                withAmounts(new IngredientAmount(flour.getId(), new BigDecimal("100"), null)),
+                withAmounts(have(flour, "0", gram)),
+                withAmounts(have(flour, "100001", gram)));
+
+        for (RecipeSuggestionRequest request : invalidAmounts) {
+            assertRejectedBeforeQuerying(() -> recipeSuggestionService.suggest(request),
+                    RecipeSuggestionErrorCode.INVALID_INGREDIENT_AMOUNT);
+        }
     }
 
-    // UTCID28
-    @Test
-    void suggest_quantityWithoutUnit_shouldRejectAmount() {
-        assertRejectedBeforeQuerying(() -> recipeSuggestionService.suggest(
-                        withAmounts(new IngredientAmount(flour.getId(), new BigDecimal("100"), null))),
-                RecipeSuggestionErrorCode.INVALID_INGREDIENT_AMOUNT);
-    }
-
-    // UTCID29
-    @Test
-    void suggest_zeroOrTooLargeQuantity_shouldRejectAmount() {
-        assertRejectedBeforeQuerying(() -> recipeSuggestionService.suggest(withAmounts(have(flour, "0", gram))),
-                RecipeSuggestionErrorCode.INVALID_INGREDIENT_AMOUNT);
-        assertRejectedBeforeQuerying(() -> recipeSuggestionService.suggest(withAmounts(have(flour, "100001", gram))),
-                RecipeSuggestionErrorCode.INVALID_INGREDIENT_AMOUNT);
-    }
-
-    // UTCID30
+    // UTCID19
     @Test
     void suggest_unknownOrUnpublishedUnit_shouldRejectAmount() {
         givenCustomer();
@@ -639,7 +549,7 @@ public class RecipeSuggestionServiceImplTest {
         verifyNoInteractions(recipeRepository);
     }
 
-    // UTCID31
+    // UTCID20
     @Test
     void suggest_smallAmountsAcrossUnits_shouldScoreUnroundedAndNeverShowZeroShortage() {
         givenCustomer();
