@@ -48,7 +48,9 @@ public class ShipmentServiceImpl implements ShipmentService {
                             .carrier(result.carrier())
                             .trackingCode(result.trackingCode())
                             .externalId(result.externalId())
-                            .shippingFee(order.getShippingFee())
+                            .shippingFee(order.isReplacement()
+                            ? order.getShopShippingCost()
+                                    : order.getShippingFee())
                             .codAmount(codAmount)
                             .weightGram(weightGram)
                             .build();

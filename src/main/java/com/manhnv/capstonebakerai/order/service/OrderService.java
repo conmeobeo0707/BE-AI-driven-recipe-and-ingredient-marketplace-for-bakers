@@ -13,6 +13,7 @@ import org.springframework.data.domain.Pageable;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 public interface OrderService {
@@ -30,6 +31,8 @@ public interface OrderService {
     VoucherPreviewResponse previewVoucher(UUID userId, ValidateVoucherRequest request);
     List<OrderHistoryResponse> getMyOrderHistory(UUID userId, UUID orderId);
     ExpectedPointsResponse previewExpectedPoints(UUID userId, PreviewPointsRequest request);
+    List<ShippingRateResponse> previewReplacementRates(UUID originalId, Map<UUID, Integer> missing);
+    UUID createReplacement(UUID originalId, Map<UUID, Integer> missing, boolean deductStock, String rateId, UUID managerId);
 
     // Staff/Manager
     OrderResponse createByStaff(UUID staffUserId, boolean manager, StaffCreateOrderRequest request);
