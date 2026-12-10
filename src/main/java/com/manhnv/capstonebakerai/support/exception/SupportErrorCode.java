@@ -12,6 +12,11 @@ public enum SupportErrorCode implements ErrorCode {
     REFUND_NOT_ALLOWED("Order is not eligible for refund", HttpStatus.CONFLICT),
     INVALID_REQUEST_STATE("Invalid support request state", HttpStatus.CONFLICT),
     NOT_CLAIMED_BY_YOU("Request is claimed by another manager", HttpStatus.FORBIDDEN),
+    FILE_REQUIRED("File is required", HttpStatus.BAD_REQUEST),
+    FILE_TOO_LARGE("File is too large", HttpStatus.BAD_REQUEST),
+    INVALID_FILE_TYPE("Only JPG, PNG, WEBP are allowed", HttpStatus.BAD_REQUEST),
+    FILE_STORAGE_FAILED("Cannot upload file", HttpStatus.INTERNAL_SERVER_ERROR),
+    INVALID_FILE_URL("Invalid file url", HttpStatus.BAD_REQUEST)
     ;
 
     private final String message;
