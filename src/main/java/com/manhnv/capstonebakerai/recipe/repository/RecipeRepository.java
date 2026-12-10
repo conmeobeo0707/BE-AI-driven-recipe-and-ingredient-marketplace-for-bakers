@@ -62,7 +62,8 @@ public interface RecipeRepository extends JpaRepository<Recipe, UUID>, JpaSpecif
 
     @EntityGraph(attributePaths = {
             "ingredients",
-            "ingredients.ingredient"
+            "ingredients.ingredient",
+            "ingredients.unit"
     })
     @Query("""
         select distinct r

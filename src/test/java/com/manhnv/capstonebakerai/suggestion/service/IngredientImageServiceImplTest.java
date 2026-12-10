@@ -12,6 +12,8 @@ import com.manhnv.capstonebakerai.loyalty.exception.LoyaltyErrorCode;
 import com.manhnv.capstonebakerai.loyalty.service.LoyaltyService;
 import com.manhnv.capstonebakerai.loyalty.service.PaidAiRunner;
 import com.manhnv.capstonebakerai.catalog.entity.Ingredient;
+import com.manhnv.capstonebakerai.catalog.entity.MeasurementUnit;
+import com.manhnv.capstonebakerai.catalog.service.CatalogItemResolver;
 import com.manhnv.capstonebakerai.catalog.dto.response.IngredientCandidate;
 import com.manhnv.capstonebakerai.catalog.service.IngredientLookupService;
 import com.manhnv.capstonebakerai.catalog.service.IngredientNormalizer;
@@ -36,6 +38,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -46,6 +49,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
@@ -68,6 +72,7 @@ public class IngredientImageServiceImplTest {
     @Mock IngredientLookupService lookupService;
     @Mock LoyaltyService loyaltyService;
     @Mock AllergenWarningHelper allergenWarningHelper;
+    @Mock CatalogItemResolver catalogItemResolver;
 
     private final IngredientVisionProperties properties = new IngredientVisionProperties();
     private IngredientImageServiceImpl imageService;
@@ -79,6 +84,8 @@ public class IngredientImageServiceImplTest {
     private final Ingredient flour = Ingredient.builder().id(UUID.randomUUID()).name("Bột mì").build();
     private final Ingredient butter = Ingredient.builder().id(UUID.randomUUID()).name("Bơ").build();
     private final Ingredient sugar = Ingredient.builder().id(UUID.randomUUID()).name("Đường").build();
+    private final Ingredient egg = Ingredient.builder().id(UUID.randomUUID()).name("Trứng gà").build();
+    private final MeasurementUnit eggUnit = MeasurementUnit.builder().id(UUID.randomUUID()).name("quả").build();
 
     @BeforeEach
     void setUp() {
@@ -88,7 +95,7 @@ public class IngredientImageServiceImplTest {
         properties.setDailyLimit(5);
         imageService = new IngredientImageServiceImpl(customerRepository, properties, imagePreprocessor, visionClient,
                 new IngredientNormalizer(), ingredientResolver, lookupService, loyaltyService,
-                new PaidAiRunner(loyaltyService), allergenWarningHelper);
+                new PaidAiRunner(loyaltyService), allergenWarningHelper, catalogItemResolver);
 
         customer = new Customer();
         customer.setId(UUID.randomUUID());
@@ -141,6 +148,17 @@ public class IngredientImageServiceImplTest {
 
     private static DetectedIngredient detected(String name, String nameVi, boolean uncertain) {
         return new DetectedIngredient(name, nameVi, uncertain);
+    }
+
+    private static DetectedIngredient detected(String name, String nameVi, String quantity, String unit) {
+        return new DetectedIngredient(name, nameVi, false, new BigDecimal(quantity), unit);
+    }
+
+    /** The catalog's unit index for this test; resolveUnit is stubbed per unit word. */
+    private Map<String, MeasurementUnit> givenUnitIndex() {
+        Map<String, MeasurementUnit> index = Map.of("qua", eggUnit);
+        when(catalogItemResolver.unitIndex(true)).thenReturn(index);
+        return index;
     }
 
     private static IngredientCandidate candidate(Ingredient ingredient) {
@@ -491,5 +509,77 @@ public class IngredientImageServiceImplTest {
         imageService.recognize(photo);
 
         verifyNoInteractions(allergenWarningHelper);
+    }
+
+    // UTCID21
+    @Test
+    void recognize_countedAmountWithCatalogUnit_shouldReturnQuantityAndUnit() {
+        givenReadyToRecognize();
+        givenDetected(detected("Egg", "Trứng gà", "3", "quả"));
+        givenResolved("Egg", egg);
+        Map<String, MeasurementUnit> index = givenUnitIndex();
+        when(catalogItemResolver.resolveUnit("quả", index)).thenReturn(Optional.of(eggUnit));
+
+        Item item = imageService.recognize(photo).ingredients().getFirst();
+
+        assertThat(item.quantity()).isEqualByComparingTo("3");
+        assertThat(item.unitId()).isEqualTo(eggUnit.getId());
+        assertThat(item.unitName()).isEqualTo("quả");
+        assertThat(item.quantityText()).isEqualTo("3 quả");
+    }
+
+    // UTCID22
+    @Test
+    void recognize_unmatchedIngredientWithUnknownUnit_shouldKeepQuantityAndRawText() {
+        givenReadyToRecognize();
+        givenDetected(detected("Mystery herb", "", "5", "bunch"));
+        when(ingredientResolver.resolveExact("Mystery herb")).thenReturn(Optional.empty());
+        when(ingredientResolver.resolveExact("")).thenReturn(Optional.empty());
+        when(lookupService.searchAll(List.of("Mystery herb"), 3)).thenReturn(Map.of());
+        Map<String, MeasurementUnit> index = givenUnitIndex();
+        when(catalogItemResolver.resolveUnit("bunch", index)).thenReturn(Optional.empty());
+
+        Item item = imageService.recognize(photo).ingredients().getFirst();
+
+        assertThat(item.matched()).isFalse();
+        assertThat(item.quantity()).isEqualByComparingTo("5");
+        assertThat(item.unitId()).isNull();
+        assertThat(item.unitName()).isNull();
+        assertThat(item.quantityText()).isEqualTo("5 bunch");
+    }
+
+    // UTCID23
+    @Test
+    void recognize_noAmountDetected_shouldLeaveAmountEmptyAndSkipUnitLookup() {
+        givenReadyToRecognize();
+        givenDetected(detected("Flour", "Bột mì", false));
+        givenResolved("Flour", flour);
+
+        Item item = imageService.recognize(photo).ingredients().getFirst();
+
+        assertThat(item.quantity()).isNull();
+        assertThat(item.unitId()).isNull();
+        assertThat(item.unitName()).isNull();
+        assertThat(item.quantityText()).isNull();
+        verify(catalogItemResolver, never()).unitIndex(anyBoolean());
+    }
+
+    // UTCID24
+    @Test
+    void recognize_twoNamesForOneIngredient_shouldKeepAmountWithCatalogUnitWithoutAddingUp() {
+        givenReadyToRecognize();
+        givenDetected(detected("Egg", "Trứng", "2", "carton"), detected("Chicken egg", "Trứng gà", "3", "quả"));
+        givenResolved("Egg", egg);
+        givenResolved("Chicken egg", egg);
+        Map<String, MeasurementUnit> index = givenUnitIndex();
+        when(catalogItemResolver.resolveUnit("carton", index)).thenReturn(Optional.empty());
+        when(catalogItemResolver.resolveUnit("quả", index)).thenReturn(Optional.of(eggUnit));
+
+        List<Item> items = imageService.recognize(photo).ingredients();
+
+        assertThat(items).hasSize(1);
+        assertThat(items.getFirst().quantity()).isEqualByComparingTo("3");
+        assertThat(items.getFirst().unitId()).isEqualTo(eggUnit.getId());
+        assertThat(items.getFirst().quantityText()).isEqualTo("3 quả");
     }
 }

@@ -16,6 +16,10 @@ public enum RecipeSuggestionErrorCode implements ErrorCode {
     INVALID_INGREDIENT_SELECTION(
             "Select between 1 and 20 existing ingredients",
             HttpStatus.BAD_REQUEST
+    ),
+    INVALID_INGREDIENT_AMOUNT(
+            "Each amount needs a quantity greater than 0 and at most 100000 together with a published unit",
+            HttpStatus.BAD_REQUEST
     );
 
     private final String message;

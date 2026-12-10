@@ -56,12 +56,24 @@ public class RecipeSuggestionController {
             summary = "Tìm recipe từ nguyên liệu đã chọn",
             description = """
                     Chỉ CUSTOMER được gọi. Không gọi AI.
-                    ingredientIds gồm 1 đến 20 UUID nguyên liệu, lấy từ
-                    GET /ingredients (gõ tay) hoặc kết quả /images/recognize (ảnh).
-                    ID trùng được gộp; ID không tồn tại trả 400.
-                    limit có thể bỏ qua, mặc định 3, tối đa 5.
-                    Recipe xếp theo coverage = số loại nguyên liệu có / tổng loại nguyên liệu của recipe;
-                    không so số lượng.
+                    Gửi MỘT trong hai (gửi cả hai trả 400):
+                    - ingredientIds: 1 đến 20 UUID nguyên liệu, không kèm lượng (cách cũ). ID trùng được gộp.
+                    - ingredients: 1 đến 20 phần tử {ingredientId, quantity, unitId}, lấy từ
+                      GET /ingredients (gõ tay) hoặc kết quả /images/recognize (ảnh, đã có quantity/unitId nếu AI nhận ra).
+                      quantity và unitId đi cùng nhau: cả hai có giá trị, hoặc cả hai null khi không biết lượng.
+                      quantity > 0 và tối đa 100000; unitId là đơn vị đã publish (GET /api/v1/units);
+                      không được trùng ingredientId. Sai trả 400 INVALID_INGREDIENT_AMOUNT / INVALID_INGREDIENT_SELECTION.
+                    ID nguyên liệu không tồn tại trả 400. limit có thể bỏ qua, mặc định 3, tối đa 5.
+                    Mỗi recipe có ingredients: trạng thái từng nguyên liệu của món, lượng theo đơn vị của recipe:
+                    ENOUGH (đủ), NOT_ENOUGH (thiếu, xem shortageQuantity), UNKNOWN_QUANTITY (có nhưng không gửi lượng,
+                    recipe không ghi lượng, hoặc đơn vị không so được), MISSING (chưa có).
+                    Quy đổi: g/kg/mg/oz/lb với nhau, ml/l/muỗng/fl oz với nhau, đơn vị đếm (quả, cái...) chỉ khi trùng;
+                    không đổi g sang ml.
+                    fulfillment = trung bình điểm từng nguyên liệu (đủ hoặc không rõ lượng = 1, thiếu = có/cần, chưa có = 0);
+                    recipe xếp theo fulfillment, rồi coverage = số loại có / tổng số loại. Không gửi lượng thì fulfillment = coverage.
+                    batchRatio = số lần làm được món với lượng đang có (chỉ tính nguyên liệu so được lượng, làm tròn xuống),
+                    possibleServings = servings x batchRatio; null khi không so được lượng nào.
+                    Món thiếu lượng vẫn hiện, chỉ xếp sau.
                     Dị ứng chỉ cảnh báo, không ẩn món: mỗi recipe có allergens (chất trong món) và
                     myAllergenWarnings (chất trùng với dị ứng của customer); mỗi nguyên liệu đã chọn cũng có
                     allergens và myAllergenWarnings. Khi có chất trùng, warnings có thêm câu nhắc.
@@ -71,7 +83,7 @@ public class RecipeSuggestionController {
             @Valid @RequestBody RecipeSuggestionRequest request
     ) {
         return ApiResponse.success(
-                recipeSuggestionService.suggest(request.ingredientIds(), request.limit())
+                recipeSuggestionService.suggest(request)
         );
     }
 
@@ -100,6 +112,11 @@ public class RecipeSuggestionController {
                 Item chưa matched có candidates để người dùng chọn ingredientId.
                 Item matched có allergens của nguyên liệu và myAllergenWarnings (chất trùng với dị ứng của customer)
                 để customer cân nhắc bỏ trước khi tìm recipe.
+                Định lượng: AI chỉ trả số khi đếm được (3 quả trứng) hoặc đọc được trên nhãn (500 g), không ước lượng bằng mắt.
+                quantity là số lượng; unitId/unitName là đơn vị trong danh mục (GET /api/v1/units);
+                quantityText là chữ gốc AI trả về (ví dụ "500 gram").
+                Không nhận ra lượng thì cả 4 trường là null: customer đối chiếu với ảnh để tự nhập hoặc bỏ trống.
+                Có quantity mà unitId null nghĩa là đơn vị không khớp danh mục: customer chọn lại đơn vị.
                 Danh sách rỗng nghĩa là chưa nhận diện được nguyên liệu.
                 """
     )

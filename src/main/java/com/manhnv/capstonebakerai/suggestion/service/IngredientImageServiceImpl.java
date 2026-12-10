@@ -12,6 +12,8 @@ import com.manhnv.capstonebakerai.loyalty.enums.AiFeature;
 import com.manhnv.capstonebakerai.loyalty.service.LoyaltyService;
 import com.manhnv.capstonebakerai.loyalty.service.PaidAiRunner;
 import com.manhnv.capstonebakerai.catalog.entity.Ingredient;
+import com.manhnv.capstonebakerai.catalog.entity.MeasurementUnit;
+import com.manhnv.capstonebakerai.catalog.service.CatalogItemResolver;
 import com.manhnv.capstonebakerai.catalog.dto.response.IngredientCandidate;
 import com.manhnv.capstonebakerai.catalog.service.IngredientLookupService;
 import com.manhnv.capstonebakerai.catalog.service.IngredientNormalizer;
@@ -26,6 +28,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -67,6 +70,8 @@ public class IngredientImageServiceImpl implements IngredientImageService {
     private final PaidAiRunner paidAiRunner;
 
     private final AllergenWarningHelper allergenWarningHelper;
+
+    private final CatalogItemResolver catalogItemResolver;
 
     private final Semaphore recognitionSlots = new Semaphore(2);
 
@@ -183,6 +188,11 @@ public class IngredientImageServiceImpl implements IngredientImageService {
             int pointsCharged,
             int pointsBalance
     ) {
+        // Units are only looked up when the model returned at least one amount with a unit.
+        Map<String, MeasurementUnit> unitIndex = detectedIngredients.stream().anyMatch(item -> item.unit() != null)
+                ? catalogItemResolver.unitIndex(true)
+                : Map.of();
+
         Map<String, DetectedIngredient> uniqueNames = new LinkedHashMap<>();
 
         for (DetectedIngredient item : detectedIngredients) {
@@ -209,6 +219,7 @@ public class IngredientImageServiceImpl implements IngredientImageService {
             }
 
             Ingredient ingredient = resolved.get();
+            Amount amount = amountOf(item, unitIndex);
             items.merge(
                     ingredient.getId().toString(),
                     new IngredientImageRecognitionResponse.Item(
@@ -220,19 +231,32 @@ public class IngredientImageServiceImpl implements IngredientImageService {
                             ingredient.getName(),
                             List.of(),
                             List.of(),
-                            List.of()
+                            List.of(),
+                            amount.quantity(),
+                            amount.unitId(),
+                            amount.unitName(),
+                            amount.text()
                     ),
-                    (first, second) -> new IngredientImageRecognitionResponse.Item(
-                            first.observedName(),
-                            first.vietnameseName(),
-                            first.uncertain() || second.uncertain(),
-                            true,
-                            first.ingredientId(),
-                            first.ingredientName(),
-                            List.of(),
-                            List.of(),
-                            List.of()
-                    )
+                    (first, second) -> {
+                        // Two names for one ingredient are usually the same items seen twice, so the
+                        // amounts are not added up: keep the better one (catalog unit first).
+                        IngredientImageRecognitionResponse.Item kept = betterAmount(first, second);
+                        return new IngredientImageRecognitionResponse.Item(
+                                first.observedName(),
+                                first.vietnameseName(),
+                                first.uncertain() || second.uncertain(),
+                                true,
+                                first.ingredientId(),
+                                first.ingredientName(),
+                                List.of(),
+                                List.of(),
+                                List.of(),
+                                kept.quantity(),
+                                kept.unitId(),
+                                kept.unitName(),
+                                kept.quantityText()
+                        );
+                    }
             );
         }
 
@@ -250,6 +274,7 @@ public class IngredientImageServiceImpl implements IngredientImageService {
             if (found.isEmpty()) {
                 found = candidates.getOrDefault(item.nameVi(), List.of());
             }
+            Amount amount = amountOf(item, unitIndex);
             items.put(
                     "unmatched:" + ingredientNormalizer.normalize(item.name()),
                     new IngredientImageRecognitionResponse.Item(
@@ -261,7 +286,11 @@ public class IngredientImageServiceImpl implements IngredientImageService {
                             null,
                             found,
                             List.of(),
-                            List.of()
+                            List.of(),
+                            amount.quantity(),
+                            amount.unitId(),
+                            amount.unitName(),
+                            amount.text()
                     )
             );
         }
@@ -295,7 +324,8 @@ public class IngredientImageServiceImpl implements IngredientImageService {
             List<AllergenResponse> allergens = AllergenWarningHelper.union(List.of(item.ingredientId()), allergensByIngredient);
             return new IngredientImageRecognitionResponse.Item(item.observedName(), item.vietnameseName(), item.uncertain(),
                     item.matched(), item.ingredientId(), item.ingredientName(), item.candidates(),
-                    allergens, AllergenWarningHelper.mine(allergens, myAllergenIds));
+                    allergens, AllergenWarningHelper.mine(allergens, myAllergenIds),
+                    item.quantity(), item.unitId(), item.unitName(), item.quantityText());
         }).toList();
     }
 
@@ -303,10 +333,44 @@ public class IngredientImageServiceImpl implements IngredientImageService {
             DetectedIngredient first,
             DetectedIngredient second
     ) {
+        DetectedIngredient withAmount = first.quantity() != null ? first : second;
         return new DetectedIngredient(
                 first.name(),
                 first.nameVi().isBlank() ? second.nameVi() : first.nameVi(),
-                first.uncertain() || second.uncertain()
+                first.uncertain() || second.uncertain(),
+                withAmount.quantity(),
+                withAmount.unit()
         );
+    }
+
+    private record Amount(BigDecimal quantity, UUID unitId, String unitName, String text) {
+        static final Amount NONE = new Amount(null, null, null, null);
+    }
+
+    // The model's unit word is matched to the catalog through unit names and aliases ("gram" -> "g").
+    // An unknown unit keeps the number and the raw words so the customer only has to pick the unit.
+    private Amount amountOf(DetectedIngredient item, Map<String, MeasurementUnit> unitIndex) {
+        if (item.quantity() == null) {
+            return Amount.NONE;
+        }
+        String text = item.unit() == null
+                ? item.quantity().toPlainString()
+                : item.quantity().toPlainString() + " " + item.unit();
+        return catalogItemResolver.resolveUnit(item.unit(), unitIndex)
+                .map(unit -> new Amount(item.quantity(), unit.getId(), unit.getName(), text))
+                .orElseGet(() -> new Amount(item.quantity(), null, null, text));
+    }
+
+    private static IngredientImageRecognitionResponse.Item betterAmount(
+            IngredientImageRecognitionResponse.Item first,
+            IngredientImageRecognitionResponse.Item second
+    ) {
+        if (first.unitId() != null) {
+            return first;
+        }
+        if (second.unitId() != null) {
+            return second;
+        }
+        return first.quantity() != null ? first : second;
     }
 }

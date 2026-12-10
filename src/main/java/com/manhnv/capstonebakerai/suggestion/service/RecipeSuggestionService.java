@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.suggestion.service;
 
+import com.manhnv.capstonebakerai.suggestion.dto.RecipeSuggestionRequest;
 import com.manhnv.capstonebakerai.suggestion.dto.RecipeSuggestionResponse;
 
 import java.util.List;
@@ -11,4 +12,7 @@ public interface RecipeSuggestionService {
             List<UUID> ingredientIds,
             Integer requestedLimit
     );
+
+    /** ingredientIds or ingredients (with optional amounts), not both. */
+    RecipeSuggestionResponse suggest(RecipeSuggestionRequest request);
 }

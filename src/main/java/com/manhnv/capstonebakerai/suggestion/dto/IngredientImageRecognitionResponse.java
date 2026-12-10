@@ -2,6 +2,7 @@ package com.manhnv.capstonebakerai.suggestion.dto;
 
 import com.manhnv.capstonebakerai.allergen.dto.AllergenResponse;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 import com.manhnv.capstonebakerai.catalog.dto.response.IngredientCandidate;
@@ -23,7 +24,13 @@ public record IngredientImageRecognitionResponse(
             List<IngredientCandidate> candidates,
             // Only for matched items: allergens of the ingredient and the part the customer declared.
             List<AllergenResponse> allergens,
-            List<AllergenResponse> myAllergenWarnings
+            List<AllergenResponse> myAllergenWarnings,
+            // Amount the model counted or read on a label; all null when it could not tell.
+            // unitId/unitName are null when the unit did not match the catalog: quantityText keeps the raw words.
+            BigDecimal quantity,
+            UUID unitId,
+            String unitName,
+            String quantityText
     ) {
     }
 }
