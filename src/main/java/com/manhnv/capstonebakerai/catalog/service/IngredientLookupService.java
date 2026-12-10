@@ -75,7 +75,7 @@ public class IngredientLookupService {
                 continue;
             }
             terms.add(new Term(alias.getIngredient().getId(), alias.getIngredient().getName(),
-                    alias.getAlias(), alias.getNormalizedAlias()));
+                    alias.getAlias(), normalizer.normalize(alias.getAlias())));
         }
         return terms;
     }

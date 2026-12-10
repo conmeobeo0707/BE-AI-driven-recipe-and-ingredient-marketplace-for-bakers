@@ -22,9 +22,9 @@ public class CatalogImportPlanner {
         Map<String, CatalogExistingItem<T>> byName = new HashMap<>();
         Map<String, CatalogExistingItem<T>> byAlias = new HashMap<>();
         for (CatalogExistingItem<T> item : existing) {
-            putIfNotBlank(byName, normalizer.normalize(item.name()), item);
+            putIfNotBlank(byName, normalizer.canonical(item.name()), item);
             for (String alias : item.aliases()) {
-                putIfNotBlank(byAlias, normalizer.normalize(alias), item);
+                putIfNotBlank(byAlias, normalizer.canonical(alias), item);
             }
         }
 
@@ -32,8 +32,8 @@ public class CatalogImportPlanner {
         List<ImportError> errors = new ArrayList<>();
         List<CatalogPlannedRow<T>> plan = new ArrayList<>();
         for (CatalogRow row : rows) {
-            String name = row.name().strip();
-            String key = normalizer.normalize(name);
+            String name = normalizer.tidy(row.name());
+            String key = normalizer.canonical(name);
             if (!validName(name, key, spec)) {
                 errors.add(error(row, CatalogExcelSupport.COLUMN_NAME, "Tên '" + name + "' không hợp lệ: phải có chữ hoặc số và tối đa "
                         + spec.maxNameLength() + " ký tự"));
@@ -54,8 +54,8 @@ public class CatalogImportPlanner {
             List<String> newAliases = new ArrayList<>();
             boolean valid = true;
             for (String rawAlias : row.aliases()) {
-                String alias = rawAlias.strip();
-                String aliasKey = normalizer.normalize(alias);
+                String alias = normalizer.tidy(rawAlias);
+                String aliasKey = normalizer.canonical(alias);
                 if (!validName(alias, aliasKey, spec)) {
                     errors.add(error(row, CatalogExcelSupport.COLUMN_ALIASES, "Alias '" + alias
                             + "' không hợp lệ: phải có chữ hoặc số và tối đa " + spec.maxNameLength() + " ký tự"));

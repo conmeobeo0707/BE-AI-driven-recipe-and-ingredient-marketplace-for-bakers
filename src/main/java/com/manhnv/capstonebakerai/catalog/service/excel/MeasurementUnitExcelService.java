@@ -65,7 +65,7 @@ public class MeasurementUnitExcelService {
             MeasurementUnitAlias alias = new MeasurementUnitAlias();
             alias.setUnit(unit);
             alias.setAlias(name);
-            alias.setNormalizedAlias(normalizer.normalize(name));
+            alias.setNormalizedAlias(normalizer.canonical(name));
             aliases.add(alias);
         }
         aliasRepository.saveAll(aliases);

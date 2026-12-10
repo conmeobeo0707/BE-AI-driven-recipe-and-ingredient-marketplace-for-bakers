@@ -487,13 +487,22 @@ class VideoExtractionServicesUnitTest {
 
     @Test
     void MatchExtractedRecipe_UTCID01() {
-        RecipeVideoExtractionResponse result = matcher.match(video.getId(), extracted("banh ngot", List.of(ing("i1", "Bột Mì")),
+        RecipeVideoExtractionResponse result = matcher.match(video.getId(), extracted("BÁNH NGỌT", List.of(ing("i1", "Bột Mì")),
                 List.of(new ExtractedRecipe.Tool("t1", "tô trộn", BigDecimal.ONE, null))), false);
         assertThat(result.category().matched()).isTrue();
         assertThat(result.category().categoryId()).isEqualTo(cake.getId());
         assertThat(result.ingredients().get(0).matched()).isTrue();
         assertThat(result.ingredients().get(0).ingredientId()).isEqualTo(flour.getId());
         assertThat(result.tools().get(0).toolId()).isEqualTo(bowl.getId());
+    }
+
+    @Test
+    void MatchExtractedRecipe_namesWithoutDiacritics_shouldNotMatch() {
+        RecipeVideoExtractionResponse result = matcher.match(video.getId(), extracted("banh ngot", List.of(ing("i1", "bot mi")),
+                List.of(new ExtractedRecipe.Tool("t1", "to tron", BigDecimal.ONE, null))), false);
+        assertThat(result.category().matched()).isFalse();
+        assertThat(result.ingredients().get(0).matched()).isFalse();
+        assertThat(result.tools().get(0).matched()).isFalse();
     }
 
     @Test

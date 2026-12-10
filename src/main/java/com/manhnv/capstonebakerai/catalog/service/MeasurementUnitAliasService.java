@@ -41,7 +41,7 @@ public class MeasurementUnitAliasService {
         aliasRepository.lockNameRegistry();
         MeasurementUnit unit = findUnit(unitId);
         String name = validName(request.alias());
-        String normalized = normalizer.normalize(name);
+        String normalized = normalizer.canonical(name);
         ensureAliasAvailable(normalized, unitId, null);
         return toResponse(save(newAlias(unit, name, normalized)));
     }
@@ -53,7 +53,7 @@ public class MeasurementUnitAliasService {
         MeasurementUnitAlias alias = aliasRepository.findByIdAndUnit_Id(aliasId, unitId)
                 .orElseThrow(() -> new AppException(MeasurementUnitErrorCode.ALIAS_NOT_FOUND));
         String name = validName(request.alias());
-        String normalized = normalizer.normalize(name);
+        String normalized = normalizer.canonical(name);
         ensureAliasAvailable(normalized, unitId, aliasId);
         alias.setAlias(name);
         alias.setNormalizedAlias(normalized);
@@ -79,7 +79,7 @@ public class MeasurementUnitAliasService {
         Set<String> repeated = new LinkedHashSet<>();
         for (SaveMeasurementUnitAliasRequest request : requests) {
             String name = validName(request.alias());
-            if (byName.putIfAbsent(normalizer.normalize(name), name) != null) {
+            if (byName.putIfAbsent(normalizer.canonical(name), name) != null) {
                 repeated.add(name);
             }
         }
@@ -88,7 +88,7 @@ public class MeasurementUnitAliasService {
                     "The same name appears more than once in the request: " + String.join(", ", repeated));
         }
 
-        byName.remove(normalizer.normalize(unit.getName()));
+        byName.remove(normalizer.canonical(unit.getName()));
         Set<String> conflicts = new LinkedHashSet<>();
         for (MeasurementUnitAlias existing : aliasRepository.findAllByNormalizedAliasIn(byName.keySet())) {
             if (existing.getUnit().getId().equals(unit.getId())) {
@@ -98,7 +98,7 @@ public class MeasurementUnitAliasService {
             }
         }
         for (MeasurementUnit other : unitRepository.findAllByOrderByNameAscIdAsc()) {
-            String name = byName.get(normalizer.normalize(other.getName()));
+            String name = byName.get(normalizer.canonical(other.getName()));
             if (name != null && !other.getId().equals(unit.getId())) {
                 conflicts.add(name);
             }
@@ -123,10 +123,10 @@ public class MeasurementUnitAliasService {
     }
 
     public String validName(String name) {
-        if (name == null || name.isBlank() || name.trim().length() > 50 || normalizer.normalize(name).isBlank()) {
+        if (name == null || name.isBlank() || normalizer.tidy(name).length() > 50 || normalizer.canonical(name).isBlank()) {
             throw new AppException(MeasurementUnitErrorCode.INVALID_UNIT_NAME);
         }
-        return name.trim();
+        return normalizer.tidy(name);
     }
 
     public void lockNameRegistry() {
@@ -149,7 +149,7 @@ public class MeasurementUnitAliasService {
 
     private Optional<UUID> ownerOfUnitName(String normalized) {
         return unitRepository.findAllByOrderByNameAscIdAsc().stream()
-                .filter(unit -> normalized.equals(normalizer.normalize(unit.getName())))
+                .filter(unit -> normalized.equals(normalizer.canonical(unit.getName())))
                 .map(MeasurementUnit::getId)
                 .findFirst();
     }

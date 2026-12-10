@@ -95,8 +95,8 @@ class ExtractedRecipeMatcherTest {
     }
 
     @Test
-    void existingOtherCategoryIsReusedIgnoringDiacritics() {
-        RecipeCategory other = RecipeCategory.builder().id(UUID.randomUUID()).name("khac").build();
+    void existingOtherCategoryIsReusedIgnoringCase() {
+        RecipeCategory other = RecipeCategory.builder().id(UUID.randomUUID()).name("KHÁC").build();
         when(categoryRepository.findAll()).thenReturn(List.of(cake, other));
 
         RecipeVideoExtractionResponse result = matcher.match(UUID.randomUUID(), recipe(null), true);

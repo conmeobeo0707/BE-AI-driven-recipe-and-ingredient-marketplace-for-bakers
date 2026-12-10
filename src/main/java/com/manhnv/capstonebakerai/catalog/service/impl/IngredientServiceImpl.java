@@ -97,9 +97,9 @@ public class IngredientServiceImpl implements IngredientService {
     public IngredientResponse create(IngredientRequest request) {
         aliasService.lockNameRegistry();
         String name = aliasService.validName(request.getName());
-        String normalized = normalizer.normalize(name);
+        String normalized = normalizer.canonical(name);
         Ingredient entity = repository.findAllByOrderByNameAscIdAsc().stream()
-                .filter(existing -> normalized.equals(normalizer.normalize(existing.getName())))
+                .filter(existing -> normalized.equals(normalizer.canonical(existing.getName())))
                 .findFirst()
                 .map(existing -> {
                     if (existing.getStatus() == CatalogStatus.PUBLISHED) {
@@ -173,7 +173,7 @@ public class IngredientServiceImpl implements IngredientService {
         if (repository.existsByNormalizedNameAndIdNot(name, ingredient.getId())) {
             throw nameTaken(name);
         }
-        aliasService.ensureIngredientNameAvailable(normalizer.normalize(name), ingredient.getId());
+        aliasService.ensureIngredientNameAvailable(normalizer.canonical(name), ingredient.getId());
         ingredient.setName(name);
     }
 

@@ -47,4 +47,40 @@ public class IngredientNormalizerTest {
     void normalize_onlySymbols_shouldReturnEmptyString() {
         assertThat(normalizer.normalize("@@@ !!")).isEmpty();
     }
+
+    @Test
+    void canonical_vietnameseWithUppercase_shouldKeepDiacriticsAndLowercase() {
+        assertThat(normalizer.canonical("Bột Mì")).isEqualTo("bột mì");
+        assertThat(normalizer.canonical("ĐƯỜNG")).isEqualTo("đường");
+    }
+
+    @Test
+    void canonical_namesDifferingOnlyByDiacritics_shouldStayDifferent() {
+        assertThat(normalizer.canonical("bơ")).isNotEqualTo(normalizer.canonical("bò"));
+        assertThat(normalizer.canonical("Bột mì")).isNotEqualTo(normalizer.canonical("bot mi"));
+    }
+
+    @Test
+    void canonical_decomposedInput_shouldEqualComposedInput() {
+        String decomposed = "Bơ"; // "Bơ" written as o + combining horn
+        assertThat(normalizer.canonical(decomposed)).isEqualTo(normalizer.canonical("Bơ")).isEqualTo("bơ");
+    }
+
+    @Test
+    void canonical_punctuationAndExtraSpaces_shouldBecomeSingleSpaces() {
+        assertThat(normalizer.canonical("  Trứng-gà!!   (loại 1) ")).isEqualTo("trứng gà loại 1");
+    }
+
+    @Test
+    void canonical_nullBlankOrOnlySymbols_shouldReturnEmptyString() {
+        assertThat(normalizer.canonical(null)).isEmpty();
+        assertThat(normalizer.canonical("   ")).isEmpty();
+        assertThat(normalizer.canonical("@@@ !!")).isEmpty();
+    }
+
+    @Test
+    void tidy_shouldComposeTrimAndCollapseSpacesButKeepCase() {
+        assertThat(normalizer.tidy("  Bơ   lạt ")).isEqualTo("Bơ lạt");
+        assertThat(normalizer.tidy(null)).isNull();
+    }
 }

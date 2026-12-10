@@ -76,9 +76,9 @@ public class ToolServiceImpl implements ToolService {
     @Transactional
     public ToolResponse create(ToolRequest request) {
         String name = validName(request.getName());
-        String normalized = normalizer.normalize(name);
+        String normalized = normalizer.canonical(name);
         Tool entity = repository.findAllByOrderByNameAscIdAsc().stream()
-                .filter(existing -> normalized.equals(normalizer.normalize(existing.getName())))
+                .filter(existing -> normalized.equals(normalizer.canonical(existing.getName())))
                 .findFirst()
                 .map(existing -> {
                     if (existing.getStatus() == CatalogStatus.PUBLISHED) {
@@ -125,10 +125,17 @@ public class ToolServiceImpl implements ToolService {
     }
 
     private void rename(Tool tool, String name) {
-        if (repository.existsByNormalizedNameAndIdNot(name, tool.getId())) {
+        if (repository.existsByNormalizedNameAndIdNot(name, tool.getId())
+                || nameUsedByAnotherTool(name, tool.getId())) {
             throw nameTaken(name);
         }
         tool.setName(name);
+    }
+
+    private boolean nameUsedByAnotherTool(String name, UUID id) {
+        String normalized = normalizer.canonical(name);
+        return repository.findAllByOrderByNameAscIdAsc().stream()
+                .anyMatch(other -> !other.getId().equals(id) && normalized.equals(normalizer.canonical(other.getName())));
     }
 
     private Tool find(UUID id) {
@@ -155,11 +162,11 @@ public class ToolServiceImpl implements ToolService {
         return response;
     }
 
-    private static String validName(String name) {
+    private String validName(String name) {
         if (name == null || name.isBlank()) {
             throw new AppException(RecipeCatalogErrorCode.NAME_REQUIRED);
         }
-        return name.trim();
+        return normalizer.tidy(name);
     }
 
     private static AppException nameTaken(String name) {
