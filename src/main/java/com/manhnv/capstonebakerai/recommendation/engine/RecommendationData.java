@@ -42,17 +42,29 @@ public final class RecommendationData {
             DifficultyEnum difficulty,
             Instant createdAt,
             Map<UUID, String> ingredients,
-            Set<UUID> allergenIds
+            Set<UUID> allergenIds,
+            // True only when every ingredient is tagged VEGETARIAN (eggs and milk allowed).
+            boolean vegetarian
     ) {
+        public RecipeItem(UUID id, String title, UUID categoryId, String categoryName, DifficultyEnum difficulty,
+                          Instant createdAt, Map<UUID, String> ingredients, Set<UUID> allergenIds) {
+            this(id, title, categoryId, categoryName, difficulty, createdAt, ingredients, allergenIds, false);
+        }
+
         public RecipeItem(UUID id, String title, UUID categoryId, String categoryName, DifficultyEnum difficulty,
                           Instant createdAt, Map<UUID, String> ingredients) {
             this(id, title, categoryId, categoryName, difficulty, createdAt, ingredients, Set.of());
         }
     }
 
-    // One customer: declared skill level, hobbies and allergens, plus their signals (oldest first).
+    // One customer: declared skill level, hobbies, allergens and diet, plus their signals (oldest first).
     public record CustomerData(UUID id, SkillLevel skillLevel, Set<UUID> hobbyIds, List<Signal> signals,
-                               Set<UUID> allergenIds) {
+                               Set<UUID> allergenIds, boolean vegetarian) {
+
+        public CustomerData(UUID id, SkillLevel skillLevel, Set<UUID> hobbyIds, List<Signal> signals,
+                            Set<UUID> allergenIds) {
+            this(id, skillLevel, hobbyIds, signals, allergenIds, false);
+        }
 
         public CustomerData(UUID id, SkillLevel skillLevel, Set<UUID> hobbyIds, List<Signal> signals) {
             this(id, skillLevel, hobbyIds, signals, Set.of());
@@ -61,12 +73,14 @@ public final class RecommendationData {
         // The same customer as they were at an earlier moment (only what happened strictly before it).
         public CustomerData before(Instant cutoff) {
             return new CustomerData(id, skillLevel, hobbyIds,
-                    signals.stream().filter(signal -> signal.at().isBefore(cutoff)).toList(), allergenIds);
+                    signals.stream().filter(signal -> signal.at().isBefore(cutoff)).toList(), allergenIds, vegetarian);
         }
 
-        // Recipes with one of the customer's allergens are never recommended.
+        // Recipes with one of the customer's allergens are never recommended, nor, to a vegetarian,
+        // recipes that are not vegetarian (an ingredient not yet tagged counts as not vegetarian).
         public boolean canEat(RecipeItem recipe) {
-            return allergenIds.isEmpty() || Collections.disjoint(allergenIds, recipe.allergenIds());
+            return (!vegetarian || recipe.vegetarian())
+                    && (allergenIds.isEmpty() || Collections.disjoint(allergenIds, recipe.allergenIds()));
         }
     }
 
@@ -102,6 +116,20 @@ public final class RecommendationData {
                 Map<UUID, String> hobbyNames,
                 Instant loadedAt
         ) {
+            return of(recipes, signals, skillLevels, hobbies, allergens, Set.of(), skillFit, hobbyNames, loadedAt);
+        }
+
+        public static Snapshot of(
+                List<RecipeItem> recipes,
+                List<Signal> signals,
+                Map<UUID, SkillLevel> skillLevels,
+                Map<UUID, Set<UUID>> hobbies,
+                Map<UUID, Set<UUID>> allergens,
+                Set<UUID> vegetarianCustomers,
+                Map<SkillLevel, Map<DifficultyEnum, Double>> skillFit,
+                Map<UUID, String> hobbyNames,
+                Instant loadedAt
+        ) {
             Map<UUID, RecipeItem> byId = new LinkedHashMap<>();
             recipes.forEach(recipe -> byId.put(recipe.id(), recipe));
 
@@ -113,10 +141,12 @@ public final class RecommendationData {
             Set<UUID> customerIds = new HashSet<>(skillLevels.keySet());
             customerIds.addAll(byCustomer.keySet());
             customerIds.addAll(allergens.keySet());
+            customerIds.addAll(vegetarianCustomers);
             Map<UUID, CustomerData> customers = new HashMap<>();
             for (UUID id : customerIds) {
                 customers.put(id, new CustomerData(id, skillLevels.get(id), hobbies.getOrDefault(id, Set.of()),
-                        byCustomer.getOrDefault(id, List.of()), allergens.getOrDefault(id, Set.of())));
+                        byCustomer.getOrDefault(id, List.of()), allergens.getOrDefault(id, Set.of()),
+                        vegetarianCustomers.contains(id)));
             }
             return new Snapshot(List.copyOf(recipes), byId, List.copyOf(sorted), customers, skillFit, hobbyNames, loadedAt);
         }

@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.suggestion.service;
 
+import com.manhnv.capstonebakerai.customer.entity.Customer;
+import com.manhnv.capstonebakerai.catalog.enums.VegetarianStatus;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.manhnv.capstonebakerai.allergen.dto.AllergenResponse;
 import com.manhnv.capstonebakerai.allergen.service.AllergenWarningHelper;
@@ -87,11 +89,11 @@ public class IngredientImageServiceImpl implements IngredientImageService {
     ) {
         UUID userId = SecurityUtils.getCurrentUserId();
 
-        UUID customerId = customerRepository.findByUser_UserId(userId)
+        Customer customer = customerRepository.findByUser_UserId(userId)
                 .orElseThrow(() -> new AppException(
                         CustomerErrorCode.CUSTOMER_PROFILE_NOT_FOUND
-                ))
-                .getId();
+                ));
+        UUID customerId = customer.getId();
 
         if (!properties.isEnabled()
                 || properties.getApiKey() == null
@@ -130,6 +132,7 @@ public class IngredientImageServiceImpl implements IngredientImageService {
 
         return toResponse(
                 customerId,
+                customer.isVegetarian(),
                 detectedIngredients,
                 Math.max(0, properties.getDailyLimit() - usage.get()),
                 loyaltyService.priceOf(AiFeature.INGREDIENT_IMAGE),
@@ -183,6 +186,7 @@ public class IngredientImageServiceImpl implements IngredientImageService {
 
     private IngredientImageRecognitionResponse toResponse(
             UUID customerId,
+            boolean vegetarianCustomer,
             List<DetectedIngredient> detectedIngredients,
             int remainingDailyQuota,
             int pointsCharged,
@@ -235,7 +239,9 @@ public class IngredientImageServiceImpl implements IngredientImageService {
                             amount.quantity(),
                             amount.unitId(),
                             amount.unitName(),
-                            amount.text()
+                            amount.text(),
+                            ingredient.getVegetarianStatus(),
+                            vegetarianCustomer && ingredient.getVegetarianStatus() == VegetarianStatus.NON_VEGETARIAN
                     ),
                     (first, second) -> {
                         // Two names for one ingredient are usually the same items seen twice, so the
@@ -254,7 +260,9 @@ public class IngredientImageServiceImpl implements IngredientImageService {
                                 kept.quantity(),
                                 kept.unitId(),
                                 kept.unitName(),
-                                kept.quantityText()
+                                kept.quantityText(),
+                                first.vegetarianStatus(),
+                                first.notVegetarianWarning()
                         );
                     }
             );
@@ -325,7 +333,8 @@ public class IngredientImageServiceImpl implements IngredientImageService {
             return new IngredientImageRecognitionResponse.Item(item.observedName(), item.vietnameseName(), item.uncertain(),
                     item.matched(), item.ingredientId(), item.ingredientName(), item.candidates(),
                     allergens, AllergenWarningHelper.mine(allergens, myAllergenIds),
-                    item.quantity(), item.unitId(), item.unitName(), item.quantityText());
+                    item.quantity(), item.unitId(), item.unitName(), item.quantityText(),
+                    item.vegetarianStatus(), item.notVegetarianWarning());
         }).toList();
     }
 

@@ -2,6 +2,7 @@ package com.manhnv.capstonebakerai.catalog.repository;
 
 import com.manhnv.capstonebakerai.catalog.entity.Ingredient;
 import com.manhnv.capstonebakerai.catalog.enums.CatalogStatus;
+import com.manhnv.capstonebakerai.catalog.enums.VegetarianStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -33,6 +34,12 @@ public interface IngredientRepository extends JpaRepository<Ingredient, UUID> {
                                                   @Param("namePattern") String namePattern,
                                                   Pageable pageable);
 
+    @Query("SELECT i FROM Ingredient i WHERE i.status = :status AND lower(i.name) LIKE :namePattern ESCAPE '\\' "
+            + "AND i.vegetarianStatus = :vegetarianStatus")
+    Page<Ingredient> findByStatusAndVegetarianStatus(@Param("status") CatalogStatus status,
+                                                     @Param("namePattern") String namePattern,
+                                                     @Param("vegetarianStatus") VegetarianStatus vegetarianStatus,
+                                                     Pageable pageable);
     List<Ingredient> findAllByOrderByNameAscIdAsc();
 
     List<Ingredient> findAllByStatusOrderByNameAscIdAsc(CatalogStatus status);

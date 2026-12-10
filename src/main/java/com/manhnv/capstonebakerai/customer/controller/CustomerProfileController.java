@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.customer.controller;
 
+import com.manhnv.capstonebakerai.customer.dto.request.UpdateCustomerDietRequest;
 import com.manhnv.capstonebakerai.common.response.ApiResponse;
 import com.manhnv.capstonebakerai.common.security.SecurityUtils;
 import com.manhnv.capstonebakerai.customer.dto.response.CustomerProfileResponse;
@@ -26,7 +27,7 @@ public class CustomerProfileController {
     private final CustomerProfileService customerProfileService;
 
     @GetMapping
-    @Operation(summary = "Lấy hồ sơ Customer", description = "Trả về skillLevel, trạng thái emailVerified, hobbies và allergens hiện tại. skillLevel có thể null; hobbies và allergens luôn là danh sách, có thể rỗng.")
+    @Operation(summary = "Lấy hồ sơ Customer", description = "Trả về skillLevel, trạng thái emailVerified, hobbies, allergens và dietPreference hiện tại. skillLevel có thể null; hobbies và allergens luôn là danh sách, có thể rỗng.")
     public ApiResponse<CustomerProfileResponse> getProfile() {
         return ApiResponse.success(customerProfileService.getProfile(SecurityUtils.getCurrentUserId()));
     }
@@ -55,6 +56,15 @@ public class CustomerProfileController {
             @Valid @RequestBody UpdateCustomerAllergensRequest request
     ) {
         return ApiResponse.success(customerProfileService.updateAllergens(
+                SecurityUtils.getCurrentUserId(), request));
+    }
+
+    @PutMapping("/diet")
+    @Operation(summary = "Cập nhật chế độ ăn", description = "dietPreference: NONE hoặc LACTO_OVO_VEGETARIAN (chay có trứng sữa). Khi ăn chay, gợi ý cá nhân chỉ đưa món mà mọi nguyên liệu đều đã được gắn VEGETARIAN; gợi ý theo nguyên liệu mặc định cũng chỉ lấy món chay. Thiếu dietPreference trả 400.")
+    public ApiResponse<CustomerProfileResponse> updateDiet(
+            @Valid @RequestBody UpdateCustomerDietRequest request
+    ) {
+        return ApiResponse.success(customerProfileService.updateDiet(
                 SecurityUtils.getCurrentUserId(), request));
     }
 }

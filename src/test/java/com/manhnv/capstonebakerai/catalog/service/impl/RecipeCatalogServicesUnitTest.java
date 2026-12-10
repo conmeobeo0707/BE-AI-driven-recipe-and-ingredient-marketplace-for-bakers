@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.catalog.service.impl;
 
+import com.manhnv.capstonebakerai.catalog.enums.VegetarianStatus;
 import com.manhnv.capstonebakerai.catalog.service.CatalogUsageCounter;
 import com.manhnv.capstonebakerai.recipe.service.impl.RecipeCatalogUsageCounter;
 import com.manhnv.capstonebakerai.allergen.dto.AllergenResponse;
@@ -616,5 +617,49 @@ class RecipeCatalogServicesUnitTest {
 
         assertThat(ingredientService.getAll(null, null, gluten.id(), true, pageable).getContent()).hasSize(3);
         verify(ingredientRepository, never()).findByStatusAndAllergen(any(), any(), any(), any());
+    }
+
+    private IngredientRequest ingredientWithVegetarian(String name, VegetarianStatus status) {
+        return new IngredientRequest(name, null, null, status);
+    }
+
+    @Test
+    void CreateIngredient_UTCID11() {
+        IngredientResponse tagged = ingredientService.create(ingredientWithVegetarian("Gelatin", VegetarianStatus.NON_VEGETARIAN));
+        IngredientResponse untagged = ingredientService.create(ingredientWithVegetarian("Vani", null));
+
+        assertThat(tagged.getVegetarianStatus()).isEqualTo(VegetarianStatus.NON_VEGETARIAN);
+        assertThat(untagged.getVegetarianStatus()).isEqualTo(VegetarianStatus.UNKNOWN);
+    }
+
+    @Test
+    void UpdateIngredient_UTCID08() {
+        i1.setVegetarianStatus(VegetarianStatus.VEGETARIAN);
+
+        // null keeps the tag; a value replaces it.
+        assertThat(ingredientService.update(i1.getId(), ingredientWithVegetarian("Bột mì", null)).getVegetarianStatus())
+                .isEqualTo(VegetarianStatus.VEGETARIAN);
+        assertThat(ingredientService.update(i1.getId(), ingredientWithVegetarian("Bột mì", VegetarianStatus.NON_VEGETARIAN))
+                .getVegetarianStatus()).isEqualTo(VegetarianStatus.NON_VEGETARIAN);
+        assertThat(i1.getVegetarianStatus()).isEqualTo(VegetarianStatus.NON_VEGETARIAN);
+    }
+
+    @Test
+    void GetAllIngredients_UTCID07() {
+        when(ingredientRepository.findByStatusAndVegetarianStatus(eq(CatalogStatus.PUBLISHED), eq("%bột%"),
+                eq(VegetarianStatus.UNKNOWN), any())).thenReturn(ingredients(2));
+
+        assertThat(ingredientService.getAll(null, "Bột", null, false, VegetarianStatus.UNKNOWN, pageable).getContent())
+                .hasSize(2);
+        verify(ingredientRepository, never()).findByStatusAndNameContainingIgnoreCase(any(), any(), any());
+    }
+
+    @Test
+    void GetAllIngredients_UTCID08() {
+        when(ingredientRepository.findByStatusWithoutAllergens(eq(CatalogStatus.PUBLISHED), eq("%"), any())).thenReturn(ingredients(1));
+
+        // missingAllergenInfo wins over the vegetarian filter.
+        assertThat(ingredientService.getAll(null, null, null, true, VegetarianStatus.UNKNOWN, pageable).getContent()).hasSize(1);
+        verify(ingredientRepository, never()).findByStatusAndVegetarianStatus(any(), any(), any(), any());
     }
 }

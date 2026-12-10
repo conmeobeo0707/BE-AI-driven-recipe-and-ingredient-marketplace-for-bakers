@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.catalog.dto.request;
 
+import com.manhnv.capstonebakerai.catalog.enums.VegetarianStatus;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
@@ -28,4 +29,14 @@ public class IngredientRequest {
             + "null: giữ nguyên; []: xóa hết. Chất mới gắn phải đang active.")
     @Size(max = 20)
     private Set<UUID> allergenIds;
+
+    @Schema(description = "Ăn chay (có trứng sữa): VEGETARIAN, NON_VEGETARIAN (thịt, cá, hải sản, gelatin, mỡ heo, "
+            + "nước mắm...) hoặc UNKNOWN. null: khi tạo là UNKNOWN, khi sửa thì giữ nguyên.",
+            nullable = true, example = "VEGETARIAN")
+    private VegetarianStatus vegetarianStatus;
+
+    // Without vegetarianStatus: UNKNOWN on create, kept on update.
+    public IngredientRequest(String name, List<SaveIngredientAliasRequest> aliases, Set<UUID> allergenIds) {
+        this(name, aliases, allergenIds, null);
+    }
 }

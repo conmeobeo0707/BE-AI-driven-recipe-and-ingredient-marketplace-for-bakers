@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.recipe.service.impl;
 
+import com.manhnv.capstonebakerai.recipe.service.RecipeDietService;
+import com.manhnv.capstonebakerai.catalog.enums.VegetarianStatus;
 import com.manhnv.capstonebakerai.allergen.dto.AllergenResponse;
 import com.manhnv.capstonebakerai.allergen.entity.IngredientAllergen;
 import com.manhnv.capstonebakerai.allergen.service.RecipeAllergenService;
@@ -81,6 +83,7 @@ public class RecipeServiceImpl implements RecipeService {
     private final UserSummaryService userSummaryService;
     private final RecipeDeletionHelper deletionHelper;
     private final RecipeAllergenService recipeAllergenService;
+    private final RecipeDietService recipeDietService;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -169,6 +172,7 @@ public class RecipeServiceImpl implements RecipeService {
         response.setMyAllergenWarnings(allergens.stream()
                 .filter(allergen -> myAllergenIds.contains(allergen.id()))
                 .toList());
+        response.setVegetarianStatus(recipeDietService.getStatusByRecipeId(entity.getId()));
         return response;
     }
 
@@ -417,6 +421,7 @@ public class RecipeServiceImpl implements RecipeService {
             DifficultyEnum difficulty,
             RecipeStatus recipeStatus,
             boolean excludeMyAllergens,
+            boolean vegetarianOnly,
             Pageable pageable
     ) {
         boolean isManager = hasAnyRole(RECIPE_MANAGER_ROLES);
@@ -472,6 +477,21 @@ public class RecipeServiceImpl implements RecipeService {
                 predicates.add(cb.not(cb.exists(withAllergen)));
             }
 
+            // Vegetarian: the recipe has ingredients and none of them is anything but VEGETARIAN
+            // (an UNKNOWN ingredient also leaves the recipe out).
+            if (vegetarianOnly && query != null) {
+                Subquery<Integer> anyLine = query.subquery(Integer.class);
+                Root<RecipeIngredient> line = anyLine.from(RecipeIngredient.class);
+                anyLine.select(cb.literal(1)).where(cb.equal(line.get("recipe"), root));
+                Subquery<Integer> notVegetarianLine = query.subquery(Integer.class);
+                Root<RecipeIngredient> other = notVegetarianLine.from(RecipeIngredient.class);
+                notVegetarianLine.select(cb.literal(1)).where(
+                        cb.equal(other.get("recipe"), root),
+                        cb.notEqual(other.get("ingredient").get("vegetarianStatus"), VegetarianStatus.VEGETARIAN));
+                predicates.add(cb.exists(anyLine));
+                predicates.add(cb.not(cb.exists(notVegetarianLine)));
+            }
+
             if (query != null && !Long.class.equals(query.getResultType()) && !long.class.equals(query.getResultType())) {
                 root.fetch("media", JoinType.LEFT);
             }
@@ -492,6 +512,7 @@ public class RecipeServiceImpl implements RecipeService {
         Map<UUID, Set<UUID>> allergenIdsByRecipeId = myAllergenIds.isEmpty()
                 ? Map.of()
                 : recipeAllergenService.getAllergenIdsByRecipeIds(recipeIds);
+        Map<UUID, VegetarianStatus> vegetarianByRecipeId = recipeDietService.getStatusByRecipeIds(recipeIds);
 
         Map<UUID, Long> stepCountByRecipeId = new HashMap<>();
         Map<UUID, List<RecipeImage>> imagesByRecipeId = new HashMap<>();
@@ -512,6 +533,7 @@ public class RecipeServiceImpl implements RecipeService {
                     stepCountByRecipeId.getOrDefault(r.getId(), 0L));
             summary.setContainsMyAllergens(!Collections.disjoint(
                     allergenIdsByRecipeId.getOrDefault(r.getId(), Set.of()), myAllergenIds));
+            summary.setVegetarianStatus(vegetarianByRecipeId.get(r.getId()));
             return summary;
         }).toList();
 

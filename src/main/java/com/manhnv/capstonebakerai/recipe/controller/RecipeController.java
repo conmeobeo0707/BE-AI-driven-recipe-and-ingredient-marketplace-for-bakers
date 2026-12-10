@@ -103,6 +103,9 @@ public class RecipeController {
             @Parameter(description = "true: bỏ các món có nguyên liệu chứa chất gây dị ứng Customer đang đăng nhập đã khai báo. "
                     + "Không có tác dụng với khách hoặc vai trò khác. Mỗi món trong kết quả có containsMyAllergens.")
             @RequestParam(defaultValue = "false") boolean excludeMyAllergens,
+            @Parameter(description = "true: chỉ món chay (có trứng sữa), tức là mọi nguyên liệu đều đã được gắn VEGETARIAN. "
+                    + "Mỗi món trong kết quả có vegetarianStatus: VEGETARIAN, NON_VEGETARIAN hoặc UNKNOWN (còn nguyên liệu chưa gắn).")
+            @RequestParam(defaultValue = "false") boolean vegetarianOnly,
             @ParameterObject
             @PageableDefault(page = 0, size = 10)
             @SortDefault.SortDefaults({
@@ -116,6 +119,7 @@ public class RecipeController {
                 difficulty,
                 recipeStatus,
                 excludeMyAllergens,
+                vegetarianOnly,
                 pageable
         );
 

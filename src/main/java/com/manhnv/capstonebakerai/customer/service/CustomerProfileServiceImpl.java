@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.customer.service;
 
+import com.manhnv.capstonebakerai.customer.enums.DietPreference;
+import com.manhnv.capstonebakerai.customer.dto.request.UpdateCustomerDietRequest;
 import com.manhnv.capstonebakerai.allergen.dto.AllergenResponse;
 import com.manhnv.capstonebakerai.allergen.exception.AllergenErrorCode;
 import com.manhnv.capstonebakerai.allergen.service.AllergenService;
@@ -126,6 +128,17 @@ public class CustomerProfileServiceImpl implements CustomerProfileService {
         return toResponse(customer, selectedHobbies(customer), allergenService.getByIds(allergenIds));
     }
 
+    @Override
+    @Transactional
+    public CustomerProfileResponse updateDiet(UUID userId, UpdateCustomerDietRequest request) {
+        Customer customer = findCustomer(userId);
+        customer.setDietPreference(request.dietPreference());
+        Customer savedCustomer = customerRepository.save(customer);
+        // Recommendations must switch to (or away from) vegetarian recipes right away.
+        eventPublisher.publishEvent(new CustomerProfileChangedEvent(savedCustomer.getId()));
+        return toResponse(savedCustomer, selectedHobbies(savedCustomer), selectedAllergens(savedCustomer));
+    }
+
     private Customer findCustomer(UUID userId) {
         return customerRepository.findByUserId(userId)
                 .orElseThrow(() -> new AppException(CustomerErrorCode.CUSTOMER_PROFILE_NOT_FOUND));
@@ -160,7 +173,8 @@ public class CustomerProfileServiceImpl implements CustomerProfileService {
                 customer.getSkillLevel(),
                 customer.isConfirmed(),
                 hobbies,
-                allergens
+                allergens,
+                customer.isVegetarian() ? DietPreference.LACTO_OVO_VEGETARIAN : DietPreference.NONE
         );
     }
 }

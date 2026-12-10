@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.customer.service;
 
+import com.manhnv.capstonebakerai.customer.dto.request.UpdateCustomerDietRequest;
+import com.manhnv.capstonebakerai.customer.enums.DietPreference;
 import com.manhnv.capstonebakerai.allergen.dto.AllergenResponse;
 import com.manhnv.capstonebakerai.allergen.service.AllergenService;
 import com.manhnv.capstonebakerai.common.exception.AppException;
@@ -50,7 +52,7 @@ import static org.mockito.Mockito.*;
 /**
  * Unit test cases for CustomerProfileServiceImpl (skill level, hobbies, allergens, public profile).
  * UTCID numbers match sheets "GetCustomerProfile", "GetPublicProfile", "UpdateSkillLevel", "UpdateHobbies"
- * and "UpdateAllergens" in Report5_Unit Test.
+ * "UpdateAllergens" and "UpdateDiet" in Report5_Unit Test.
  */
 @ExtendWith(MockitoExtension.class)
 public class CustomerProfileServiceImplTest {
@@ -185,6 +187,21 @@ public class CustomerProfileServiceImplTest {
             assertAppException(() -> customerProfileService.getProfile(staffUserId),
                     CustomerErrorCode.CUSTOMER_PROFILE_NOT_FOUND);
             verifyNoInteractions(customerHobbyRepository, hobbyService, customerAllergenRepository, allergenService);
+        }
+
+        // UTCID04
+        @Test
+        void getProfile_vegetarianOrNoDiet_shouldReturnTheDiet() {
+            givenCustomerFound();
+            givenSelectedHobbies();
+
+            assertThat(customerProfileService.getProfile(user.getUserId()).dietPreference()).isEqualTo(DietPreference.NONE);
+            customer.setDietPreference(DietPreference.LACTO_OVO_VEGETARIAN);
+            assertThat(customerProfileService.getProfile(user.getUserId()).dietPreference())
+                    .isEqualTo(DietPreference.LACTO_OVO_VEGETARIAN);
+            // A row saved before the column existed (null) is read as NONE.
+            customer.setDietPreference(null);
+            assertThat(customerProfileService.getProfile(user.getUserId()).dietPreference()).isEqualTo(DietPreference.NONE);
         }
     }
 
@@ -640,6 +657,65 @@ public class CustomerProfileServiceImplTest {
             assertAppException(() -> customerProfileService.updateAllergens(user.getUserId(),
                     new UpdateCustomerAllergensRequest(Set.of(allergenEgg, allergenMilk))), AllergenErrorCode.INVALID_ALLERGEN_SELECTION);
             assertNothingChanged();
+        }
+    }
+
+    // ================= updateDiet =================
+    @Nested
+    class UpdateDiet {
+
+        private void givenSaveReturnsArgument() {
+            when(customerRepository.save(any(Customer.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        }
+
+        // UTCID01
+        @Test
+        void updateDiet_lactoOvoVegetarian_shouldSaveAndPublishEvent() {
+            givenCustomerFound();
+            givenSaveReturnsArgument();
+            givenSelectedHobbies(hobbyCake);
+            givenSelectedAllergens(allergenPeanut);
+
+            CustomerProfileResponse response = customerProfileService.updateDiet(user.getUserId(),
+                    new UpdateCustomerDietRequest(DietPreference.LACTO_OVO_VEGETARIAN));
+
+            assertThat(response.dietPreference()).isEqualTo(DietPreference.LACTO_OVO_VEGETARIAN);
+            assertThat(customer.isVegetarian()).isTrue();
+            // Skill level, hobbies and allergens are left as they were.
+            assertThat(response.skillLevel()).isEqualTo(SkillLevel.INTERMEDIATE);
+            assertThat(response.hobbies()).extracting(HobbyResponse::id).containsExactly(hobbyCake);
+            assertThat(response.allergens()).extracting(AllergenResponse::id).containsExactly(allergenPeanut);
+            verify(customerRepository).save(customer);
+            verify(eventPublisher).publishEvent(new CustomerProfileChangedEvent(customer.getId()));
+        }
+
+        // UTCID02
+        @Test
+        void updateDiet_backToNone_shouldStopBeingVegetarian() {
+            customer.setDietPreference(DietPreference.LACTO_OVO_VEGETARIAN);
+            givenCustomerFound();
+            givenSaveReturnsArgument();
+            givenSelectedHobbies();
+
+            CustomerProfileResponse response = customerProfileService.updateDiet(user.getUserId(),
+                    new UpdateCustomerDietRequest(DietPreference.NONE));
+
+            assertThat(response.dietPreference()).isEqualTo(DietPreference.NONE);
+            assertThat(customer.isVegetarian()).isFalse();
+            verify(eventPublisher).publishEvent(new CustomerProfileChangedEvent(customer.getId()));
+        }
+
+        // UTCID03
+        @Test
+        void updateDiet_noCustomerProfile_shouldThrowProfileNotFound() {
+            UUID unknown = UUID.randomUUID();
+            givenNoCustomerProfile(unknown);
+
+            assertAppException(() -> customerProfileService.updateDiet(unknown,
+                    new UpdateCustomerDietRequest(DietPreference.LACTO_OVO_VEGETARIAN)),
+                    CustomerErrorCode.CUSTOMER_PROFILE_NOT_FOUND);
+            verify(customerRepository, never()).save(any());
+            verifyNoInteractions(eventPublisher);
         }
     }
 }

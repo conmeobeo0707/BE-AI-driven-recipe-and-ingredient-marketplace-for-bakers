@@ -9,6 +9,7 @@ import com.manhnv.capstonebakerai.catalog.dto.response.IngredientResponse;
 import com.manhnv.capstonebakerai.common.response.PageResponse;
 import com.manhnv.capstonebakerai.catalog.entity.Ingredient;
 import com.manhnv.capstonebakerai.catalog.enums.CatalogStatus;
+import com.manhnv.capstonebakerai.catalog.enums.VegetarianStatus;
 import com.manhnv.capstonebakerai.catalog.exception.RecipeCatalogErrorCode;
 import com.manhnv.capstonebakerai.catalog.helper.CatalogStatusGuard;
 import com.manhnv.capstonebakerai.catalog.service.IngredientAliasService;
@@ -44,7 +45,8 @@ public class IngredientServiceImpl implements IngredientService {
     @Override
     @Transactional(readOnly = true)
     public PageResponse<IngredientResponse> getAll(CatalogStatus requestedStatus, String search, UUID allergenId,
-                                                   boolean missingAllergenInfo, Pageable pageable) {
+                                                   boolean missingAllergenInfo, VegetarianStatus vegetarianStatus,
+                                                   Pageable pageable) {
         CatalogStatus status = CatalogStatusGuard.viewableStatus(requestedStatus);
         Pageable validatedPageable = PageRequest.of(
                 pageable.getPageNumber(),
@@ -58,6 +60,8 @@ public class IngredientServiceImpl implements IngredientService {
             page = repository.findByStatusWithoutAllergens(status, namePattern(search), validatedPageable);
         } else if (allergenId != null) {
             page = repository.findByStatusAndAllergen(status, namePattern(search), allergenId, validatedPageable);
+        } else if (vegetarianStatus != null) {
+            page = repository.findByStatusAndVegetarianStatus(status, namePattern(search), vegetarianStatus, validatedPageable);
         } else if (hasSearch) {
             page = repository.findByStatusAndNameContainingIgnoreCase(status, search.trim(), validatedPageable);
         } else {
@@ -111,6 +115,11 @@ public class IngredientServiceImpl implements IngredientService {
         aliasService.ensureIngredientNameAvailable(normalized, entity.getId());
         entity.setName(name);
         entity.setStatus(CatalogStatus.PUBLISHED);
+        if (request.getVegetarianStatus() != null) {
+            entity.setVegetarianStatus(request.getVegetarianStatus());
+        } else if (entity.getVegetarianStatus() == null) {
+            entity.setVegetarianStatus(VegetarianStatus.UNKNOWN);
+        }
         Ingredient saved = save(entity);
         aliasService.addAll(saved, request.getAliases());
         if (request.getAllergenIds() != null) {
@@ -125,6 +134,9 @@ public class IngredientServiceImpl implements IngredientService {
         aliasService.lockNameRegistry();
         Ingredient existing = find(id);
         rename(existing, aliasService.validName(request.getName()));
+        if (request.getVegetarianStatus() != null) {
+            existing.setVegetarianStatus(request.getVegetarianStatus());
+        }
         Ingredient saved = save(existing);
         if (request.getAllergenIds() != null) {
             ingredientAllergenService.replace(saved.getId(), request.getAllergenIds());

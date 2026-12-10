@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.suggestion.service;
 
+import com.manhnv.capstonebakerai.catalog.enums.VegetarianStatus;
 import com.manhnv.capstonebakerai.allergen.dto.AllergenResponse;
 import com.manhnv.capstonebakerai.allergen.service.AllergenWarningHelper;
 import com.manhnv.capstonebakerai.catalog.entity.Ingredient;
@@ -70,16 +71,19 @@ public class RecipeSuggestionServiceImpl implements RecipeSuggestionService {
 
     @Override
     public RecipeSuggestionResponse suggest(List<UUID> ingredientIds, Integer requestedLimit) {
+        return suggestAmounts(withoutAmounts(ingredientIds), requestedLimit, null);
+    }
+
+    private static List<IngredientAmount> withoutAmounts(List<UUID> ingredientIds) {
         if (ingredientIds == null || ingredientIds.isEmpty()
                 || ingredientIds.size() > MAX_INGREDIENTS
                 || ingredientIds.stream().anyMatch(Objects::isNull)) {
             throw new AppException(RecipeSuggestionErrorCode.INVALID_INGREDIENT_SELECTION);
         }
         // Duplicate IDs are merged, as before amounts existed.
-        List<IngredientAmount> amounts = new LinkedHashSet<>(ingredientIds).stream()
+        return new LinkedHashSet<>(ingredientIds).stream()
                 .map(id -> new IngredientAmount(id, null, null))
                 .toList();
-        return suggestAmounts(amounts, requestedLimit);
     }
 
     @Override
@@ -92,7 +96,7 @@ public class RecipeSuggestionServiceImpl implements RecipeSuggestionService {
                     "Send either ingredientIds or ingredients, not both");
         }
         if (!hasAmounts) {
-            return suggest(request.ingredientIds(), request.limit());
+            return suggestAmounts(withoutAmounts(request.ingredientIds()), request.limit(), request.vegetarianOnly());
         }
         if (amounts.size() > MAX_INGREDIENTS
                 || amounts.stream().anyMatch(amount -> amount == null || amount.ingredientId() == null)) {
@@ -110,12 +114,15 @@ public class RecipeSuggestionServiceImpl implements RecipeSuggestionService {
                 throw new AppException(RecipeSuggestionErrorCode.INVALID_INGREDIENT_AMOUNT);
             }
         }
-        return suggestAmounts(amounts, request.limit());
+        return suggestAmounts(amounts, request.limit(), request.vegetarianOnly());
     }
 
-    private RecipeSuggestionResponse suggestAmounts(List<IngredientAmount> amounts, Integer requestedLimit) {
+    private RecipeSuggestionResponse suggestAmounts(List<IngredientAmount> amounts, Integer requestedLimit,
+                                                    Boolean requestedVegetarianOnly) {
         int limit = validateLimit(requestedLimit);
         Customer customer = requireCustomer();
+        // Not sent: follow the diet the customer saved in their profile.
+        boolean vegetarianOnly = requestedVegetarianOnly != null ? requestedVegetarianOnly : customer.isVegetarian();
 
         Set<UUID> ids = amounts.stream().map(IngredientAmount::ingredientId)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
@@ -127,7 +134,7 @@ public class RecipeSuggestionServiceImpl implements RecipeSuggestionService {
         Map<UUID, Available> available = available(amounts);
         boolean anyAmount = available.values().stream().anyMatch(have -> have.quantity() != null);
 
-        List<Candidate> candidates = findRecipes(available, limit);
+        List<Candidate> candidates = findRecipes(available, limit, vegetarianOnly);
 
         // One allergen query for the selected ingredients and every ingredient of the suggested recipes.
         Set<UUID> allIngredientIds = new HashSet<>(ids);
@@ -146,11 +153,17 @@ public class RecipeSuggestionServiceImpl implements RecipeSuggestionService {
                 warnings.add("Selected ingredient \"" + name + "\" contains your allergens: "
                         + AllergenWarningHelper.names(mine) + ".");
             }
+            VegetarianStatus vegetarianStatus = vegetarianStatus(selected.get(id));
+            if (vegetarianOnly && vegetarianStatus == VegetarianStatus.NON_VEGETARIAN) {
+                warnings.add("Selected ingredient \"" + name + "\" is not vegetarian; "
+                        + "vegetarian recipes never use it, so it is never matched.");
+            }
             Available have = available.get(id);
             selectedIngredients.add(new RecipeSuggestionResponse.SelectedIngredient(id, name, allergens, mine,
                     have.quantity(),
                     have.unit() == null ? null : have.unit().getId(),
-                    have.unit() == null ? null : have.unit().getName()));
+                    have.unit() == null ? null : have.unit().getName(),
+                    vegetarianStatus));
         }
         List<RecipeSuggestionItem> recipes = candidates.stream()
                 .map(candidate -> withAllergens(candidate, allergensByIngredient, myAllergenIds))
@@ -167,9 +180,10 @@ public class RecipeSuggestionServiceImpl implements RecipeSuggestionService {
                     + "see ingredients with status NOT_ENOUGH.");
         }
         if (recipes.isEmpty()) {
-            warnings.add("No published recipe matched this selection.");
+            warnings.add(vegetarianOnly ? "No published vegetarian recipe matched this selection."
+                    : "No published recipe matched this selection.");
         }
-        return new RecipeSuggestionResponse(selectedIngredients, recipes, warnings);
+        return new RecipeSuggestionResponse(selectedIngredients, recipes, warnings, vegetarianOnly);
     }
 
     // Loads the units of the amounts; every unit must exist and be published.
@@ -198,10 +212,13 @@ public class RecipeSuggestionServiceImpl implements RecipeSuggestionService {
         return new RecipeSuggestionItem(item.recipeId(), item.title(), item.matchedIngredientCount(),
                 item.totalIngredientCount(), item.coverage(), item.matchedIngredients(), item.missingIngredients(),
                 allergens, AllergenWarningHelper.mine(allergens, myAllergenIds), item.fulfillment(),
-                item.batchRatio(), item.servings(), item.possibleServings(), item.ingredients());
+                item.batchRatio(), item.servings(), item.possibleServings(), item.ingredients(),
+                item.vegetarianStatus());
     }
 
-    private List<Candidate> findRecipes(Map<UUID, Available> available, int limit) {
+    // In vegetarian mode only recipes whose ingredients are all tagged VEGETARIAN are kept, before the limit,
+    // so the answer has fewer recipes rather than non-vegetarian ones.
+    private List<Candidate> findRecipes(Map<UUID, Available> available, int limit, boolean vegetarianOnly) {
         Set<UUID> recipeIds = recipeRepository.findIngredientMatches(RecipeStatus.PUBLISHED, available.keySet()).stream()
                 .map(RecipeIngredientMatch::getRecipeId)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
@@ -211,6 +228,7 @@ public class RecipeSuggestionServiceImpl implements RecipeSuggestionService {
         // Without amounts fulfillment equals coverage, so the order is the same as before amounts existed.
         return recipeRepository.findSuggestionRecipesWithIngredients(recipeIds, RecipeStatus.PUBLISHED).stream()
                 .filter(recipe -> recipe.getIngredients() != null && !recipe.getIngredients().isEmpty())
+                .filter(recipe -> !vegetarianOnly || vegetarianStatus(recipe) == VegetarianStatus.VEGETARIAN)
                 .map(recipe -> toSuggestion(recipe, available))
                 .filter(candidate -> candidate.item().matchedIngredientCount() > 0)
                 .sorted(Comparator.comparing(Candidate::item, Comparator.comparingDouble(RecipeSuggestionItem::fulfillment).reversed()
@@ -269,8 +287,20 @@ public class RecipeSuggestionServiceImpl implements RecipeSuggestionService {
         //coverage = matched / total
         return new Candidate(new RecipeSuggestionItem(recipe.getId(), recipe.getTitle(), matched.size(), total,
                 total == 0 ? 0 : (double) matched.size() / total, matched, missing, List.of(), List.of(),
-                total == 0 ? 0 : scoreSum / total, batchRatio, servings, possibleServings, checks),
+                total == 0 ? 0 : scoreSum / total, batchRatio, servings, possibleServings, checks,
+                vegetarianStatus(recipe)),
                 ingredients.keySet());
+    }
+
+    private static VegetarianStatus vegetarianStatus(Ingredient ingredient) {
+        return ingredient.getVegetarianStatus() == null ? VegetarianStatus.UNKNOWN : ingredient.getVegetarianStatus();
+    }
+
+    private static VegetarianStatus vegetarianStatus(Recipe recipe) {
+        return VegetarianStatus.ofRecipe(recipe.getIngredients().stream()
+                .map(RecipeIngredient::getIngredient)
+                .map(ingredient -> ingredient == null ? VegetarianStatus.UNKNOWN : vegetarianStatus(ingredient))
+                .toList());
     }
 
     // The check shown to the customer, plus have/need unrounded (null unless both amounts are known),

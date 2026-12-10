@@ -78,6 +78,11 @@ public class RecipeSuggestionController {
                     Dị ứng chỉ cảnh báo, không ẩn món: mỗi recipe có allergens (chất trong món) và
                     myAllergenWarnings (chất trùng với dị ứng của customer); mỗi nguyên liệu đã chọn cũng có
                     allergens và myAllergenWarnings. Khi có chất trùng, warnings có thêm câu nhắc.
+                    Ăn chay (có trứng sữa): vegetarianOnly true chỉ lấy món mà mọi nguyên liệu đều đã gắn VEGETARIAN
+                    (món còn nguyên liệu chưa gắn bị loại; thà ít món còn hơn đưa món mặn), false lấy mọi món,
+                    bỏ trống thì theo dietPreference trong hồ sơ. Response có vegetarianOnly (chế độ đã áp dụng);
+                    mỗi recipe và mỗi nguyên liệu đã chọn có vegetarianStatus. Ở chế độ chay, chọn nguyên liệu
+                    NON_VEGETARIAN thì warnings có câu nhắc.
                     """
     )
     public ApiResponse<RecipeSuggestionResponse> suggest(
@@ -113,6 +118,8 @@ public class RecipeSuggestionController {
                 Item chưa matched có candidates để người dùng chọn ingredientId.
                 Item matched có allergens của nguyên liệu và myAllergenWarnings (chất trùng với dị ứng của customer)
                 để customer cân nhắc bỏ trước khi tìm recipe.
+                Item matched cũng có vegetarianStatus của nguyên liệu (AI không phân loại chay; trạng thái do Baker Staff gắn)
+                và notVegetarianWarning = true khi customer ăn chay mà nguyên liệu là NON_VEGETARIAN (chỉ cảnh báo).
                 Định lượng: AI chỉ trả số khi đếm được (3 quả trứng) hoặc đọc được trên nhãn (500 g), không ước lượng bằng mắt.
                 quantity là số lượng; unitId/unitName là đơn vị trong danh mục (GET /api/v1/units);
                 quantityText là chữ gốc AI trả về (ví dụ "500 gram").
