@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.catalog.service.impl;
 
+import com.manhnv.capstonebakerai.catalog.enums.VegetarianStatus;
 import com.manhnv.capstonebakerai.catalog.service.CatalogUsageCounter;
 import com.manhnv.capstonebakerai.recipe.service.impl.RecipeCatalogUsageCounter;
 import com.manhnv.capstonebakerai.allergen.service.IngredientAllergenService;
@@ -742,5 +743,29 @@ class RecipeCatalogApprovalUnitTest {
         assertThat(idx).doesNotContainKey("chén");
         assertThat(idx.values()).allSatisfy(u -> assertThat(u.getStatus()).isEqualTo(CatalogStatus.PUBLISHED));
         assertThat((Collection<MeasurementUnit>) idx.values()).contains(gram);
+    }
+
+    @Test
+    void CreateIngredient_UTCID12() {
+        // Staff create the name of an AI-generated ingredient: it is reused and gets the tag sent.
+        IngredientResponse response = ingredientService.create(
+                new IngredientRequest("Bột trà xanh", null, null, VegetarianStatus.VEGETARIAN));
+        assertThat(response.getId()).isEqualTo(matcha.getId());
+        assertThat(response.getVegetarianStatus()).isEqualTo(VegetarianStatus.VEGETARIAN);
+    }
+
+    @Test
+    void CreateIngredient_UTCID13() {
+        // Without a tag the reused ingredient keeps the one it already had.
+        matcha.setVegetarianStatus(VegetarianStatus.NON_VEGETARIAN);
+        IngredientResponse response = ingredientService.create(new IngredientRequest("Bột trà xanh", null, null));
+        assertThat(response.getVegetarianStatus()).isEqualTo(VegetarianStatus.NON_VEGETARIAN);
+    }
+
+    @Test
+    void ApproveIngredient_UTCID08() {
+        IngredientResponse untagged = ingredientService.approve(matcha.getId(), null);
+        assertThat(untagged.getVegetarianStatus()).isEqualTo(VegetarianStatus.UNKNOWN);
+        assertThat(matcha.getVegetarianStatus()).isEqualTo(VegetarianStatus.UNKNOWN);
     }
 }

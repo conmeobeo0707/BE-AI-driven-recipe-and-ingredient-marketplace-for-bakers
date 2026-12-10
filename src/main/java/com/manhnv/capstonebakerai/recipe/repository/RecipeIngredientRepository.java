@@ -24,4 +24,8 @@ public interface RecipeIngredientRepository extends JpaRepository<RecipeIngredie
 
     @Query("select ri.unit.id, count(ri) from RecipeIngredient ri where ri.unit.id in :ids group by ri.unit.id")
     List<Object[]> countByUnitIds(@Param("ids") Collection<UUID> ids);
+
+    // (recipe id, vegetarian status of one of its ingredients), one row per recipe line.
+    @Query("select ri.recipe.id, ri.ingredient.vegetarianStatus from RecipeIngredient ri where ri.recipe.id in :recipeIds")
+    List<Object[]> findVegetarianStatusesByRecipeIds(@Param("recipeIds") Collection<UUID> recipeIds);
 }

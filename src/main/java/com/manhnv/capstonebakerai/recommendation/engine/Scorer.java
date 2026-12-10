@@ -15,8 +15,9 @@ import java.util.*;
 //   collaborative - "people who liked what you liked also liked this" (collaborative filtering)
 //   quality       - rating and popularity
 // score = sum of weight x feature; the weights are the active trained model's or the defaults.
-// Bookmarked/rated recipes and recipes with one of the customer's allergens are skipped,
-// and at most 3 recipes per category are shown.
+// Bookmarked/rated recipes, recipes with one of the customer's allergens and, for a vegetarian
+// customer, recipes that are not vegetarian are skipped (fewer results rather than non-vegetarian
+// ones); at most 3 recipes per category are shown.
 @Component
 public class Scorer {
 

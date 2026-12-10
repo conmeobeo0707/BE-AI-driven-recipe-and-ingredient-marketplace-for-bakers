@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.suggestion.dto;
 
+import com.manhnv.capstonebakerai.catalog.enums.VegetarianStatus;
 import com.manhnv.capstonebakerai.allergen.dto.AllergenResponse;
 
 import java.math.BigDecimal;
@@ -30,7 +31,18 @@ public record IngredientImageRecognitionResponse(
             BigDecimal quantity,
             UUID unitId,
             String unitName,
-            String quantityText
+            String quantityText,
+            // Only for matched items: the ingredient's tag (null for unmatched ones), and true when the
+            // customer's diet is vegetarian and the ingredient is NON_VEGETARIAN (warning only).
+            VegetarianStatus vegetarianStatus,
+            boolean notVegetarianWarning
     ) {
+        public Item(String observedName, String vietnameseName, boolean uncertain, boolean matched, UUID ingredientId,
+                    String ingredientName, List<IngredientCandidate> candidates, List<AllergenResponse> allergens,
+                    List<AllergenResponse> myAllergenWarnings, BigDecimal quantity, UUID unitId, String unitName,
+                    String quantityText) {
+            this(observedName, vietnameseName, uncertain, matched, ingredientId, ingredientName, candidates, allergens,
+                    myAllergenWarnings, quantity, unitId, unitName, quantityText, null, false);
+        }
     }
 }

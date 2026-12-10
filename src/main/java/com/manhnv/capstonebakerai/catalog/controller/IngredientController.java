@@ -4,6 +4,7 @@ import com.manhnv.capstonebakerai.common.response.ApiResponse;
 import com.manhnv.capstonebakerai.catalog.dto.request.ApproveCatalogItemRequest;
 import com.manhnv.capstonebakerai.catalog.dto.request.IngredientRequest;
 import com.manhnv.capstonebakerai.catalog.enums.CatalogStatus;
+import com.manhnv.capstonebakerai.catalog.enums.VegetarianStatus;
 import com.manhnv.capstonebakerai.catalog.dto.response.IngredientResponse;
 import com.manhnv.capstonebakerai.common.response.PageResponse;
 import com.manhnv.capstonebakerai.catalog.service.IngredientService;
@@ -41,6 +42,8 @@ public class IngredientController {
             usageCount là số dòng nguyên liệu công thức đang dùng ingredient; allergens là các chất gây dị ứng đã gắn.
             allergenId: chỉ lấy nguyên liệu có chứa chất đó. missingAllergenInfo=true: chỉ lấy nguyên liệu chưa gắn
             chất nào (để Baker Staff bổ sung); khi bật thì allergenId bị bỏ qua.
+            vegetarianStatus: lọc theo trạng thái ăn chay (UNKNOWN = chưa gắn, để Baker Staff bổ sung); chỉ áp dụng
+            khi không dùng missingAllergenInfo hay allergenId. Mỗi nguyên liệu trả về kèm vegetarianStatus.
             """)
     @GetMapping
     public ResponseEntity<ApiResponse<PageResponse<IngredientResponse>>> getAll(
@@ -48,13 +51,15 @@ public class IngredientController {
             @RequestParam(value = "search", required = false) String search,
             @RequestParam(value = "allergenId", required = false) UUID allergenId,
             @RequestParam(value = "missingAllergenInfo", defaultValue = "false") boolean missingAllergenInfo,
+            @RequestParam(value = "vegetarianStatus", required = false) VegetarianStatus vegetarianStatus,
             @ParameterObject
             @PageableDefault(page = 0, size = 10)
             @SortDefault.SortDefaults({
                     @SortDefault(sort = "name", direction = Sort.Direction.ASC)
             }) Pageable pageable) {
 
-        PageResponse<IngredientResponse> resp = ingredientService.getAll(status, search, allergenId, missingAllergenInfo, pageable);
+        PageResponse<IngredientResponse> resp = ingredientService.getAll(status, search, allergenId, missingAllergenInfo,
+                vegetarianStatus, pageable);
         return ResponseEntity.ok(ApiResponse.success(resp));
     }
 
@@ -64,7 +69,7 @@ public class IngredientController {
         return ResponseEntity.ok(ApiResponse.success(ingredientService.getById(ingredientId)));
     }
 
-    @Operation(summary = "Tạo ingredient mới", description = "Request body: name bắt buộc; unit nằm ở recipe ingredient. allergenIds tùy chọn: các chất gây dị ứng đang active mà nguyên liệu chứa.")
+    @Operation(summary = "Tạo ingredient mới", description = "Request body: name bắt buộc; unit nằm ở recipe ingredient. allergenIds tùy chọn: các chất gây dị ứng đang active mà nguyên liệu chứa. vegetarianStatus tùy chọn (mặc định UNKNOWN).")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'BAKER_STAFF')")
     @PostMapping
     public ResponseEntity<ApiResponse<IngredientResponse>> create(@Valid @RequestBody IngredientRequest request) {
@@ -92,7 +97,7 @@ public class IngredientController {
         return ResponseEntity.ok(ApiResponse.success(ingredientExcelService.importFile(file, dryRun)));
     }
 
-    @Operation(summary = "Cập nhật ingredient", description = "Request body: name bắt buộc; unit nằm ở recipe ingredient. allergenIds: null giữ nguyên, [] xóa hết, danh sách thì thay toàn bộ; chất mới gắn phải đang active, chất đã gắn từ trước được giữ dù Admin đã tắt (INVALID_ALLERGEN_SELECTION nếu sai).")
+    @Operation(summary = "Cập nhật ingredient", description = "Request body: name bắt buộc; unit nằm ở recipe ingredient. allergenIds: null giữ nguyên, [] xóa hết, danh sách thì thay toàn bộ; chất mới gắn phải đang active, chất đã gắn từ trước được giữ dù Admin đã tắt (INVALID_ALLERGEN_SELECTION nếu sai). vegetarianStatus: null giữ nguyên. Dùng được cho cả nguyên liệu AI_GENERATED trước hoặc sau khi duyệt.")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'BAKER_STAFF')")
     @PutMapping("/{ingredientId}")
     public ResponseEntity<ApiResponse<IngredientResponse>> update(@PathVariable UUID ingredientId,
@@ -100,7 +105,7 @@ public class IngredientController {
         return ResponseEntity.ok(ApiResponse.success(ingredientService.update(ingredientId, request)));
     }
 
-    @Operation(summary = "Duyệt ingredient AI_GENERATED", description = "Chuyển sang PUBLISHED; name tuỳ chọn để đổi tên khi duyệt.")
+    @Operation(summary = "Duyệt ingredient AI_GENERATED", description = "Chuyển sang PUBLISHED; name tuỳ chọn để đổi tên khi duyệt. vegetarianStatus giữ nguyên (AI tạo thì là UNKNOWN): gắn bằng PUT /api/v1/ingredients/{id}.")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'BAKER_STAFF')")
     @PatchMapping("/{ingredientId}/approve")
     public ResponseEntity<ApiResponse<IngredientResponse>> approve(@PathVariable UUID ingredientId,

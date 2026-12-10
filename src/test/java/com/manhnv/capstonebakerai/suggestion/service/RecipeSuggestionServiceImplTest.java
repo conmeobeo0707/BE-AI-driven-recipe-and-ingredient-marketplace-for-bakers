@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.suggestion.service;
 
+import com.manhnv.capstonebakerai.catalog.enums.VegetarianStatus;
+import com.manhnv.capstonebakerai.customer.enums.DietPreference;
 import com.manhnv.capstonebakerai.allergen.dto.AllergenResponse;
 import com.manhnv.capstonebakerai.allergen.service.AllergenWarningHelper;
 import com.manhnv.capstonebakerai.common.exception.AppException;
@@ -46,6 +48,7 @@ import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.assertj.core.api.Assertions.within;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -575,5 +578,77 @@ public class RecipeSuggestionServiceImplTest {
         assertThat(item.fulfillment()).isCloseTo((0.5 + 0.9998) / 2, within(1e-9));
         assertThat(item.batchRatio()).isEqualByComparingTo("0.5");
         assertThat(item.possibleServings()).isEqualByComparingTo("1");
+    }
+
+    // ---------- vegetarian (UTCID21+) ----------
+
+    private static Ingredient tagged(String name, VegetarianStatus status) {
+        return Ingredient.builder().id(UUID.randomUUID()).name(name).vegetarianStatus(status).build();
+    }
+
+    private final Ingredient vegFlour = tagged("Bột mì", VegetarianStatus.VEGETARIAN);
+    private final Ingredient vegEgg = tagged("Trứng gà", VegetarianStatus.VEGETARIAN);
+    private final Ingredient vegMilk = tagged("Sữa tươi", VegetarianStatus.VEGETARIAN);
+    private final Ingredient gelatin = tagged("Gelatin", VegetarianStatus.NON_VEGETARIAN);
+    private final Ingredient untaggedVanilla = tagged("Vani", VegetarianStatus.UNKNOWN);
+
+    // UTCID21
+    @Test
+    void suggest_vegetarianOnlyTrue_shouldKeepOnlyAllVegetarianRecipesAndWarnAboutNonVegetarianSelection() {
+        givenCustomer();
+        givenSharedIngredients(vegFlour, vegEgg, gelatin);
+        Recipe custard = recipe("Bánh flan", vegEgg, vegMilk);
+        Recipe pannaCotta = recipe("Panna cotta", vegMilk, gelatin);
+        Recipe vanillaCake = recipe("Bánh bông lan vani", vegFlour, vegEgg, untaggedVanilla);
+        // A line whose catalog ingredient is missing cannot be checked either.
+        Recipe broken = Recipe.builder().id(UUID.randomUUID()).title("Bánh lỗi").ingredients(List.of(
+                RecipeIngredient.builder().ingredient(vegEgg).build(), RecipeIngredient.builder().build())).build();
+        givenPublishedRecipes(custard, pannaCotta, vanillaCake, broken);
+
+        RecipeSuggestionResponse response = recipeSuggestionService.suggest(
+                new RecipeSuggestionRequest(ids(vegFlour, vegEgg, gelatin), null, 5, true));
+
+        // Gelatin makes Panna cotta NON_VEGETARIAN; untagged Vani and the missing ingredient leave the others UNKNOWN.
+        assertThat(response.vegetarianOnly()).isTrue();
+        assertThat(response.recipes()).extracting(RecipeSuggestionItem::title).containsExactly("Bánh flan");
+        assertThat(response.recipes().get(0).vegetarianStatus()).isEqualTo(VegetarianStatus.VEGETARIAN);
+        assertThat(response.selectedIngredients()).extracting(RecipeSuggestionResponse.SelectedIngredient::vegetarianStatus)
+                .containsExactly(VegetarianStatus.VEGETARIAN, VegetarianStatus.VEGETARIAN, VegetarianStatus.NON_VEGETARIAN);
+        assertThat(response.warnings()).containsExactly(COVERAGE_WARNING,
+                "Selected ingredient \"Gelatin\" is not vegetarian; vegetarian recipes never use it, so it is never matched.");
+    }
+
+    // UTCID22
+    @Test
+    void suggest_vegetarianOnlyNotSent_shouldFollowTheDietAndFalseShouldShowEveryRecipe() {
+        Customer vegetarian = new Customer();
+        vegetarian.setDietPreference(DietPreference.LACTO_OVO_VEGETARIAN);
+        when(customerRepository.findByUser_UserId(userId)).thenReturn(Optional.of(vegetarian));
+        givenSharedIngredients(vegMilk);
+        givenPublishedRecipes(recipe("Panna cotta", vegMilk, gelatin), recipe("Bánh bông lan vani", vegFlour, untaggedVanilla));
+
+        // Not sent: the vegetarian diet applies and no recipe is left.
+        RecipeSuggestionResponse byDiet = recipeSuggestionService.suggest(
+                new RecipeSuggestionRequest(ids(vegMilk), null, null, null));
+        assertThat(byDiet.vegetarianOnly()).isTrue();
+        assertThat(byDiet.recipes()).isEmpty();
+        assertThat(byDiet.warnings()).containsExactly(COVERAGE_WARNING,
+                "No published vegetarian recipe matched this selection.");
+
+        // The older form (ids only, no request) follows the diet too.
+        assertThat(recipeSuggestionService.suggest(ids(vegMilk), null).vegetarianOnly()).isTrue();
+
+        // Amounts form with true: same filter.
+        RecipeSuggestionResponse withAmounts = recipeSuggestionService.suggest(new RecipeSuggestionRequest(
+                null, List.of(haveUnknown(vegMilk)), null, true));
+        assertThat(withAmounts.vegetarianOnly()).isTrue();
+        assertThat(withAmounts.recipes()).isEmpty();
+
+        // false: every recipe, each with its status.
+        RecipeSuggestionResponse everything = recipeSuggestionService.suggest(
+                new RecipeSuggestionRequest(ids(vegMilk), null, null, false));
+        assertThat(everything.vegetarianOnly()).isFalse();
+        assertThat(everything.recipes()).extracting(RecipeSuggestionItem::title, RecipeSuggestionItem::vegetarianStatus)
+                .containsExactly(tuple("Panna cotta", VegetarianStatus.NON_VEGETARIAN));
     }
 }

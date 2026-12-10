@@ -25,6 +25,7 @@ public interface RecipeService {
             DifficultyEnum difficulty,
             RecipeStatus recipeStatus,
             boolean excludeMyAllergens,
+            boolean vegetarianOnly,
             Pageable pageable
     );
 }

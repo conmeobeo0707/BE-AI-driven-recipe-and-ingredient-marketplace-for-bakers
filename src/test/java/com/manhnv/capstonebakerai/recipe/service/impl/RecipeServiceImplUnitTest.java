@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.recipe.service.impl;
 
+import com.manhnv.capstonebakerai.catalog.enums.VegetarianStatus;
+import com.manhnv.capstonebakerai.recipe.service.RecipeDietService;
 import com.manhnv.capstonebakerai.allergen.dto.AllergenResponse;
 import com.manhnv.capstonebakerai.allergen.entity.IngredientAllergen;
 import com.manhnv.capstonebakerai.allergen.service.RecipeAllergenService;
@@ -125,6 +127,7 @@ class RecipeServiceImplUnitTest {
     private final MediaCleanupService cleanupService = mock(MediaCleanupService.class);
     private final UserSummaryService userSummaryService = mock(UserSummaryService.class);
     private final RecipeAllergenService recipeAllergenService = mock(RecipeAllergenService.class);
+    private final RecipeDietService recipeDietService = mock(RecipeDietService.class);
     private final EntityManager entityManager = mock(EntityManager.class);
     private final Query bulkQuery = mock(Query.class);
     private final List<String> executedStatements = new ArrayList<>();
@@ -152,7 +155,8 @@ class RecipeServiceImplUnitTest {
                 recipeImageRepository, recipeStepImageRepository,
                 mediaHelper,
                 new RecipeStepResourceHelper(stepIngredientRepository, stepToolRepository, recipeIngredientRepository, recipeToolRepository),
-                new RecipeStepDurationHelper(), userSummaryService, deletionHelper, recipeAllergenService);
+                new RecipeStepDurationHelper(), userSummaryService, deletionHelper, recipeAllergenService,
+                recipeDietService);
         ReflectionTestUtils.setField(service, "entityManager", entityManager);
         when(entityManager.createQuery(anyString())).thenAnswer(inv -> {
             executedStatements.add(inv.getArgument(0));
@@ -822,6 +826,12 @@ class RecipeServiceImplUnitTest {
 
     private PageResponse<RecipeSummaryResponse> search(UUID user, UUID category, String keyword, DifficultyEnum difficulty,
                                                 RecipeStatus status, boolean excludeMyAllergens, int resultCount) {
+        return search(user, category, keyword, difficulty, status, excludeMyAllergens, false, resultCount);
+    }
+
+    private PageResponse<RecipeSummaryResponse> search(UUID user, UUID category, String keyword, DifficultyEnum difficulty,
+                                                RecipeStatus status, boolean excludeMyAllergens, boolean vegetarianOnly,
+                                                int resultCount) {
         List<Recipe> recipes = new ArrayList<>();
         for (int i = 0; i < resultCount; i++) {
             recipes.add(Recipe.builder().id(UUID.randomUUID()).title("R" + i).user(User.builder().userId(userA).build()).build());
@@ -832,7 +842,7 @@ class RecipeServiceImplUnitTest {
         when(repository.findAll(spec.capture(), eq(pageable))).thenReturn(page);
         when(userSummaryService.getSummaries(any())).thenReturn(Map.of(userA, summaryA));
         lastRecipes = recipes;
-        PageResponse<RecipeSummaryResponse> result = service.search(user, category, keyword, difficulty, status, excludeMyAllergens, pageable);
+        PageResponse<RecipeSummaryResponse> result = service.search(user, category, keyword, difficulty, status, excludeMyAllergens, vegetarianOnly, pageable);
         Root<Recipe> root = mock(Root.class, RETURNS_DEEP_STUBS);
         when(cb.lower(any())).thenReturn(mock(Expression.class));
         lastQuery = mock(CriteriaQuery.class, RETURNS_DEEP_STUBS);
@@ -947,7 +957,7 @@ class RecipeServiceImplUnitTest {
         when(recipeImageRepository.findByRecipeIdsWithMedia(anyCollection())).thenReturn(List.of(
                 RecipeImage.builder().recipe(withData).media(image).sortOrder(1).build()));
 
-        List<RecipeSummaryResponse> content = service.search(null, null, null, null, null, false, pageable).getContent();
+        List<RecipeSummaryResponse> content = service.search(null, null, null, null, null, false, false, pageable).getContent();
 
         assertThat(content.get(0).getStepCount()).isEqualTo(4);
         assertThat(content.get(0).getImageIds()).containsExactly(image.getId());
@@ -1035,5 +1045,38 @@ class RecipeServiceImplUnitTest {
         verify(subquery.from(IngredientAllergen.class).get("allergenId")).in(mine);
         verify(cb).exists(subquery);
         verify(cb).not(any());
+    }
+
+    // ---- Vegetarian ----
+
+    @Test
+    void SearchRecipes_VegetarianOnlyNeedsIngredientsAndNoneThatIsNotVegetarian() {
+        when(recipeDietService.getStatusByRecipeIds(anyCollection())).thenReturn(Map.of());
+        search(null, null, null, null, null, false, true, 1);
+        verify(cb).notEqual(any(Expression.class), eq(VegetarianStatus.VEGETARIAN));
+        verify(cb, times(2)).exists(any());
+        verify(cb).not(any());
+    }
+
+    @Test
+    void SearchRecipes_MarksVegetarianStatusWithoutFiltering() {
+        when(recipeDietService.getStatusByRecipeIds(anyCollection())).thenAnswer(inv -> {
+            List<UUID> ids = new ArrayList<>((Collection<UUID>) inv.getArgument(0));
+            return Map.of(ids.get(0), VegetarianStatus.VEGETARIAN, ids.get(1), VegetarianStatus.NON_VEGETARIAN,
+                    ids.get(2), VegetarianStatus.UNKNOWN);
+        });
+        List<RecipeSummaryResponse> content = search(null, null, null, null, null, 3).getContent();
+        assertThat(content).extracting(RecipeSummaryResponse::getVegetarianStatus)
+                .containsExactly(VegetarianStatus.VEGETARIAN, VegetarianStatus.NON_VEGETARIAN, VegetarianStatus.UNKNOWN);
+        verify(cb, never()).notEqual(any(Expression.class), any(Object.class));
+    }
+
+    @Test
+    void GetRecipeById_ShowsVegetarianStatusFromIngredients() {
+        Recipe recipe = stored(RecipeStatus.PUBLISHED, userA);
+        when(recipeDietService.getStatusByRecipeId(recipe.getId())).thenReturn(VegetarianStatus.NON_VEGETARIAN);
+
+        assertThat(service.getById(recipe.getId()).getVegetarianStatus()).isEqualTo(VegetarianStatus.NON_VEGETARIAN);
+        verify(recipeDietService).getStatusByRecipeId(recipe.getId());
     }
 }
