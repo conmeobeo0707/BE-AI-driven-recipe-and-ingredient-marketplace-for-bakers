@@ -104,7 +104,7 @@ public class ExtractedRecipePersister {
             ingredientsByKey.put(item.key(), RecipeIngredient.builder()
                     .recipe(saved)
                     .ingredient(item.matched() ? ingredientRepository.getReferenceById(item.ingredientId())
-                            : aiIngredients.computeIfAbsent(normalizer.normalize(item.rawName()),
+                            : aiIngredients.computeIfAbsent(normalizer.canonical(item.rawName()),
                                     name -> catalogItemResolver.findOrCreateAiIngredient(item.rawName())))
                     .quantity(item.quantity())
                     .unit(unitOf(item, aiUnits))
@@ -119,7 +119,7 @@ public class ExtractedRecipePersister {
             toolsByKey.put(item.key(), RecipeTool.builder()
                     .recipe(saved)
                     .tool(item.matched() ? toolRepository.getReferenceById(item.toolId())
-                            : aiTools.computeIfAbsent(normalizer.normalize(item.rawName()),
+                            : aiTools.computeIfAbsent(normalizer.canonical(item.rawName()),
                                     name -> catalogItemResolver.findOrCreateAiTool(item.rawName())))
                     .quantity(item.quantity())
                     .note(item.note())
@@ -193,7 +193,7 @@ public class ExtractedRecipePersister {
         if (item.unit() == null || item.unit().isBlank()) {
             return null;
         }
-        return aiUnits.computeIfAbsent(normalizer.normalize(item.unit()),
+        return aiUnits.computeIfAbsent(normalizer.canonical(item.unit()),
                 name -> catalogItemResolver.findOrCreateAiUnit(item.unit()));
     }
 }

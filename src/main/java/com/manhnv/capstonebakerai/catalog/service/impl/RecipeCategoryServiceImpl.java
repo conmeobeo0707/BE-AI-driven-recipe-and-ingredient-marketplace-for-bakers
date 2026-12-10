@@ -8,6 +8,7 @@ import com.manhnv.capstonebakerai.catalog.entity.RecipeCategory;
 import com.manhnv.capstonebakerai.catalog.exception.RecipeCatalogErrorCode;
 import com.manhnv.capstonebakerai.catalog.mapper.RecipeCategoryMapper;
 import com.manhnv.capstonebakerai.catalog.repository.RecipeCategoryRepository;
+import com.manhnv.capstonebakerai.catalog.service.IngredientNormalizer;
 import com.manhnv.capstonebakerai.catalog.service.RecipeCategoryService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -22,6 +23,7 @@ import java.util.UUID;
 public class RecipeCategoryServiceImpl implements RecipeCategoryService {
 
     private final RecipeCategoryRepository repository;
+    private final IngredientNormalizer normalizer;
 
     @Override
     public RecipeCategoryResponse getById(UUID id) {
@@ -33,7 +35,7 @@ public class RecipeCategoryServiceImpl implements RecipeCategoryService {
     @Override
     public RecipeCategoryResponse create(RecipeCategoryRequest request) {
         String name = validName(request.getName());
-        if (repository.existsByNormalizedName(name)) {
+        if (repository.existsByNormalizedName(name) || nameUsedByAnotherCategory(name, null)) {
             throw nameTaken(name);
         }
         RecipeCategory entity = RecipeCategoryMapper.toEntity(request);
@@ -46,7 +48,7 @@ public class RecipeCategoryServiceImpl implements RecipeCategoryService {
         RecipeCategory existing = repository.findById(id)
                 .orElseThrow(() -> new AppException(RecipeCatalogErrorCode.CATEGORY_NOT_FOUND));
         String name = validName(request.getName());
-        if (repository.existsByNormalizedNameAndIdNot(name, id)) {
+        if (repository.existsByNormalizedNameAndIdNot(name, id) || nameUsedByAnotherCategory(name, id)) {
             throw nameTaken(name);
         }
         existing.setName(name);
@@ -95,11 +97,17 @@ public class RecipeCategoryServiceImpl implements RecipeCategoryService {
         }
     }
 
-    private static String validName(String name) {
+    private String validName(String name) {
         if (name == null || name.isBlank()) {
             throw new AppException(RecipeCatalogErrorCode.NAME_REQUIRED);
         }
-        return name.trim();
+        return normalizer.tidy(name);
+    }
+
+    private boolean nameUsedByAnotherCategory(String name, UUID id) {
+        String normalized = normalizer.canonical(name);
+        return repository.findAllByOrderByNameAscIdAsc().stream()
+                .anyMatch(other -> !other.getId().equals(id) && normalized.equals(normalizer.canonical(other.getName())));
     }
 
     private static AppException nameTaken(String name) {

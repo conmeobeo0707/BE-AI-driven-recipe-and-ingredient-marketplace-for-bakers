@@ -37,7 +37,7 @@ public class IngredientAliasService {
         aliasRepository.lockNameRegistry();
         Ingredient ingredient = findIngredient(ingredientId);
         String name = validName(request.alias());
-        String normalized = normalizer.normalize(name);
+        String normalized = normalizer.canonical(name);
         ensureAliasAvailable(normalized, ingredientId, null);
         return toResponse(save(newAlias(ingredient, name, normalized, request.languageCode())));
     }
@@ -49,7 +49,7 @@ public class IngredientAliasService {
         IngredientAlias alias = aliasRepository.findByIdAndIngredient_Id(aliasId, ingredientId)
                 .orElseThrow(() -> new AppException(IngredientAliasErrorCode.ALIAS_NOT_FOUND));
         String name = validName(request.alias());
-        String normalized = normalizer.normalize(name);
+        String normalized = normalizer.canonical(name);
         ensureAliasAvailable(normalized, ingredientId, aliasId);
         alias.setAlias(name);
         alias.setNormalizedAlias(normalized);
@@ -78,7 +78,7 @@ public class IngredientAliasService {
         Set<String> repeated = new LinkedHashSet<>();
         for (SaveIngredientAliasRequest request : requests) {
             String name = validName(request.alias());
-            if (byName.putIfAbsent(normalizer.normalize(name), request) != null) {
+            if (byName.putIfAbsent(normalizer.canonical(name), request) != null) {
                 repeated.add(name);
             }
         }
@@ -87,7 +87,7 @@ public class IngredientAliasService {
                     "The same name appears more than once in the request: " + String.join(", ", repeated));
         }
 
-        byName.remove(normalizer.normalize(ingredient.getName()));
+        byName.remove(normalizer.canonical(ingredient.getName()));
         Set<String> conflicts = new LinkedHashSet<>();
         for (IngredientAlias existing : aliasRepository.findAllByNormalizedAliasIn(byName.keySet())) {
             if (existing.getIngredient().getId().equals(ingredient.getId())) {
@@ -97,7 +97,7 @@ public class IngredientAliasService {
             }
         }
         for (Ingredient other : ingredientRepository.findAllByOrderByNameAscIdAsc()) {
-            SaveIngredientAliasRequest request = byName.get(normalizer.normalize(other.getName()));
+            SaveIngredientAliasRequest request = byName.get(normalizer.canonical(other.getName()));
             if (request != null && !other.getId().equals(ingredient.getId())) {
                 conflicts.add(request.alias().trim());
             }
@@ -109,7 +109,7 @@ public class IngredientAliasService {
 
         List<IngredientAliasResponse> saved = new ArrayList<>();
         byName.forEach((normalized, request) -> saved.add(toResponse(
-                save(newAlias(ingredient, request.alias().trim(), normalized, request.languageCode())))));
+                save(newAlias(ingredient, normalizer.tidy(request.alias()), normalized, request.languageCode())))));
         return saved;
     }
 
@@ -126,10 +126,10 @@ public class IngredientAliasService {
     }
 
     public String validName(String name) {
-        if (name == null || name.isBlank() || name.trim().length() > 150 || normalizer.normalize(name).isBlank()) {
+        if (name == null || name.isBlank() || normalizer.tidy(name).length() > 150 || normalizer.canonical(name).isBlank()) {
             throw new AppException(IngredientAliasErrorCode.INVALID_INGREDIENT_NAME);
         }
-        return name.trim();
+        return normalizer.tidy(name);
     }
 
     public void lockNameRegistry() {
@@ -152,7 +152,7 @@ public class IngredientAliasService {
 
     private Optional<UUID> ownerOfIngredientName(String normalized) {
         return ingredientRepository.findAllByOrderByNameAscIdAsc().stream()
-                .filter(ingredient -> normalized.equals(normalizer.normalize(ingredient.getName())))
+                .filter(ingredient -> normalized.equals(normalizer.canonical(ingredient.getName())))
                 .map(Ingredient::getId)
                 .findFirst();
     }

@@ -62,9 +62,9 @@ public class MeasurementUnitService {
     public MeasurementUnitResponse create(MeasurementUnitRequest request) {
         aliasService.lockNameRegistry();
         String name = aliasService.validName(request.getName());
-        String normalized = normalizer.normalize(name);
+        String normalized = normalizer.canonical(name);
         MeasurementUnit unit = repository.findAllByOrderByNameAscIdAsc().stream()
-                .filter(existing -> normalized.equals(normalizer.normalize(existing.getName())))
+                .filter(existing -> normalized.equals(normalizer.canonical(existing.getName())))
                 .findFirst()
                 .map(existing -> {
             if (existing.getStatus() == CatalogStatus.PUBLISHED) {
@@ -115,7 +115,7 @@ public class MeasurementUnitService {
         if (repository.existsByNormalizedNameAndIdNot(name, unit.getId())) {
             throw nameTaken(name);
         }
-        aliasService.ensureUnitNameAvailable(normalizer.normalize(name), unit.getId());
+        aliasService.ensureUnitNameAvailable(normalizer.canonical(name), unit.getId());
         unit.setName(name);
     }
 

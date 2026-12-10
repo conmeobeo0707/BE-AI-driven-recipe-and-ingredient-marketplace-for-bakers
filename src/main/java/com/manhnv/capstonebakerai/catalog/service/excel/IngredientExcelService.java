@@ -65,7 +65,7 @@ public class IngredientExcelService {
             IngredientAlias alias = new IngredientAlias();
             alias.setIngredient(ingredient);
             alias.setAlias(name);
-            alias.setNormalizedAlias(normalizer.normalize(name));
+            alias.setNormalizedAlias(normalizer.canonical(name));
             aliases.add(alias);
         }
         aliasRepository.saveAll(aliases);

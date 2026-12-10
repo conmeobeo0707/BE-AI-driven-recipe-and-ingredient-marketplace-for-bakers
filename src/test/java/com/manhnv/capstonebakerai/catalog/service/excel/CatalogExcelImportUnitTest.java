@@ -130,7 +130,7 @@ class CatalogExcelImportUnitTest {
     void ImportIngredient_UTCID01() throws IOException {
         CatalogImportResultResponse result = ingredientService.importFile(file(
                 row("Bơ", "butter; bơ lạt"),
-                row("bot mi", "all purpose flour; flour"),
+                row("BỘT MÌ", "all purpose flour; flour"),
                 row("Vani", null)), false);
 
         assertThat(result.dryRun()).isFalse();
@@ -151,7 +151,7 @@ class CatalogExcelImportUnitTest {
 
         List<IngredientAlias> aliases = capturedIngredientAliases();
         assertThat(aliases).extracting(IngredientAlias::getAlias).containsExactly("butter", "bơ lạt", "all purpose flour");
-        assertThat(aliases).extracting(IngredientAlias::getNormalizedAlias).containsExactly("butter", "bo lat", "all purpose flour");
+        assertThat(aliases).extracting(IngredientAlias::getNormalizedAlias).containsExactly("butter", "bơ lạt", "all purpose flour");
         assertThat(aliases.get(2).getIngredient()).isSameAs(flour);
     }
 
@@ -169,14 +169,14 @@ class CatalogExcelImportUnitTest {
     void ImportIngredient_UTCID03() {
         assertErrors(() -> ingredientService.importFile(file(
                         row("Bơ", null),
-                        row("bo", null),
+                        row("BƠ", null),
                         row("Sữa", "sugar"),
                         row("flour", null),
                         row("Trứng", "egg; egg"),
                         row("Kem", "Bơ"),
                         row("x".repeat(151), null),
                         row("!!!", null)), false),
-                "NhapLieu:3:A:Tên 'bo' bị trùng với dòng 2",
+                "NhapLieu:3:A:Tên 'BƠ' bị trùng với dòng 2",
                 "NhapLieu:4:B:Alias 'sugar' đã thuộc về nguyên liệu 'Đường'",
                 "NhapLieu:5:A:Tên 'flour' đang là tên gọi khác của nguyên liệu 'Bột mì'",
                 "NhapLieu:6:B:Alias 'egg' bị lặp lại trong cùng dòng",
@@ -258,7 +258,7 @@ class CatalogExcelImportUnitTest {
     void ImportTool_UTCID01() throws IOException {
         CatalogImportResultResponse result = toolService.importFile(file(
                 row("Khuôn tròn", "ignored"),
-                row("to tron", null),
+                row("TÔ TRỘN", null),
                 row("Phới Lồng", null)), false);
 
         assertThat(result.rows()).extracting(row -> row.name() + ":" + row.action() + ":" + row.aliasesAdded())

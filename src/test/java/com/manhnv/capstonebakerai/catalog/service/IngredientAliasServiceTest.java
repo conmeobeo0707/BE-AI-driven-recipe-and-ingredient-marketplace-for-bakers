@@ -137,13 +137,13 @@ public class IngredientAliasServiceTest {
         @Test
         void add_blankLanguageCode_shouldStoreNullLanguage() {
             givenFlourExists();
-            when(aliasRepository.findByNormalizedAlias("bot mi da dung")).thenReturn(Optional.empty());
+            when(aliasRepository.findByNormalizedAlias("bột mì đa dụng")).thenReturn(Optional.empty());
             when(ingredientRepository.findAllByOrderByNameAscIdAsc()).thenReturn(List.of(flour, sugar));
             saveReturnsArgument();
 
             IngredientAliasResponse result = service.add(flour.getId(), new SaveIngredientAliasRequest("Bột mì đa dụng", " "));
 
-            assertThat(result.normalizedAlias()).isEqualTo("bot mi da dung");
+            assertThat(result.normalizedAlias()).isEqualTo("bột mì đa dụng");
             assertThat(result.languageCode()).isNull();
         }
 
@@ -198,10 +198,10 @@ public class IngredientAliasServiceTest {
         @Test
         void add_nameOfAnotherSharedIngredient_shouldThrowNameAlreadyInUse() {
             givenFlourExists();
-            when(aliasRepository.findByNormalizedAlias("duong")).thenReturn(Optional.empty());
+            when(aliasRepository.findByNormalizedAlias("đường")).thenReturn(Optional.empty());
             when(ingredientRepository.findAllByOrderByNameAscIdAsc()).thenReturn(List.of(flour, sugar));
 
-            assertThatThrownBy(() -> service.add(flour.getId(), new SaveIngredientAliasRequest("duong", "vi")))
+            assertThatThrownBy(() -> service.add(flour.getId(), new SaveIngredientAliasRequest("đường", "vi")))
                     .isInstanceOf(AppException.class)
                     .extracting("errorCode").isEqualTo(IngredientAliasErrorCode.NAME_ALREADY_IN_USE);
             verify(aliasRepository, never()).saveAndFlush(any());
@@ -318,7 +318,7 @@ public class IngredientAliasServiceTest {
         @Test
         void update_nameOfAnotherSharedIngredient_shouldThrowNameAlreadyInUse() {
             givenAliasExists();
-            when(aliasRepository.findByNormalizedAlias("duong")).thenReturn(Optional.empty());
+            when(aliasRepository.findByNormalizedAlias("đường")).thenReturn(Optional.empty());
             when(ingredientRepository.findAllByOrderByNameAscIdAsc()).thenReturn(List.of(flour, sugar));
 
             assertThatThrownBy(() -> service.update(flour.getId(), existing.getId(),
@@ -393,7 +393,7 @@ public class IngredientAliasServiceTest {
                     new SaveIngredientAliasRequest("Bột làm bánh", null)));
 
             assertThat(result).extracting(IngredientAliasResponse::alias).containsExactly("Flour", "Bột làm bánh");
-            assertThat(result).extracting(IngredientAliasResponse::normalizedAlias).containsExactly("flour", "bot lam banh");
+            assertThat(result).extracting(IngredientAliasResponse::normalizedAlias).containsExactly("flour", "bột làm bánh");
             assertThat(result).extracting(IngredientAliasResponse::languageCode).containsExactly("en", null);
             verify(aliasRepository).lockNameRegistry();
         }
@@ -430,7 +430,7 @@ public class IngredientAliasServiceTest {
             saveReturnsArgument();
 
             List<IngredientAliasResponse> result = service.addAll(flour, List.of(
-                    new SaveIngredientAliasRequest("bot mi", "vi"),
+                    new SaveIngredientAliasRequest("BỘT MÌ", "vi"),
                     new SaveIngredientAliasRequest("Flour", "en"),
                     new SaveIngredientAliasRequest("Wheat flour", "en")));
 
@@ -477,9 +477,9 @@ public class IngredientAliasServiceTest {
 
             assertThatThrownBy(() -> service.addAll(flour, List.of(
                     new SaveIngredientAliasRequest("Flour", "en"),
-                    new SaveIngredientAliasRequest("DUONG", "vi"))))
+                    new SaveIngredientAliasRequest("ĐƯỜNG", "vi"))))
                     .isInstanceOf(AppException.class)
-                    .hasMessageContaining("DUONG")
+                    .hasMessageContaining("ĐƯỜNG")
                     .extracting("errorCode").isEqualTo(IngredientAliasErrorCode.NAME_ALREADY_IN_USE);
             verify(aliasRepository, never()).saveAndFlush(any());
         }
@@ -500,10 +500,10 @@ public class IngredientAliasServiceTest {
         // UTCID02
         @Test
         void ensureIngredientNameAvailable_ownNameAndOwnAliasOnUpdate_shouldPass() {
-            when(aliasRepository.findByNormalizedAlias("bot mi")).thenReturn(Optional.of(alias(flour, "Bot mi", "bot mi")));
+            when(aliasRepository.findByNormalizedAlias("bột mì")).thenReturn(Optional.of(alias(flour, "Bột mì", "bột mì")));
             when(ingredientRepository.findAllByOrderByNameAscIdAsc()).thenReturn(List.of(flour, sugar));
 
-            assertThatCode(() -> service.ensureIngredientNameAvailable("bot mi", flour.getId())).doesNotThrowAnyException();
+            assertThatCode(() -> service.ensureIngredientNameAvailable("bột mì", flour.getId())).doesNotThrowAnyException();
         }
 
         // UTCID03
@@ -519,10 +519,10 @@ public class IngredientAliasServiceTest {
         // UTCID04
         @Test
         void ensureIngredientNameAvailable_nameOfAnotherSharedIngredient_shouldThrowNameAlreadyInUse() {
-            when(aliasRepository.findByNormalizedAlias("duong")).thenReturn(Optional.empty());
+            when(aliasRepository.findByNormalizedAlias("đường")).thenReturn(Optional.empty());
             when(ingredientRepository.findAllByOrderByNameAscIdAsc()).thenReturn(List.of(flour, sugar));
 
-            assertThatThrownBy(() -> service.ensureIngredientNameAvailable("duong", flour.getId()))
+            assertThatThrownBy(() -> service.ensureIngredientNameAvailable("đường", flour.getId()))
                     .isInstanceOf(AppException.class)
                     .extracting("errorCode").isEqualTo(IngredientAliasErrorCode.NAME_ALREADY_IN_USE);
         }
@@ -530,12 +530,21 @@ public class IngredientAliasServiceTest {
         // UTCID05
         @Test
         void ensureIngredientNameAvailable_newIngredientWithExistingName_shouldThrowNameAlreadyInUse() {
+            when(aliasRepository.findByNormalizedAlias("bột mì")).thenReturn(Optional.empty());
+            when(ingredientRepository.findAllByOrderByNameAscIdAsc()).thenReturn(List.of(flour, sugar));
+
+            assertThatThrownBy(() -> service.ensureIngredientNameAvailable("bột mì", null))
+                    .isInstanceOf(AppException.class)
+                    .extracting("errorCode").isEqualTo(IngredientAliasErrorCode.NAME_ALREADY_IN_USE);
+        }
+
+        // UTCID06
+        @Test
+        void ensureIngredientNameAvailable_sameNameWithoutDiacritics_shouldPass() {
             when(aliasRepository.findByNormalizedAlias("bot mi")).thenReturn(Optional.empty());
             when(ingredientRepository.findAllByOrderByNameAscIdAsc()).thenReturn(List.of(flour, sugar));
 
-            assertThatThrownBy(() -> service.ensureIngredientNameAvailable("bot mi", null))
-                    .isInstanceOf(AppException.class)
-                    .extracting("errorCode").isEqualTo(IngredientAliasErrorCode.NAME_ALREADY_IN_USE);
+            assertThatCode(() -> service.ensureIngredientNameAvailable("bot mi", null)).doesNotThrowAnyException();
         }
     }
 
