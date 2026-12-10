@@ -144,7 +144,7 @@ class ShipmentWebhookServiceImplTest {
 
         service.handle(new ShipmentWebhookRequest(EXTERNAL_ID, 907));
 
-        assertThat(shipment.getStatus()).isEqualTo(ShipmentStatus.RETURNED);
+        assertThat(shipment.getStatus()).isEqualTo(ShipmentStatus.RETURNING);
         verify(shipmentRepository).save(shipment);
         verifyNoInteractions(orderService);
     }
@@ -171,5 +171,132 @@ class ShipmentWebhookServiceImplTest {
         assertThat(shipment.getStatus()).isEqualTo(ShipmentStatus.PENDING);
         verify(shipmentRepository).save(shipment);
         verifyNoInteractions(orderService);
+    }
+
+    // UTCID11
+    @Test
+    void handle_returned_shouldSaveAndSyncReturned() {
+        Shipment shipment = shipmentWith(ShipmentStatus.RETURNING);
+
+        service.handle(new ShipmentWebhookRequest(EXTERNAL_ID, 908));
+
+        assertThat(shipment.getStatus())
+                .isEqualTo(ShipmentStatus.RETURNED);
+
+        verify(shipmentRepository).save(shipment);
+
+        verify(orderService).syncStatusFromShipment(
+                ORDER_ID, OrderStatus.RETURNED
+        );
+    }
+
+    // UTCID12
+    @Test
+    void handle_lost_shouldSaveWithoutSyncingOrder() {
+        Shipment shipment = shipmentWith(ShipmentStatus.IN_TRANSIT);
+
+        service.handle(new ShipmentWebhookRequest(EXTERNAL_ID, 917));
+
+        assertThat(shipment.getStatus())
+                .isEqualTo(ShipmentStatus.LOST);
+
+        verify(shipmentRepository).save(shipment);
+        verifyNoInteractions(orderService);
+    }
+
+    // UTCID13
+    @Test
+    void handle_alreadyDelivered_shouldIgnore() {
+        Shipment shipment = shipmentWith(ShipmentStatus.DELIVERED);
+
+        service.handle(new ShipmentWebhookRequest(EXTERNAL_ID, 903));
+
+        assertThat(shipment.getStatus())
+                .isEqualTo(ShipmentStatus.DELIVERED);
+
+        verify(shipmentRepository, never()).save(any(Shipment.class));
+        verifyNoInteractions(orderService);
+    }
+
+    // UTCID14
+    @Test
+    void handle_alreadyReturned_shouldIgnore() {
+        Shipment shipment = shipmentWith(ShipmentStatus.RETURNED);
+
+        service.handle(new ShipmentWebhookRequest(EXTERNAL_ID, 905));
+
+        assertThat(shipment.getStatus())
+                .isEqualTo(ShipmentStatus.RETURNED);
+
+        verify(shipmentRepository, never()).save(any(Shipment.class));
+        verifyNoInteractions(orderService);
+    }
+
+    // UTCID15
+    @Test
+    void handle_alreadyCancelled_shouldIgnore() {
+        Shipment shipment = shipmentWith(ShipmentStatus.CANCELLED);
+
+        service.handle(new ShipmentWebhookRequest(EXTERNAL_ID, 902));
+
+        assertThat(shipment.getStatus())
+                .isEqualTo(ShipmentStatus.CANCELLED);
+
+        verify(shipmentRepository, never()).save(any(Shipment.class));
+        verifyNoInteractions(orderService);
+    }
+
+    // UTCID16
+    @Test
+    void handle_pendingCode901_shouldSaveWithoutSyncingOrder() {
+        Shipment shipment = shipmentWith(ShipmentStatus.PICKING);
+
+        service.handle(new ShipmentWebhookRequest(EXTERNAL_ID, 901));
+
+        assertThat(shipment.getStatus())
+                .isEqualTo(ShipmentStatus.PENDING);
+
+        verify(shipmentRepository).save(shipment);
+        verifyNoInteractions(orderService);
+    }
+
+    // UTCID17
+    @Test
+    void handle_inTransitCode904_shouldSetShippedAtAndSyncShipping() {
+        Shipment shipment = shipmentWith(ShipmentStatus.PICKING);
+
+        service.handle(new ShipmentWebhookRequest(EXTERNAL_ID, 904));
+
+        assertThat(shipment.getStatus())
+                .isEqualTo(ShipmentStatus.IN_TRANSIT);
+
+        assertThat(shipment.getShippedAt()).isNotNull();
+        assertThat(shipment.getDeliveredAt()).isNull();
+
+        verify(shipmentRepository).save(shipment);
+
+        verify(orderService).syncStatusFromShipment(
+                ORDER_ID, OrderStatus.SHIPPING
+        );
+    }
+
+    // UTCID18
+    @Test
+    void handle_inTransitCode919_shouldSetShippedAtAndSyncShipping() {
+        Shipment shipment = shipmentWith(ShipmentStatus.PICKING);
+
+        service.handle(new ShipmentWebhookRequest(EXTERNAL_ID, 919));
+
+        assertThat(shipment.getStatus())
+                .isEqualTo(ShipmentStatus.IN_TRANSIT);
+
+        assertThat(shipment.getShippedAt()).isNotNull();
+        assertThat(shipment.getDeliveredAt()).isNull();
+
+        verify(shipmentRepository).save(shipment);
+
+        verify(orderService).syncStatusFromShipment(
+                ORDER_ID, OrderStatus.SHIPPING
+        );
     }
 }
