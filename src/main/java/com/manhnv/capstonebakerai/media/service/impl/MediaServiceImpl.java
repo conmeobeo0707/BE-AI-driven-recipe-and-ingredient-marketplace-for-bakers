@@ -41,7 +41,7 @@ public class MediaServiceImpl implements MediaService {
     private static final int MAX_IMAGE_COUNT = 10;
 
     private static final long MAX_IMAGE_SIZE = 5L * 1024 * 1024;
-    private static final long MAX_VIDEO_SIZE = 50L * 1024 * 1024;
+    private static final long MAX_VIDEO_SIZE = 100L * 1024 * 1024;
 
     private static final long MAX_IMAGE_TOTAL_SIZE = 25L * 1024 * 1024;
 

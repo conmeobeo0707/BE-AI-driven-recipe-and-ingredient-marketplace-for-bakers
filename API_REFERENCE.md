@@ -400,7 +400,7 @@ Base path: `/api/v1/media`
 | Method | Path | Request Body (multipart) | Response Body | Auth | Purpose |
 |---|---|---|---|---|---|
 | POST | `/images` | form field `files`(List<MultipartFile>, 1-10 files; each ≤5 MB, total ≤25 MB; JPEG/PNG/WebP) | `List<MediaResponse{id, url, type(IMAGE\|VIDEO), status(TEMP\|ATTACHED\|DELETING)}>` | Global default (`authenticated()`, no `@PreAuthorize`) | Upload multiple images, creates media records in TEMP status. **Now a batch endpoint (`files`, not `file`), replacing the single-file version in the prior doc.** |
-| POST | `/videos` | form field `file`(MultipartFile, required, ≤50 MB; MP4/MOV/WebM) | `MediaResponse` | Global default | Upload one video |
+| POST | `/videos` | form field `file`(MultipartFile, required, ≤100 MB; MP4/MOV/WebM) | `MediaResponse` | Global default | Upload one video |
 | DELETE | `/{id}` | path `id` | `MediaResponse` | Global default | Delete media by id; only allowed while status is TEMP or DELETING |
 
 ## 33. Media — `videorender/controller/ShotstackWebhookController.java`
