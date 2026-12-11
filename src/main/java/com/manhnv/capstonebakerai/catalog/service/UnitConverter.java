@@ -45,6 +45,11 @@ public class UnitConverter {
         return factorOf(unit).map(Factor::dimension);
     }
 
+    /** How many grams or millilitres one of this unit is; empty for count units and unknown ones. */
+    public Optional<BigDecimal> baseFactor(MeasurementUnit unit) {
+        return factorOf(unit).map(Factor::toBase);
+    }
+
     /** True when a quantity in {@code from} can be expressed in {@code to}. */
     public boolean canConvert(MeasurementUnit from, MeasurementUnit to) {
         if (from == null || to == null) {

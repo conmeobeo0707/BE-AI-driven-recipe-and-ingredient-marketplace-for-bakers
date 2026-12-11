@@ -25,6 +25,8 @@ public enum RecipeErrorCode implements ErrorCode {
     DUPLICATE_ITEM_IDS("The same item appears more than once", HttpStatus.BAD_REQUEST),
     STEP_QUANTITY_EXCEEDS_RECIPE("Quantity used in steps exceeds the recipe quantity", HttpStatus.BAD_REQUEST),
     STEP_QUANTITY_MISMATCH("Total quantity across steps must equal the recipe quantity", HttpStatus.BAD_REQUEST),
+    STEP_UNIT_NOT_CONVERTIBLE("The unit of a step ingredient cannot be converted to the recipe unit", HttpStatus.BAD_REQUEST),
+    STEP_QUANTITY_TOO_SMALL_FOR_UNIT("A step quantity is too small for the recipe unit", HttpStatus.BAD_REQUEST),
     STEP_DURATION_MISMATCH("Total step duration must equal the recipe time", HttpStatus.BAD_REQUEST),
     STEP_ITEM_NOT_IN_RECIPE("Step item is not part of the recipe", HttpStatus.BAD_REQUEST),
     RECIPE_ITEM_USED_BY_STEPS("Item is still used by steps of this recipe", HttpStatus.BAD_REQUEST),

@@ -35,6 +35,8 @@ import com.manhnv.capstonebakerai.recipe.exception.RecipeErrorCode;
 import com.manhnv.capstonebakerai.recipe.helper.RecipeMediaHelper;
 import com.manhnv.capstonebakerai.recipe.helper.RecipeStepDurationHelper;
 import com.manhnv.capstonebakerai.recipe.helper.RecipeStepResourceHelper;
+import com.manhnv.capstonebakerai.recipe.helper.RecipeUnitConversionHelper;
+import com.manhnv.capstonebakerai.catalog.service.UnitConverter;
 import com.manhnv.capstonebakerai.catalog.repository.IngredientRepository;
 import com.manhnv.capstonebakerai.catalog.repository.RecipeCategoryRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeImageRepository;
@@ -156,7 +158,8 @@ class RecipeServiceImplUnitTest {
                 mediaHelper,
                 new RecipeStepResourceHelper(stepIngredientRepository, stepToolRepository, recipeIngredientRepository, recipeToolRepository),
                 new RecipeStepDurationHelper(), userSummaryService, deletionHelper, recipeAllergenService,
-                recipeDietService);
+                recipeDietService,
+                new RecipeUnitConversionHelper(new UnitConverter(new IngredientNormalizer()), catalogItemResolver));
         ReflectionTestUtils.setField(service, "entityManager", entityManager);
         when(entityManager.createQuery(anyString())).thenAnswer(inv -> {
             executedStatements.add(inv.getArgument(0));
@@ -508,6 +511,61 @@ class RecipeServiceImplUnitTest {
         Media image = media(MediaType.IMAGE, MediaStatus.ATTACHED);
         assertThatThrownBy(() -> create(validRequest().imageIds(List.of(image.getId())).build()))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("is already attached to another resource");
+    }
+
+    private UUID publishedUnit(String name) {
+        UUID id = UUID.randomUUID();
+        when(unitRepository.findById(id)).thenReturn(Optional.of(MeasurementUnit.builder().id(id).name(name).build()));
+        return id;
+    }
+
+    private IngredientEmbeddedRequest flourIn(String qty, UUID unitId) {
+        return IngredientEmbeddedRequest.builder().ingredientId(flourId).quantity(new BigDecimal(qty)).unitId(unitId).build();
+    }
+
+    @Test
+    void CreateRecipe_UTCID16() {
+        // Recipe line in kg, steps in g and kg: steps are converted into kg before the totals are compared.
+        TestAuth.login(userA, "ROLE_CUSTOMER");
+        UUID kgId = publishedUnit("kg");
+        IngredientEmbeddedRequest inGrams = flour("100");
+        IngredientEmbeddedRequest inKilos = flourIn("0.1", kgId);
+        RecipeRequest request = validRequest().ingredients(List.of(flourIn("0.2", kgId))).steps(List.of(
+                step(1, RecipeStepType.PREPARATION, 10, List.of(inGrams), List.of(bowl("1"))),
+                step(2, RecipeStepType.COOKING, 25, List.of(inKilos), null))).build();
+        create(request);
+        assertThat(inGrams.getQuantity()).isEqualByComparingTo("0.1");
+        assertThat(inGrams.getUnitId()).isEqualTo(kgId);
+        assertThat(inKilos.getQuantity()).isEqualByComparingTo("0.1");
+        verify(repository).save(any(Recipe.class));
+    }
+
+    @Test
+    void CreateRecipe_UTCID17() {
+        // 0.5 g is 0.0005 kg: more than 3 decimals, so it is refused instead of rounded.
+        TestAuth.login(userA, "ROLE_CUSTOMER");
+        UUID kgId = publishedUnit("kg");
+        RecipeRequest request = validRequest().ingredients(List.of(flourIn("1", kgId))).steps(List.of(
+                step(1, RecipeStepType.PREPARATION, 10, List.of(flour("0.5")), null),
+                step(2, RecipeStepType.COOKING, 25, List.of(flour("999.5")), null))).build();
+        assertThatThrownBy(() -> create(request)).isInstanceOf(AppException.class)
+                .satisfies(e -> assertThat(((AppException) e).getErrorCode())
+                        .isEqualTo(RecipeErrorCode.STEP_QUANTITY_TOO_SMALL_FOR_UNIT))
+                .hasMessage("Quantity 0.5 g in step 1 is too small for the recipe unit kg (0.0005 kg has more than "
+                        + "3 decimals); use g for this ingredient in the recipe");
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void CreateRecipe_UTCID18() {
+        // g and ml are never converted (density differs per ingredient).
+        TestAuth.login(userA, "ROLE_CUSTOMER");
+        UUID mlId = publishedUnit("ml");
+        RecipeRequest request = validRequest().steps(List.of(
+                step(1, RecipeStepType.PREPARATION, 10, List.of(flourIn("200", mlId)), null),
+                step(2, RecipeStepType.COOKING, 25, null, null))).build();
+        assertCode(() -> create(request), RecipeErrorCode.STEP_UNIT_NOT_CONVERTIBLE);
+        verify(repository, never()).save(any());
     }
 
     private Media oldVideo;

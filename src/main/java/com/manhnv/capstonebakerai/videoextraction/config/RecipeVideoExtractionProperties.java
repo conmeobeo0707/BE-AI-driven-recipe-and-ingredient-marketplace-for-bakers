@@ -26,7 +26,7 @@ public class RecipeVideoExtractionProperties {
 
     private Duration retryBackoff = Duration.ofSeconds(3);
 
-    private Duration processingTimeout = Duration.ofMinutes(3);
+    private Duration processingTimeout = Duration.ofMinutes(5);
 
     private Duration generateTimeout = Duration.ofMinutes(4);
 

@@ -13,6 +13,9 @@ import com.manhnv.capstonebakerai.recipe.service.excel.dto.ImportResultResponse;
 import com.manhnv.capstonebakerai.catalog.entity.IngredientAlias;
 import com.manhnv.capstonebakerai.catalog.repository.IngredientAliasRepository;
 import com.manhnv.capstonebakerai.catalog.service.IngredientNormalizer;
+import com.manhnv.capstonebakerai.catalog.service.UnitConverter;
+import com.manhnv.capstonebakerai.recipe.service.excel.dto.ParsedRecipe;
+import com.manhnv.capstonebakerai.recipe.helper.RecipeUnitConversionHelper;
 import com.manhnv.capstonebakerai.catalog.repository.IngredientRepository;
 import com.manhnv.capstonebakerai.catalog.repository.RecipeCategoryRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeRepository;
@@ -68,7 +71,10 @@ class RecipeExcelImportUnitTest {
     private final CatalogItemResolver catalogItemResolver = new CatalogItemResolver(ingredientRepository, toolRepository,
             unitRepository, mock(MeasurementUnitAliasRepository.class), normalizer);
     private final MeasurementUnit gram = MeasurementUnit.builder().id(UUID.randomUUID()).name("g").build();
-    private final RecipeExcelParser parser = new RecipeExcelParser();
+    private final MeasurementUnit kilogram = MeasurementUnit.builder().id(UUID.randomUUID()).name("kg").build();
+    private final MeasurementUnit millilitre = MeasurementUnit.builder().id(UUID.randomUUID()).name("ml").build();
+    private final RecipeExcelParser parser = new RecipeExcelParser(
+            new RecipeUnitConversionHelper(new UnitConverter(normalizer), catalogItemResolver));
     private final RecipeExcelImportService importService = new RecipeExcelImportService(parser, recipeService, recipeRepository,
             categoryRepository, ingredientRepository, aliasRepository, toolRepository, normalizer, catalogItemResolver,
             mock(UserSummaryService.class));
@@ -104,7 +110,7 @@ class RecipeExcelImportUnitTest {
 
     private RecipeImportMasterData masterData() {
         return RecipeImportMasterData.of(List.of(cake), List.of(flour), List.of(flourAlias), List.of(bowl),
-                Map.of("g", gram), normalizer);
+                Map.of("g", gram, "kg", kilogram, "ml", millilitre), normalizer);
     }
 
     private static Object[] row(Object... values) {
@@ -406,5 +412,46 @@ class RecipeExcelImportUnitTest {
         recipeSheet(workbook, "Flan", "Bánh flan", "Bánh ngọt", "EASY", 4, List.<Object[]>of(
                 row(1, "Trộn", 10, "PREPARATION", null, "Phô mai", 100, "g")));
         assertThat(errors(parse(workbook))).contains("Nguyên liệu 'Phô mai' không tồn tại trong hệ thống");
+    }
+
+    @Test
+    void ParseRecipeWorkbook_UTCID12() {
+        // 200 g and 0.3 kg of one ingredient: the recipe line takes the smaller unit (g) and the steps follow it.
+        XSSFWorkbook workbook = new XSSFWorkbook();
+        recipeSheet(workbook, "Flan", "Bánh flan", "Bánh ngọt", "EASY", 4, List.of(
+                row(1, "Trộn", 10, "PREPARATION", null, "Bột mì", 200, "g"),
+                row(2, "Trộn tiếp", 5, "PREPARATION", null, "Bột mì", 0.3, "kg")));
+        RecipeExcelParser.ParseResult result = parse(workbook);
+        assertThat(result.errors()).isEmpty();
+        ParsedRecipe recipe = result.recipes().get(0);
+        assertThat(recipe.ingredients().get(0).quantity()).isEqualByComparingTo("500");
+        assertThat(recipe.ingredients().get(0).unit()).isSameAs(gram);
+        assertThat(recipe.steps().get(1).ingredients().get(0).quantity()).isEqualByComparingTo("300");
+        assertThat(recipe.steps().get(1).ingredients().get(0).unit()).isSameAs(gram);
+    }
+
+    @Test
+    void ParseRecipeWorkbook_UTCID13() {
+        // The same unit everywhere is kept as it is, even a large one.
+        XSSFWorkbook workbook = new XSSFWorkbook();
+        recipeSheet(workbook, "Flan", "Bánh flan", "Bánh ngọt", "EASY", 4, List.of(
+                row(1, "Trộn", 10, "PREPARATION", null, "Bột mì", 0.2, "kg"),
+                row(2, "Trộn tiếp", 5, "PREPARATION", null, "Bột mì", 0.3, "kg")));
+        RecipeExcelParser.ParseResult result = parse(workbook);
+        assertThat(result.errors()).isEmpty();
+        assertThat(result.recipes().get(0).ingredients().get(0).quantity()).isEqualByComparingTo("0.5");
+        assertThat(result.recipes().get(0).ingredients().get(0).unit()).isSameAs(kilogram);
+    }
+
+    @Test
+    void ParseRecipeWorkbook_UTCID14() {
+        // g and ml cannot be added up.
+        XSSFWorkbook workbook = new XSSFWorkbook();
+        recipeSheet(workbook, "Flan", "Bánh flan", "Bánh ngọt", "EASY", 4, List.of(
+                row(1, "Trộn", 10, "PREPARATION", null, "Bột mì", 200, "g"),
+                row(2, "Trộn tiếp", 5, "PREPARATION", null, "Bột mì", 100, "ml")));
+        RecipeExcelParser.ParseResult result = parse(workbook);
+        assertThat(result.recipes()).isEmpty();
+        assertThat(errors(result)).anyMatch(m -> m.startsWith("Nguyên liệu 'Bột mì' dùng các đơn vị không quy đổi được với nhau"));
     }
 }

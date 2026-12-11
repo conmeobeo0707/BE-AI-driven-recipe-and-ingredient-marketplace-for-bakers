@@ -307,8 +307,8 @@ public class GroqIngredientVisionClient {
         } catch (NumberFormatException exception) {
             return null;
         }
-        // recipe_ingredients.quantity keeps 2 decimals.
-        value = value.setScale(2, RoundingMode.HALF_UP);
+        // recipe_ingredients.quantity keeps 3 decimals.
+        value = value.setScale(3, RoundingMode.HALF_UP);
         if (value.signum() <= 0 || value.compareTo(MAX_QUANTITY) > 0) {
             return null;
         }

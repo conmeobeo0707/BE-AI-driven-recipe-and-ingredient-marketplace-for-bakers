@@ -270,8 +270,8 @@ class MediaServicesUnitTest {
 
     @Test
     void UploadVideo_UTCID08() {
-        assertThatThrownBy(() -> mediaService.uploadVideo(sizedOnly(50L * MB + 1))).isInstanceOf(IllegalArgumentException.class)
-                .hasMessageStartingWith("File exceeds the maximum allowed size of 52428800 bytes");
+        assertThatThrownBy(() -> mediaService.uploadVideo(sizedOnly(100L * MB + 1))).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("File exceeds the maximum allowed size of 104857600 bytes");
         verify(mediaRepository, never()).save(any());
     }
 
