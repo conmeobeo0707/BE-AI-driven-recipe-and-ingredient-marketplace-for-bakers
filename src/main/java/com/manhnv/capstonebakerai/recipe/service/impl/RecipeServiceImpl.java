@@ -49,6 +49,8 @@ import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import jakarta.persistence.criteria.Subquery;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
+import com.manhnv.capstonebakerai.recommendation.event.RecommendationDataChangedEvent;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -85,6 +87,7 @@ public class RecipeServiceImpl implements RecipeService {
     private final RecipeDeletionHelper deletionHelper;
     private final RecipeAllergenService recipeAllergenService;
     private final RecipeDietService recipeDietService;
+    private final ApplicationEventPublisher eventPublisher;
     private final RecipeUnitConversionHelper unitConversionHelper;
 
     @PersistenceContext
@@ -215,6 +218,7 @@ public class RecipeServiceImpl implements RecipeService {
 
         Recipe savedRecipe = repository.save(recipe);
         UUID recipeId = savedRecipe.getId();
+        publishIfPublished(savedRecipe.getRecipeStatus());
 
         if (request.getImageIds() != null) {
             saveRecipeImages(savedRecipe, request.getImageIds(), mediaById, noCurrentlyAttachedMedia);
@@ -261,6 +265,7 @@ public class RecipeServiceImpl implements RecipeService {
         Recipe existing = repository.findById(recipeId)
                 .orElseThrow(() -> new AppException(RecipeErrorCode.RECIPE_NOT_FOUND));
         ensureCanModify(existing);
+        RecipeStatus statusBefore = existing.getRecipeStatus();
         if (request.getRecipeStatus() == RecipeStatus.PERSONAL
                 && existing.getRecipeStatus() != RecipeStatus.PERSONAL
                 && !isOwner(existing)) {
@@ -313,6 +318,7 @@ public class RecipeServiceImpl implements RecipeService {
         existing.setRecipeStatus(request.getRecipeStatus());
 
         repository.save(existing);
+        publishIfPublished(statusBefore, existing.getRecipeStatus());
 
         recipeImageRepository.deleteByRecipeId(recipeId);
         recipeImageRepository.flush();
@@ -399,8 +405,10 @@ public class RecipeServiceImpl implements RecipeService {
             if (status == RecipeStatus.PUBLISHED) {
                 recipe.setPublishedAt(LocalDateTime.now());
             }
+            RecipeStatus statusBefore = recipe.getRecipeStatus();
             recipe.setRecipeStatus(status);
             repository.save(recipe);
+            publishIfPublished(statusBefore, status);
         }
         return enrich(RecipeMapper.toDTO(recipe), recipe);
     }
@@ -414,7 +422,19 @@ public class RecipeServiceImpl implements RecipeService {
         Recipe recipe = repository.findById(id)
                 .orElseThrow(() -> new AppException(RecipeErrorCode.RECIPE_NOT_FOUND));
         ensureCanDelete(recipe);
+        RecipeStatus statusBefore = recipe.getRecipeStatus();
         deletionHelper.hardDelete(recipe);
+        publishIfPublished(statusBefore);
+    }
+
+    // A published recipe appeared, changed or went away: recommendations are rebuilt after the commit.
+    private void publishIfPublished(RecipeStatus... statuses) {
+        for (RecipeStatus status : statuses) {
+            if (status == RecipeStatus.PUBLISHED) {
+                eventPublisher.publishEvent(new RecommendationDataChangedEvent());
+                return;
+            }
+        }
     }
 
     @Override

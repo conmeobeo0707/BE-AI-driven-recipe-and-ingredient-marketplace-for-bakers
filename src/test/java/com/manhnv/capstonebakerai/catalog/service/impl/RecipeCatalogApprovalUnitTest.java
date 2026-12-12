@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.catalog.service.impl;
 
+import com.manhnv.capstonebakerai.recommendation.event.RecommendationDataChangedEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import com.manhnv.capstonebakerai.catalog.enums.VegetarianStatus;
 import com.manhnv.capstonebakerai.catalog.service.CatalogUsageCounter;
 import com.manhnv.capstonebakerai.recipe.service.impl.RecipeCatalogUsageCounter;
@@ -76,12 +78,13 @@ class RecipeCatalogApprovalUnitTest {
     private final MeasurementUnitAliasRepository unitAliasRepository = mock(MeasurementUnitAliasRepository.class);
     private final IngredientNormalizer normalizer = new IngredientNormalizer();
     private final IngredientAllergenService ingredientAllergenService = mock(IngredientAllergenService.class);
+    private final ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
 
     private final CatalogUsageCounter usageCounter = new RecipeCatalogUsageCounter(recipeIngredientRepository, recipeToolRepository);
 
     private final IngredientServiceImpl ingredientService = new IngredientServiceImpl(ingredientRepository, usageCounter,
             new IngredientAliasService(ingredientAliasRepository, ingredientRepository, normalizer), normalizer,
-            ingredientAllergenService);
+            ingredientAllergenService, eventPublisher);
     private final ToolServiceImpl toolService = new ToolServiceImpl(toolRepository, usageCounter, normalizer);
     private final MeasurementUnitAliasService unitAliasService = new MeasurementUnitAliasService(unitAliasRepository, unitRepository, normalizer);
     private final MeasurementUnitService unitService = new MeasurementUnitService(unitRepository, unitAliasService,
@@ -767,5 +770,22 @@ class RecipeCatalogApprovalUnitTest {
         IngredientResponse untagged = ingredientService.approve(matcha.getId(), null);
         assertThat(untagged.getVegetarianStatus()).isEqualTo(VegetarianStatus.UNKNOWN);
         assertThat(matcha.getVegetarianStatus()).isEqualTo(VegetarianStatus.UNKNOWN);
+    }
+
+    @Test
+    void CreateIngredient_UTCID15() {
+        // The AI-generated ingredient reused here may already be in published recipes.
+        ingredientService.create(new IngredientRequest("Bột trà xanh", null, null, VegetarianStatus.VEGETARIAN));
+        verify(eventPublisher).publishEvent(any(RecommendationDataChangedEvent.class));
+    }
+
+    @Test
+    void ApproveIngredient_UTCID09() {
+        // Approving under the same name changes nothing recommendations use; a new name does.
+        ingredientService.approve(matcha.getId(), null);
+        verify(eventPublisher, never()).publishEvent(any(RecommendationDataChangedEvent.class));
+        matcha.setStatus(CatalogStatus.AI_GENERATED);
+        ingredientService.approve(matcha.getId(), new ApproveCatalogItemRequest("Bột matcha"));
+        verify(eventPublisher).publishEvent(any(RecommendationDataChangedEvent.class));
     }
 }

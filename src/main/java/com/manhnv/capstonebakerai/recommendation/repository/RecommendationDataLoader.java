@@ -54,6 +54,11 @@ public class RecommendationDataLoader {
                 vegetarians, skillFit(), hobbyNames(), Instant.now());
     }
 
+    // Only the published recipes (with ingredient names, allergens, vegetarian flag): the part staff edits.
+    public List<RecipeItem> loadCatalog() {
+        return List.copyOf(publishedRecipes());
+    }
+
     // One customer, freshly read, so a bookmark made a second ago already counts.
     public CustomerData loadCustomer(UUID customerId) {
         List<Signal> signals = new ArrayList<>();

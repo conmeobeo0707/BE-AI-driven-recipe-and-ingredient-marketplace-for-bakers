@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.recipe.service.impl;
 
+import com.manhnv.capstonebakerai.recommendation.event.RecommendationDataChangedEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import com.manhnv.capstonebakerai.catalog.enums.VegetarianStatus;
 import com.manhnv.capstonebakerai.recipe.service.RecipeDietService;
 import com.manhnv.capstonebakerai.allergen.dto.AllergenResponse;
@@ -130,6 +132,7 @@ class RecipeServiceImplUnitTest {
     private final UserSummaryService userSummaryService = mock(UserSummaryService.class);
     private final RecipeAllergenService recipeAllergenService = mock(RecipeAllergenService.class);
     private final RecipeDietService recipeDietService = mock(RecipeDietService.class);
+    private final ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
     private final EntityManager entityManager = mock(EntityManager.class);
     private final Query bulkQuery = mock(Query.class);
     private final List<String> executedStatements = new ArrayList<>();
@@ -158,7 +161,7 @@ class RecipeServiceImplUnitTest {
                 mediaHelper,
                 new RecipeStepResourceHelper(stepIngredientRepository, stepToolRepository, recipeIngredientRepository, recipeToolRepository),
                 new RecipeStepDurationHelper(), userSummaryService, deletionHelper, recipeAllergenService,
-                recipeDietService,
+                recipeDietService, eventPublisher,
                 new RecipeUnitConversionHelper(new UnitConverter(new IngredientNormalizer()), catalogItemResolver));
         ReflectionTestUtils.setField(service, "entityManager", entityManager);
         when(entityManager.createQuery(anyString())).thenAnswer(inv -> {
@@ -1136,5 +1139,60 @@ class RecipeServiceImplUnitTest {
 
         assertThat(service.getById(recipe.getId()).getVegetarianStatus()).isEqualTo(VegetarianStatus.NON_VEGETARIAN);
         verify(recipeDietService).getStatusByRecipeId(recipe.getId());
+    }
+
+    // ---------- recommendations are rebuilt when a published recipe changes ----------
+
+    @Test
+    void UpdateRecipeStatus_PublishingOrHidingRebuildsRecommendations() {
+        Recipe draft = stored(RecipeStatus.DRAFT, userA);
+        TestAuth.login(userB, "ROLE_BAKER_STAFF");
+        service.updateStatus(draft.getId(), RecipeStatus.PUBLISHED);
+        service.updateStatus(draft.getId(), RecipeStatus.HIDDEN);
+        verify(eventPublisher, times(2)).publishEvent(any(RecommendationDataChangedEvent.class));
+    }
+
+    @Test
+    void UpdateRecipeStatus_ChangesAwayFromPublishedRecipesLeaveRecommendationsAlone() {
+        Recipe hidden = stored(RecipeStatus.HIDDEN, userA);
+        TestAuth.login(userB, "ROLE_ADMIN");
+        service.updateStatus(hidden.getId(), RecipeStatus.DRAFT);
+        service.updateStatus(hidden.getId(), RecipeStatus.DRAFT);
+        verify(eventPublisher, never()).publishEvent(any(RecommendationDataChangedEvent.class));
+    }
+
+    @Test
+    void CreateRecipe_OnlyAPublishedRecipeRebuildsRecommendations() {
+        TestAuth.login(userA, "ROLE_CUSTOMER");
+        create(validRequest().recipeStatus(RecipeStatus.DRAFT).build());
+        verify(eventPublisher, never()).publishEvent(any(RecommendationDataChangedEvent.class));
+        create(validRequest().recipeStatus(RecipeStatus.PUBLISHED).build());
+        verify(eventPublisher).publishEvent(any(RecommendationDataChangedEvent.class));
+    }
+
+    @Test
+    void UpdateRecipe_PublishedRecipeRebuildsRecommendationsDraftDoesNot() {
+        Recipe draft = existingForUpdate(RecipeStatus.DRAFT);
+        TestAuth.login(userA, "ROLE_CUSTOMER");
+        service.update(draft.getId(), updateRequest(RecipeStatus.DRAFT).build());
+        verify(eventPublisher, never()).publishEvent(any(RecommendationDataChangedEvent.class));
+
+        Recipe published = existingForUpdate(RecipeStatus.PUBLISHED);
+        TestAuth.login(userB, "ROLE_STAFF");
+        service.update(published.getId(), updateRequest(RecipeStatus.PUBLISHED).build());
+        verify(eventPublisher).publishEvent(any(RecommendationDataChangedEvent.class));
+    }
+
+    @Test
+    void HardDeleteRecipe_PublishedRecipeRebuildsRecommendationsPersonalDoesNot() {
+        Recipe personal = stored(RecipeStatus.PERSONAL, userA);
+        TestAuth.login(userA, "ROLE_CUSTOMER");
+        service.hardDelete(personal.getId());
+        verify(eventPublisher, never()).publishEvent(any(RecommendationDataChangedEvent.class));
+
+        Recipe published = stored(RecipeStatus.PUBLISHED, userA);
+        TestAuth.login(userB, "ROLE_ADMIN");
+        service.hardDelete(published.getId());
+        verify(eventPublisher).publishEvent(any(RecommendationDataChangedEvent.class));
     }
 }
