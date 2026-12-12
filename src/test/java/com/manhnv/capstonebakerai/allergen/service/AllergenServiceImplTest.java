@@ -78,6 +78,19 @@ public class AllergenServiceImplTest {
 
             assertThat(allergenService.getAll()).isEmpty();
         }
+
+        // UTCID03
+        @Test
+        void getAll_vietnameseNames_shouldFollowVietnameseAlphabet() {
+            // The database (C.UTF-8) returns them in code-point order: Đ and accented capitals after Z.
+            when(allergenRepository.findAllByOrderByNameAsc()).thenReturn(List.of(
+                    allergen("Cá", true), allergen("Dứa", true), allergen("sữa", true), allergen("Trứng", true),
+                    allergen("Óc chó", true), allergen("Đậu nành", true), allergen("Đậu phộng", true),
+                    allergen("Ốc", true)));
+
+            assertThat(names(allergenService.getAll()))
+                    .containsExactly("Cá", "Dứa", "Đậu nành", "Đậu phộng", "Óc chó", "Ốc", "sữa", "Trứng");
+        }
     }
 
     // ================= getActiveAllergens =================

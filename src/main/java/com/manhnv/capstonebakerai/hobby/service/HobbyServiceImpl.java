@@ -1,6 +1,7 @@
 package com.manhnv.capstonebakerai.hobby.service;
 
 import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.common.helper.VietnameseOrder;
 import com.manhnv.capstonebakerai.hobby.dto.HobbyResponse;
 import com.manhnv.capstonebakerai.hobby.dto.SaveHobbyRequest;
 import com.manhnv.capstonebakerai.hobby.entity.Hobby;
@@ -123,7 +124,7 @@ public class HobbyServiceImpl implements HobbyService {
 
     private List<HobbyResponse> toResponses(List<Hobby> hobbies) {
         return hobbies.stream()
-                .sorted(Comparator.comparing(Hobby::getName, String.CASE_INSENSITIVE_ORDER))
+                .sorted(Comparator.comparing(Hobby::getName, VietnameseOrder.NAME))
                 .map(this::toResponse)
                 .toList();
     }

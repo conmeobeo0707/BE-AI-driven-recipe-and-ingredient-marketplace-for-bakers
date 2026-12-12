@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.allergen.service;
 
+import com.manhnv.capstonebakerai.common.helper.VietnameseOrder;
 import com.manhnv.capstonebakerai.allergen.dto.AllergenResponse;
 import com.manhnv.capstonebakerai.customer.entity.CustomerAllergen;
 import com.manhnv.capstonebakerai.customer.repository.CustomerAllergenRepository;
@@ -16,7 +17,7 @@ import java.util.stream.Collectors;
 public class AllergenWarningHelper {
 
     private static final Comparator<AllergenResponse> BY_NAME =
-            Comparator.comparing(AllergenResponse::name, String.CASE_INSENSITIVE_ORDER);
+            Comparator.comparing(AllergenResponse::name, VietnameseOrder.NAME);
 
     private final IngredientAllergenService ingredientAllergenService;
     private final CustomerAllergenRepository customerAllergenRepository;

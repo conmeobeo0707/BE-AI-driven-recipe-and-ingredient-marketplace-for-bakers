@@ -117,6 +117,22 @@ public class IngredientAllergenServiceImplTest {
             assertThat(service.getByIngredientIds(List.of())).isEmpty();
             verifyNoInteractions(repository, allergenService);
         }
+
+        // UTCID04
+        @Test
+        void getByIngredientIds_allergenStartingWithD_shouldComeBeforeG() {
+            AllergenResponse soy = allergen("Đậu nành", true);
+            when(repository.findAllByIngredientIdIn(List.of(butter))).thenReturn(List.of(
+                    new IngredientAllergen(butter, egg.id()),
+                    new IngredientAllergen(butter, soy.id()),
+                    new IngredientAllergen(butter, milk.id()),
+                    new IngredientAllergen(butter, gluten.id())));
+            when(allergenService.getByIds(Set.of(egg.id(), soy.id(), milk.id(), gluten.id())))
+                    .thenReturn(List.of(gluten, milk, egg, soy));
+
+            assertThat(service.getByIngredientIds(List.of(butter)).get(butter))
+                    .containsExactly(soy, gluten, milk, egg);
+        }
     }
 
     // ================= replace =================
