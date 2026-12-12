@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.catalog.service.impl;
 
+import com.manhnv.capstonebakerai.recommendation.event.RecommendationDataChangedEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import com.manhnv.capstonebakerai.catalog.enums.VegetarianStatus;
 import com.manhnv.capstonebakerai.catalog.service.CatalogUsageCounter;
 import com.manhnv.capstonebakerai.recipe.service.impl.RecipeCatalogUsageCounter;
@@ -63,6 +65,7 @@ class RecipeCatalogServicesUnitTest {
     private final IngredientAliasRepository aliasRepository = mock(IngredientAliasRepository.class);
     private final IngredientNormalizer normalizer = new IngredientNormalizer();
     private final IngredientAllergenService ingredientAllergenService = mock(IngredientAllergenService.class);
+    private final ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
     private final RecipeToolRepository recipeToolRepository = mock(RecipeToolRepository.class);
     private final RecipeIngredientRepository recipeIngredientRepository = mock(RecipeIngredientRepository.class);
 
@@ -71,7 +74,7 @@ class RecipeCatalogServicesUnitTest {
     private final ToolServiceImpl toolService = new ToolServiceImpl(toolRepository, usageCounter, normalizer);
     private final IngredientServiceImpl ingredientService = new IngredientServiceImpl(ingredientRepository, usageCounter,
             new IngredientAliasService(aliasRepository, ingredientRepository, normalizer), normalizer,
-            ingredientAllergenService);
+            ingredientAllergenService, eventPublisher);
 
     private final Pageable pageable = PageRequest.of(0, 10);
     private final RecipeCategory c1 = RecipeCategory.builder().id(UUID.randomUUID()).name("Bánh ngọt").build();
@@ -661,5 +664,66 @@ class RecipeCatalogServicesUnitTest {
         // missingAllergenInfo wins over the vegetarian filter.
         assertThat(ingredientService.getAll(null, null, null, true, VegetarianStatus.UNKNOWN, pageable).getContent()).hasSize(1);
         verify(ingredientRepository, never()).findByStatusAndVegetarianStatus(any(), any(), any(), any());
+    }
+
+    @Test
+    void CreateIngredient_UTCID14() {
+        // A brand-new ingredient is in no recipe yet: recommendations are left alone.
+        ingredientService.create(ingredientWithVegetarian("Bột hạnh nhân", VegetarianStatus.VEGETARIAN));
+        verify(eventPublisher, never()).publishEvent(any(RecommendationDataChangedEvent.class));
+    }
+
+    // The event names the ingredient; the recommender checks whether a published recipe uses it.
+    private void verifyEventFor(Ingredient ingredient) {
+        verify(eventPublisher).publishEvent(new RecommendationDataChangedEvent(ingredient.getId()));
+    }
+
+    @Test
+    void UpdateIngredient_UTCID09() {
+        // Its vegetarian tag changed: the recommender is told which ingredient (after the commit).
+        i1.setVegetarianStatus(VegetarianStatus.VEGETARIAN);
+        ingredientService.update(i1.getId(), ingredientWithVegetarian("Bột mì", VegetarianStatus.NON_VEGETARIAN));
+        verifyEventFor(i1);
+    }
+
+    @Test
+    void UpdateIngredient_UTCID10() {
+        // Staff saves the form unchanged: same name, tag and allergens, nothing to tell.
+        i1.setVegetarianStatus(VegetarianStatus.VEGETARIAN);
+        when(ingredientAllergenService.getByIngredientId(i1.getId())).thenReturn(List.of(gluten));
+        ingredientService.update(i1.getId(), new IngredientRequest("Bột mì", null, Set.of(gluten.id()), VegetarianStatus.VEGETARIAN));
+        verify(eventPublisher, never()).publishEvent(any(RecommendationDataChangedEvent.class));
+    }
+
+    @Test
+    void UpdateIngredient_UTCID11() {
+        // The tag sent is the one it already has: nothing to tell.
+        i1.setVegetarianStatus(VegetarianStatus.NON_VEGETARIAN);
+        ingredientService.update(i1.getId(), ingredientWithVegetarian("Bột mì", VegetarianStatus.NON_VEGETARIAN));
+        verify(eventPublisher, never()).publishEvent(any(RecommendationDataChangedEvent.class));
+    }
+
+    @Test
+    void UpdateIngredient_UTCID12() {
+        // Allergens count too: a different set is told, and the replace still runs.
+        when(ingredientAllergenService.getByIngredientId(i1.getId())).thenReturn(List.of(gluten));
+        ingredientService.update(i1.getId(), ingredientWithAllergens("Bột mì", Set.of(gluten.id(), milk.id())));
+        verify(ingredientAllergenService).replace(i1.getId(), Set.of(gluten.id(), milk.id()));
+        verifyEventFor(i1);
+    }
+
+    @Test
+    void UpdateIngredient_UTCID13() {
+        // Only the name changed: the recommender shows ingredient names, so it is told.
+        ingredientService.update(i1.getId(), ingredientWithVegetarian("Bột mì đa dụng", null));
+        verifyEventFor(i1);
+    }
+
+    @Test
+    void UpdateIngredient_UTCID14() {
+        // Tag and allergens not sent (both kept) and the same name: nothing to tell, allergens untouched.
+        ingredientService.update(i1.getId(), ingredientWithVegetarian("Bột mì", null));
+        verify(ingredientAllergenService, never()).replace(any(), any());
+        verify(eventPublisher, never()).publishEvent(any(RecommendationDataChangedEvent.class));
     }
 }
