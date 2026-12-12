@@ -1,7 +1,6 @@
 package com.manhnv.capstonebakerai.recipe.service.impl;
 
 import com.manhnv.capstonebakerai.catalog.service.CatalogUsageCounter;
-import com.manhnv.capstonebakerai.recipe.enums.RecipeStatus;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeIngredientRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeToolRepository;
 import lombok.RequiredArgsConstructor;
@@ -24,11 +23,6 @@ public class RecipeCatalogUsageCounter implements CatalogUsageCounter {
     @Override
     public Map<UUID, Long> countIngredientUsage(Collection<UUID> ingredientIds) {
         return toCountMap(recipeIngredientRepository.countByIngredientIds(ingredientIds));
-    }
-
-    @Override
-    public boolean isIngredientInPublishedRecipe(UUID ingredientId) {
-        return recipeIngredientRepository.existsByIngredient_IdAndRecipe_RecipeStatus(ingredientId, RecipeStatus.PUBLISHED);
     }
 
     @Override

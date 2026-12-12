@@ -134,7 +134,7 @@ public class IngredientServiceImpl implements IngredientService {
             ingredientAllergenService.replace(saved.getId(), request.getAllergenIds());
         }
         if (reused) {
-            eventPublisher.publishEvent(new RecommendationDataChangedEvent());
+            eventPublisher.publishEvent(new RecommendationDataChangedEvent(saved.getId()));
         }
         return detailed(saved);
     }
@@ -160,9 +160,10 @@ public class IngredientServiceImpl implements IngredientService {
         }
         boolean recommendedDataChanged = allergensChanged || !Objects.equals(nameBefore, saved.getName())
                 || vegetarianBefore != saved.getVegetarianStatus();
-        // Recommendations read only the name, vegetarian status and allergens of ingredients in published recipes.
-        if (recommendedDataChanged && usageCounter.isIngredientInPublishedRecipe(saved.getId())) {
-            eventPublisher.publishEvent(new RecommendationDataChangedEvent());
+        // Recommendations read only the name, vegetarian status and allergens of an ingredient; whether a published
+        // recipe uses it is checked against the cached catalog when the event arrives.
+        if (recommendedDataChanged) {
+            eventPublisher.publishEvent(new RecommendationDataChangedEvent(saved.getId()));
         }
         return detailed(saved);
     }
@@ -182,7 +183,7 @@ public class IngredientServiceImpl implements IngredientService {
         existing.setStatus(CatalogStatus.PUBLISHED);
         IngredientResponse response = detailed(save(existing));
         if (renamed) {
-            eventPublisher.publishEvent(new RecommendationDataChangedEvent());
+            eventPublisher.publishEvent(new RecommendationDataChangedEvent(existing.getId()));
         }
         return response;
     }

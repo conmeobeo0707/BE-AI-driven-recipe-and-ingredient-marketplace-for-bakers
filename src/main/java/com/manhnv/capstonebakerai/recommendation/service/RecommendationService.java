@@ -149,7 +149,17 @@ public class RecommendationService {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onDataChanged(RecommendationDataChangedEvent event) {
+        if (event.ingredientId() != null && !mayBeRecommended(event.ingredientId())) {
+            return;
+        }
         catalogCache.invalidateAll();
         rankedCache.invalidateAll();
+    }
+
+    // Whether a published recipe uses the ingredient, as the cached catalog says (no database read).
+    // With no catalog cached, ranked lists may still come from an older one: drop them to be safe.
+    private boolean mayBeRecommended(UUID ingredientId) {
+        List<RecipeItem> recipes = catalogCache.getIfPresent(KEY);
+        return recipes == null || recipes.stream().anyMatch(recipe -> recipe.ingredients().containsKey(ingredientId));
     }
 }

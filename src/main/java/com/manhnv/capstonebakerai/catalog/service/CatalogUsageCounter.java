@@ -13,9 +13,6 @@ public interface CatalogUsageCounter {
 
     Map<UUID, Long> countIngredientUsage(Collection<UUID> ingredientIds);
 
-    // True when a published recipe lists the ingredient (what recommendations read).
-    boolean isIngredientInPublishedRecipe(UUID ingredientId);
-
     Map<UUID, Long> countToolUsage(Collection<UUID> toolIds);
 
     Map<UUID, Long> countUnitUsage(Collection<UUID> unitIds);

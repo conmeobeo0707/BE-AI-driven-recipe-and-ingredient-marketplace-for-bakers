@@ -15,6 +15,7 @@ import com.manhnv.capstonebakerai.catalog.service.CatalogItemResolver;
 import com.manhnv.capstonebakerai.recipe.service.RecipeIngredientService;
 import com.manhnv.capstonebakerai.recipe.helper.RecipeStepResourceHelper;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import com.manhnv.capstonebakerai.recommendation.event.RecommendationDataChangedEvent;
 import org.springframework.http.HttpStatus;
@@ -38,7 +39,13 @@ public class RecipeIngredientServiceImpl implements RecipeIngredientService {
     private final RecipeRepository recipeRepository;
     private final CatalogItemResolver catalogItemResolver;
     private final RecipeStepResourceHelper stepResourceHelper;
-    private final ApplicationEventPublisher eventPublisher;
+    // Set by Spring after construction, so the constructor (and the code that calls it) stays as it was.
+    private ApplicationEventPublisher eventPublisher = event -> { };
+
+    @Autowired
+    void setEventPublisher(ApplicationEventPublisher eventPublisher) {
+        this.eventPublisher = eventPublisher;
+    }
 
     @Override
     @Transactional(readOnly = true)

@@ -344,6 +344,60 @@ public class RecommendationDataTest {
         }
     }
 
+    /** Sheet "ReplaceSnapshotRecipes": Snapshot.withRecipes (staff edited the catalog, community data kept). */
+    @Nested
+    class ReplaceSnapshotRecipes {
+
+        private final UUID an = id(1);
+        private final UUID cuong = id(3);
+        private final Snapshot loaded = Snapshot.of(List.of(recipe(id(10), CAKE), recipe(id(11), CAKE)),
+                List.of(view(an, id(10), daysAgo(2)), bookmark(an, id(11), daysAgo(1))),
+                Map.of(an, SkillLevel.BEGINNER), Map.of(), Map.of(), Set.of(cuong), skillFit(), Map.of(), NOW);
+
+        // UTCID01
+        @Test
+        void newCatalog_shouldReplaceRecipesAndKeepEverythingElse() {
+            List<RecipeItem> edited = List.of(recipe(id(12), BREAD), recipe(id(10), CAKE));
+
+            Snapshot current = loaded.withRecipes(edited);
+
+            assertThat(current.recipes()).isEqualTo(edited);
+            assertThat(current.recipesById().keySet()).containsExactly(id(12), id(10));
+            assertThat(current.signals()).isSameAs(loaded.signals());
+            assertThat(current.customers()).isSameAs(loaded.customers());
+            assertThat(current.skillFit()).isSameAs(loaded.skillFit());
+            assertThat(current.loadedAt()).isEqualTo(NOW);
+            // The cached snapshot itself is not changed.
+            assertThat(loaded.recipesById().keySet()).containsExactly(id(10), id(11));
+        }
+
+        // UTCID02
+        @Test
+        void recipeRetaggedNonVegetarian_shouldNoLongerSuitAVegetarian() {
+            RecipeItem before = new RecipeItem(id(10), "Bánh quy sữa", CAKE, "Bánh bông lan", DifficultyEnum.EASY,
+                    NOW, Map.of(), Set.of(), true);
+            RecipeItem after = new RecipeItem(id(10), "Bánh quy sữa", CAKE, "Bánh bông lan", DifficultyEnum.EASY,
+                    NOW, Map.of(), Set.of(), false);
+            Snapshot vegetarian = loaded.withRecipes(List.of(before));
+
+            Snapshot current = vegetarian.withRecipes(List.of(after));
+
+            assertThat(vegetarian.customer(cuong).canEat(vegetarian.recipesById().get(id(10)))).isTrue();
+            assertThat(current.customer(cuong).canEat(current.recipesById().get(id(10)))).isFalse();
+        }
+
+        // UTCID03
+        @Test
+        void nothingPublishedAnyMore_shouldGiveNoRecipesButKeepCustomers() {
+            Snapshot current = loaded.withRecipes(List.of());
+
+            assertThat(current.recipes()).isEmpty();
+            assertThat(current.recipesById()).isEmpty();
+            assertThat(current.customers()).containsOnlyKeys(an, cuong);
+            assertThat(current.customer(an).signals()).hasSize(2);
+        }
+    }
+
     /** Sheet "LookupSkillFit": Snapshot.fit. */
     @Nested
     class LookupSkillFit {
