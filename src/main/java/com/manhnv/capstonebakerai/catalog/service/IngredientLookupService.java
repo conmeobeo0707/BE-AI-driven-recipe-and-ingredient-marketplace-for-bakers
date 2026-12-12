@@ -1,6 +1,7 @@
 package com.manhnv.capstonebakerai.catalog.service;
 
 import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.common.helper.VietnameseOrder;
 import com.manhnv.capstonebakerai.catalog.dto.response.IngredientCandidate;
 import com.manhnv.capstonebakerai.catalog.dto.response.IngredientCandidate.MatchType;
 import com.manhnv.capstonebakerai.catalog.exception.IngredientAliasErrorCode;
@@ -23,8 +24,8 @@ public class IngredientLookupService {
     private static final Comparator<IngredientCandidate> ORDER = Comparator
             .comparing(IngredientCandidate::matchType)
             .thenComparing(IngredientCandidate::similarity, Comparator.reverseOrder())
-            .thenComparing(IngredientCandidate::ingredientName, String.CASE_INSENSITIVE_ORDER)
-            .thenComparing(IngredientCandidate::matchedName, String.CASE_INSENSITIVE_ORDER)
+            .thenComparing(IngredientCandidate::ingredientName, VietnameseOrder.NAME)
+            .thenComparing(IngredientCandidate::matchedName, VietnameseOrder.NAME)
             .thenComparing(IngredientCandidate::ingredientId);
 
     private final IngredientRepository ingredientRepository;

@@ -170,8 +170,8 @@ public class RecipeSuggestionServiceImplTest {
         RecipeSuggestionItem sponge = response.recipes().get(1);
         assertThat(sponge.matchedIngredientCount()).isEqualTo(3);
         assertThat(sponge.totalIngredientCount()).isEqualTo(4);
-        // Names are sorted with String.CASE_INSENSITIVE_ORDER (Unicode order), so "Đ" comes after "T".
-        assertThat(sponge.matchedIngredients()).containsExactly("Bột mì", "Trứng gà", "Đường");
+        // Names follow the Vietnamese alphabet, so "Đ" comes right after "D", before "T".
+        assertThat(sponge.matchedIngredients()).containsExactly("Bột mì", "Đường", "Trứng gà");
         assertThat(sponge.missingIngredients()).containsExactly("Bơ");
         assertThat(response.warnings()).containsExactly(COVERAGE_WARNING);
 
