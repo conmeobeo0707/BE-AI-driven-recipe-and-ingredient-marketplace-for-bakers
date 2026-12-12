@@ -1,6 +1,7 @@
 package com.manhnv.capstonebakerai.allergen.service;
 
 import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.common.helper.VietnameseOrder;
 import com.manhnv.capstonebakerai.allergen.dto.AllergenResponse;
 import com.manhnv.capstonebakerai.allergen.dto.SaveAllergenRequest;
 import com.manhnv.capstonebakerai.allergen.entity.Allergen;
@@ -123,7 +124,7 @@ public class AllergenServiceImpl implements AllergenService {
 
     private List<AllergenResponse> toResponses(List<Allergen> allergens) {
         return allergens.stream()
-                .sorted(Comparator.comparing(Allergen::getName, String.CASE_INSENSITIVE_ORDER))
+                .sorted(Comparator.comparing(Allergen::getName, VietnameseOrder.NAME))
                 .map(this::toResponse)
                 .toList();
     }

@@ -10,6 +10,7 @@ import com.manhnv.capstonebakerai.catalog.repository.IngredientRepository;
 import com.manhnv.capstonebakerai.catalog.repository.MeasurementUnitRepository;
 import com.manhnv.capstonebakerai.catalog.service.UnitConverter;
 import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.common.helper.VietnameseOrder;
 import com.manhnv.capstonebakerai.common.security.SecurityUtils;
 import com.manhnv.capstonebakerai.customer.entity.Customer;
 import com.manhnv.capstonebakerai.customer.exception.CustomerErrorCode;
@@ -234,7 +235,7 @@ public class RecipeSuggestionServiceImpl implements RecipeSuggestionService {
                 .sorted(Comparator.comparing(Candidate::item, Comparator.comparingDouble(RecipeSuggestionItem::fulfillment).reversed()
                         .thenComparing(Comparator.comparingDouble(RecipeSuggestionItem::coverage).reversed())
                         .thenComparing(RecipeSuggestionItem::matchedIngredientCount, Comparator.reverseOrder())
-                        .thenComparing(RecipeSuggestionItem::title, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))
+                        .thenComparing(RecipeSuggestionItem::title, Comparator.nullsLast(VietnameseOrder.NAME))
                         .thenComparing(RecipeSuggestionItem::recipeId)))
                 .limit(limit).toList();
     }
@@ -272,9 +273,9 @@ public class RecipeSuggestionServiceImpl implements RecipeSuggestionService {
                 lowestRatio = lowestRatio == null ? checked.ratio() : lowestRatio.min(checked.ratio());
             }
         }
-        matched.sort(String.CASE_INSENSITIVE_ORDER);
-        missing.sort(String.CASE_INSENSITIVE_ORDER);
-        checks.sort(Comparator.comparing(IngredientCheck::ingredientName, Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)));
+        matched.sort(VietnameseOrder.NAME);
+        missing.sort(VietnameseOrder.NAME);
+        checks.sort(Comparator.comparing(IngredientCheck::ingredientName, Comparator.nullsLast(VietnameseOrder.NAME)));
         int total = ingredients.size();
         if (!missing.isEmpty()) {
             // The recipe cannot be made at all until the missing ingredients are bought: no batch count.

@@ -5,6 +5,7 @@ import com.manhnv.capstonebakerai.allergen.entity.IngredientAllergen;
 import com.manhnv.capstonebakerai.allergen.exception.AllergenErrorCode;
 import com.manhnv.capstonebakerai.allergen.repository.IngredientAllergenRepository;
 import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.common.helper.VietnameseOrder;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -49,7 +50,7 @@ public class IngredientAllergenServiceImpl implements IngredientAllergenService 
         Map<UUID, List<AllergenResponse>> result = new HashMap<>();
         idsByIngredient.forEach((ingredientId, ids) -> result.put(ingredientId, allergens.values().stream()
                 .filter(allergen -> ids.contains(allergen.id()))
-                .sorted(Comparator.comparing(AllergenResponse::name, String.CASE_INSENSITIVE_ORDER))
+                .sorted(Comparator.comparing(AllergenResponse::name, VietnameseOrder.NAME))
                 .toList()));
         return result;
     }
