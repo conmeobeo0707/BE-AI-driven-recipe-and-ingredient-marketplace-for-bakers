@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.recipe.service.impl;
 
+import com.manhnv.capstonebakerai.recommendation.event.RecommendationDataChangedEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.common.exception.ErrorCode;
 import com.manhnv.capstonebakerai.recipe.dto.request.RecipeIngredientRequest;
@@ -53,6 +55,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -72,8 +75,9 @@ class RecipeResourceServicesUnitTest {
     private final RecipeStepResourceHelper helper = new RecipeStepResourceHelper(stepIngredientRepository, stepToolRepository,
             recipeIngredientRepository, recipeToolRepository);
 
+    private final ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
     private final RecipeIngredientServiceImpl ingredientService = new RecipeIngredientServiceImpl(recipeIngredientRepository,
-            recipeRepository, catalogItemResolver, helper);
+            recipeRepository, catalogItemResolver, helper, eventPublisher);
     private final RecipeToolServiceImpl toolService = new RecipeToolServiceImpl(recipeToolRepository, recipeRepository, catalogItemResolver, helper);
     private final RecipeStepIngredientServiceImpl stepIngredientService = new RecipeStepIngredientServiceImpl(stepIngredientRepository, stepRepository, helper);
     private final RecipeStepToolServiceImpl stepToolService = new RecipeStepToolServiceImpl(stepToolRepository, stepRepository, helper);
@@ -743,5 +747,35 @@ class RecipeResourceServicesUnitTest {
     @Test
     void DeleteStepTool_UTCID02() {
         assertCode(() -> stepToolService.delete(UUID.randomUUID()), RecipeErrorCode.RECIPE_STEP_TOOL_NOT_FOUND);
+    }
+
+    // ---------- recommendations follow the ingredients of published recipes ----------
+
+    @Test
+    void RecipeIngredient_PublishedRecipeChangesRebuildRecommendations() {
+        recipe.setRecipeStatus(RecipeStatus.PUBLISHED);
+        ingredientService.create(new RecipeIngredientRequest(recipe.getId(), flour.getId(), new BigDecimal("200"), gram.getId(), null));
+        ingredientService.update(flourLink.getId(), new RecipeIngredientRequest(recipe.getId(), flour.getId(),
+                new BigDecimal("250"), gram.getId(), null));
+        ingredientService.delete(sugarLink.getId());
+        verify(eventPublisher, times(3)).publishEvent(any(RecommendationDataChangedEvent.class));
+    }
+
+    @Test
+    void RecipeIngredient_MovedOutOfAPublishedRecipeRebuildsRecommendations() {
+        // The line leaves a published recipe for a draft one: the published recipe changed.
+        recipe.setRecipeStatus(RecipeStatus.PUBLISHED);
+        recipe2.setRecipeStatus(RecipeStatus.DRAFT);
+        ingredientService.update(sugarLink.getId(), new RecipeIngredientRequest(recipe2.getId(), sugar.getId(),
+                new BigDecimal("50"), gram.getId(), null));
+        verify(eventPublisher).publishEvent(any(RecommendationDataChangedEvent.class));
+    }
+
+    @Test
+    void RecipeIngredient_DraftRecipeChangesLeaveRecommendationsAlone() {
+        recipe.setRecipeStatus(RecipeStatus.DRAFT);
+        ingredientService.create(new RecipeIngredientRequest(recipe.getId(), flour.getId(), new BigDecimal("200"), gram.getId(), null));
+        ingredientService.delete(sugarLink.getId());
+        verify(eventPublisher, never()).publishEvent(any(RecommendationDataChangedEvent.class));
     }
 }

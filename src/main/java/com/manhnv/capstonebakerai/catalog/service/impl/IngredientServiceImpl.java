@@ -20,6 +20,8 @@ import com.manhnv.capstonebakerai.catalog.service.CatalogUsageCounter;
 import com.manhnv.capstonebakerai.catalog.service.IngredientService;
 import com.manhnv.capstonebakerai.catalog.exception.IngredientAliasErrorCode;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
+import com.manhnv.capstonebakerai.recommendation.event.RecommendationDataChangedEvent;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -30,7 +32,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -41,6 +46,7 @@ public class IngredientServiceImpl implements IngredientService {
     private final IngredientAliasService aliasService;
     private final IngredientNormalizer normalizer;
     private final IngredientAllergenService ingredientAllergenService;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Override
     @Transactional(readOnly = true)
@@ -112,6 +118,8 @@ public class IngredientServiceImpl implements IngredientService {
                     return existing;
                 })
                 .orElseGet(() -> IngredientMapper.toEntity(request));
+        // An AI-generated ingredient reused here may already be in published recipes.
+        boolean reused = entity.getId() != null;
         aliasService.ensureIngredientNameAvailable(normalized, entity.getId());
         entity.setName(name);
         entity.setStatus(CatalogStatus.PUBLISHED);
@@ -125,6 +133,9 @@ public class IngredientServiceImpl implements IngredientService {
         if (request.getAllergenIds() != null) {
             ingredientAllergenService.replace(saved.getId(), request.getAllergenIds());
         }
+        if (reused) {
+            eventPublisher.publishEvent(new RecommendationDataChangedEvent());
+        }
         return detailed(saved);
     }
 
@@ -133,13 +144,25 @@ public class IngredientServiceImpl implements IngredientService {
     public IngredientResponse update(UUID id, IngredientRequest request) {
         aliasService.lockNameRegistry();
         Ingredient existing = find(id);
+        String nameBefore = existing.getName();
+        VegetarianStatus vegetarianBefore = existing.getVegetarianStatus();
         rename(existing, aliasService.validName(request.getName()));
         if (request.getVegetarianStatus() != null) {
             existing.setVegetarianStatus(request.getVegetarianStatus());
         }
         Ingredient saved = save(existing);
+        boolean allergensChanged = false;
         if (request.getAllergenIds() != null) {
+            Set<UUID> allergensBefore = ingredientAllergenService.getByIngredientId(saved.getId()).stream()
+                    .map(AllergenResponse::id).collect(Collectors.toSet());
+            allergensChanged = !allergensBefore.equals(request.getAllergenIds());
             ingredientAllergenService.replace(saved.getId(), request.getAllergenIds());
+        }
+        boolean recommendedDataChanged = allergensChanged || !Objects.equals(nameBefore, saved.getName())
+                || vegetarianBefore != saved.getVegetarianStatus();
+        // Recommendations read only the name, vegetarian status and allergens of ingredients in published recipes.
+        if (recommendedDataChanged && usageCounter.isIngredientInPublishedRecipe(saved.getId())) {
+            eventPublisher.publishEvent(new RecommendationDataChangedEvent());
         }
         return detailed(saved);
     }
@@ -152,11 +175,16 @@ public class IngredientServiceImpl implements IngredientService {
         if (existing.getStatus() == CatalogStatus.PUBLISHED) {
             throw new AppException(RecipeCatalogErrorCode.ALREADY_PUBLISHED);
         }
-        if (request != null && request.getName() != null && !request.getName().isBlank()) {
+        boolean renamed = request != null && request.getName() != null && !request.getName().isBlank();
+        if (renamed) {
             rename(existing, aliasService.validName(request.getName()));
         }
         existing.setStatus(CatalogStatus.PUBLISHED);
-        return detailed(save(existing));
+        IngredientResponse response = detailed(save(existing));
+        if (renamed) {
+            eventPublisher.publishEvent(new RecommendationDataChangedEvent());
+        }
+        return response;
     }
 
     @Override

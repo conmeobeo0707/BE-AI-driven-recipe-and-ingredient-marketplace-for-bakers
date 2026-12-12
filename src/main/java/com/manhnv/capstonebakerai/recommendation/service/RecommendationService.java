@@ -13,11 +13,13 @@ import com.manhnv.capstonebakerai.recommendation.config.RecommendationProperties
 import com.manhnv.capstonebakerai.recommendation.dto.RecipeRecommendationResponse;
 import com.manhnv.capstonebakerai.recommendation.engine.CommunityStats;
 import com.manhnv.capstonebakerai.recommendation.engine.RecommendationData.CustomerData;
+import com.manhnv.capstonebakerai.recommendation.engine.RecommendationData.RecipeItem;
 import com.manhnv.capstonebakerai.recommendation.engine.RecommendationData.ScoredRecipe;
 import com.manhnv.capstonebakerai.recommendation.engine.RecommendationData.Snapshot;
 import com.manhnv.capstonebakerai.recommendation.engine.RecommendationData.Weights;
 import com.manhnv.capstonebakerai.recommendation.engine.Scorer;
 import com.manhnv.capstonebakerai.recommendation.event.CustomerProfileChangedEvent;
+import com.manhnv.capstonebakerai.recommendation.event.RecommendationDataChangedEvent;
 import com.manhnv.capstonebakerai.recommendation.event.RecipeInteractionDeletedEvent;
 import com.manhnv.capstonebakerai.recommendation.event.RecipeInteractionRecordedEvent;
 import com.manhnv.capstonebakerai.recommendation.knowledge.entity.RecommendationModel;
@@ -37,8 +39,10 @@ import java.util.stream.Collectors;
 
 // Recommendations for the logged-in customer.
 //
-// Two in-memory caches (5 minutes each):
-// - the shared snapshot (recipes, everyone's signals, knowledge base) + community statistics;
+// Three in-memory caches (5 minutes each):
+// - community: everyone's signals, customers, knowledge base + community statistics (the heavy load);
+// - catalog: the published recipes with their ingredients, allergens and vegetarian flag (light), dropped as soon as
+//   staff changes an ingredient or a published recipe, so the heavy community part is not read again for that;
 // - each customer's ranked list, dropped as soon as that customer views, bookmarks, rates or edits their profile.
 @Service
 @RequiredArgsConstructor
@@ -54,7 +58,9 @@ public class RecommendationService {
     private final RecommendationProperties properties;
     private final Scorer scorer;
 
-    private final Cache<String, Shared> sharedCache = Caffeine.newBuilder().maximumSize(1).expireAfterWrite(CACHE_TIME).build();
+    private static final String KEY = "shared";
+    private final Cache<String, Shared> communityCache = Caffeine.newBuilder().maximumSize(1).expireAfterWrite(CACHE_TIME).build();
+    private final Cache<String, List<RecipeItem>> catalogCache = Caffeine.newBuilder().maximumSize(1).expireAfterWrite(CACHE_TIME).build();
     private final Cache<UUID, Ranked> rankedCache = Caffeine.newBuilder().maximumSize(10_000).expireAfterWrite(CACHE_TIME).build();
 
     private record Shared(Snapshot snapshot, CommunityStats stats) {
@@ -95,10 +101,15 @@ public class RecommendationService {
     }
 
     private Shared shared() {
-        return sharedCache.get("shared", key -> {
+        Shared community = communityCache.get(KEY, key -> {
             Snapshot snapshot = dataLoader.loadSnapshot();
+            catalogCache.put(KEY, snapshot.recipes());   // the full load already read a fresh catalog
             return new Shared(snapshot, CommunityStats.compute(snapshot, snapshot.loadedAt()));
         });
+        List<RecipeItem> recipes = catalogCache.get(KEY, key -> dataLoader.loadCatalog());
+        // Recipes always come from the catalog cache; the statistics may be up to 5 minutes older than an edit.
+        return community.snapshot().recipes() == recipes ? community
+                : new Shared(community.snapshot().withRecipes(recipes), community.stats());
     }
 
     // Community statistics currently used for scoring (for the admin knowledge view).
@@ -112,7 +123,8 @@ public class RecommendationService {
 
     // A new model was activated: rebuild everything.
     public void clearAll() {
-        sharedCache.invalidateAll();
+        communityCache.invalidateAll();
+        catalogCache.invalidateAll();
         rankedCache.invalidateAll();
     }
 
@@ -131,5 +143,13 @@ public class RecommendationService {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onProfileChanged(CustomerProfileChangedEvent event) {
         rankedCache.invalidate(event.customerId());
+    }
+
+    // ---------- staff changed an ingredient or a published recipe: reload the catalog, rerank everyone ----------
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onDataChanged(RecommendationDataChangedEvent event) {
+        catalogCache.invalidateAll();
+        rankedCache.invalidateAll();
     }
 }

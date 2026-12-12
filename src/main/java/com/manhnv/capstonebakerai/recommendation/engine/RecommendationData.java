@@ -151,6 +151,13 @@ public final class RecommendationData {
             return new Snapshot(List.copyOf(recipes), byId, List.copyOf(sorted), customers, skillFit, hobbyNames, loadedAt);
         }
 
+        // The same signals and customers with a newer list of published recipes (staff edited the catalog).
+        public Snapshot withRecipes(List<RecipeItem> current) {
+            Map<UUID, RecipeItem> byId = new LinkedHashMap<>();
+            current.forEach(recipe -> byId.put(recipe.id(), recipe));
+            return new Snapshot(List.copyOf(current), byId, signals, customers, skillFit, hobbyNames, loadedAt);
+        }
+
         public CustomerData customer(UUID id) {
             return customers.getOrDefault(id, new CustomerData(id, null, Set.of(), List.of()));
         }

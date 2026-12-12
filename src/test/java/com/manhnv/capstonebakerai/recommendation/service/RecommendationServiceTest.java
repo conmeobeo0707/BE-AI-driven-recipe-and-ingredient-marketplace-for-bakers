@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.recommendation.service;
 
+import com.manhnv.capstonebakerai.recommendation.event.RecommendationDataChangedEvent;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.customer.entity.Customer;
 import com.manhnv.capstonebakerai.customer.exception.CustomerErrorCode;
@@ -296,6 +297,77 @@ public class RecommendationServiceTest {
 
             assertThat(service.recommend(userId, 3).recommId()).isEqualTo(before);
             verify(dataLoader, times(1)).loadCustomer(customerId);
+        }
+    }
+
+    /** Sheet "OnRecommendationDataChanged": onDataChanged. */
+    @Nested
+    class OnRecommendationDataChanged {
+
+        // UTCID01
+        @Test
+        void listsCached_shouldReloadOnlyTheCatalogAndRerankEveryCustomer() {
+            listReady();
+            UUID otherUser = UUID.randomUUID();
+            customerExists(otherUser, id(2));
+            String mine = service.recommend(userId, 3).recommId();
+            String theirs = service.recommend(otherUser, 3).recommId();
+
+            service.onDataChanged(new RecommendationDataChangedEvent());
+
+            assertThat(service.recommend(userId, 3).recommId()).isNotEqualTo(mine);
+            assertThat(service.recommend(otherUser, 3).recommId()).isNotEqualTo(theirs);
+            // The heavy community load (everyone's signals) is not read again; only the catalog is.
+            verify(dataLoader, times(1)).loadSnapshot();
+            verify(dataLoader, times(1)).loadCatalog();
+        }
+
+        // UTCID02
+        @Test
+        void nothingCached_shouldLoadOnceOnTheNextRequest() {
+            listReady();
+
+            service.onDataChanged(new RecommendationDataChangedEvent());
+            service.recommend(userId, 3);
+
+            // The full load brings a fresh catalog with it: no second read.
+            verify(dataLoader, times(1)).loadSnapshot();
+            verify(dataLoader, never()).loadCatalog();
+        }
+
+        // UTCID03
+        @Test
+        void catalogEdited_shouldServeTheNewRecipesAndKeepTheCommunityStats() {
+            Snapshot loaded = snapshot(List.of(recipe(r1, CAKE)), List.of(rating(id(2), r1, 5, daysAgo(1))));
+            when(dataLoader.loadSnapshot()).thenReturn(loaded);
+            var stats = service.currentStats();
+            List<RecipeItem> edited = List.of(recipe(r1, CAKE), recipe(r2, CAKE));
+            when(dataLoader.loadCatalog()).thenReturn(edited);
+
+            service.onDataChanged(new RecommendationDataChangedEvent());
+
+            Snapshot current = service.currentSnapshot();
+            assertThat(current.recipes()).isEqualTo(edited);
+            assertThat(current.recipesById()).containsOnlyKeys(r1, r2);
+            assertThat(current.signals()).isEqualTo(loaded.signals());
+            assertThat(current.customers()).isEqualTo(loaded.customers());
+            assertThat(service.currentStats()).isSameAs(stats);
+            verify(dataLoader, times(1)).loadSnapshot();
+            verify(dataLoader, times(1)).loadCatalog();
+        }
+
+        // UTCID04
+        @Test
+        void clearAllAfterAnEdit_shouldReloadEverything() {
+            when(dataLoader.loadSnapshot()).thenReturn(snapshot(List.of(recipe(r1, CAKE)), List.of()));
+            service.currentSnapshot();
+            service.onDataChanged(new RecommendationDataChangedEvent());
+
+            service.clearAll();
+            service.currentSnapshot();
+
+            verify(dataLoader, times(2)).loadSnapshot();
+            verify(dataLoader, never()).loadCatalog();
         }
     }
 

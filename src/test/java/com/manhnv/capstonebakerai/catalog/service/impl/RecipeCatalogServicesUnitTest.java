@@ -1,7 +1,10 @@
 package com.manhnv.capstonebakerai.catalog.service.impl;
 
+import com.manhnv.capstonebakerai.recommendation.event.RecommendationDataChangedEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import com.manhnv.capstonebakerai.catalog.enums.VegetarianStatus;
 import com.manhnv.capstonebakerai.catalog.service.CatalogUsageCounter;
+import com.manhnv.capstonebakerai.recipe.enums.RecipeStatus;
 import com.manhnv.capstonebakerai.recipe.service.impl.RecipeCatalogUsageCounter;
 import com.manhnv.capstonebakerai.allergen.dto.AllergenResponse;
 import com.manhnv.capstonebakerai.allergen.exception.AllergenErrorCode;
@@ -63,6 +66,7 @@ class RecipeCatalogServicesUnitTest {
     private final IngredientAliasRepository aliasRepository = mock(IngredientAliasRepository.class);
     private final IngredientNormalizer normalizer = new IngredientNormalizer();
     private final IngredientAllergenService ingredientAllergenService = mock(IngredientAllergenService.class);
+    private final ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
     private final RecipeToolRepository recipeToolRepository = mock(RecipeToolRepository.class);
     private final RecipeIngredientRepository recipeIngredientRepository = mock(RecipeIngredientRepository.class);
 
@@ -71,7 +75,7 @@ class RecipeCatalogServicesUnitTest {
     private final ToolServiceImpl toolService = new ToolServiceImpl(toolRepository, usageCounter, normalizer);
     private final IngredientServiceImpl ingredientService = new IngredientServiceImpl(ingredientRepository, usageCounter,
             new IngredientAliasService(aliasRepository, ingredientRepository, normalizer), normalizer,
-            ingredientAllergenService);
+            ingredientAllergenService, eventPublisher);
 
     private final Pageable pageable = PageRequest.of(0, 10);
     private final RecipeCategory c1 = RecipeCategory.builder().id(UUID.randomUUID()).name("Bánh ngọt").build();
@@ -661,5 +665,55 @@ class RecipeCatalogServicesUnitTest {
         // missingAllergenInfo wins over the vegetarian filter.
         assertThat(ingredientService.getAll(null, null, null, true, VegetarianStatus.UNKNOWN, pageable).getContent()).hasSize(1);
         verify(ingredientRepository, never()).findByStatusAndVegetarianStatus(any(), any(), any(), any());
+    }
+
+    @Test
+    void CreateIngredient_UTCID14() {
+        // A brand-new ingredient is in no recipe yet: recommendations are left alone.
+        ingredientService.create(ingredientWithVegetarian("Bột hạnh nhân", VegetarianStatus.VEGETARIAN));
+        verify(eventPublisher, never()).publishEvent(any(RecommendationDataChangedEvent.class));
+    }
+
+    private void usedByPublishedRecipe(Ingredient ingredient, boolean used) {
+        when(recipeIngredientRepository.existsByIngredient_IdAndRecipe_RecipeStatus(ingredient.getId(), RecipeStatus.PUBLISHED))
+                .thenReturn(used);
+    }
+
+    @Test
+    void UpdateIngredient_UTCID09() {
+        // A published recipe uses it and its tag changed: recommendations rebuild (after the commit).
+        i1.setVegetarianStatus(VegetarianStatus.VEGETARIAN);
+        usedByPublishedRecipe(i1, true);
+        ingredientService.update(i1.getId(), ingredientWithVegetarian("Bột mì", VegetarianStatus.NON_VEGETARIAN));
+        verify(eventPublisher).publishEvent(any(RecommendationDataChangedEvent.class));
+    }
+
+    @Test
+    void UpdateIngredient_UTCID10() {
+        // Staff saves the form unchanged: same name, tag and allergens, nothing to rebuild.
+        i1.setVegetarianStatus(VegetarianStatus.VEGETARIAN);
+        usedByPublishedRecipe(i1, true);
+        when(ingredientAllergenService.getByIngredientId(i1.getId())).thenReturn(List.of(gluten));
+        ingredientService.update(i1.getId(), new IngredientRequest("Bột mì", null, Set.of(gluten.id()), VegetarianStatus.VEGETARIAN));
+        verify(eventPublisher, never()).publishEvent(any(RecommendationDataChangedEvent.class));
+    }
+
+    @Test
+    void UpdateIngredient_UTCID11() {
+        // No published recipe uses it: recommendations never read it, so a changed tag leaves them alone.
+        i1.setVegetarianStatus(VegetarianStatus.VEGETARIAN);
+        usedByPublishedRecipe(i1, false);
+        ingredientService.update(i1.getId(), ingredientWithVegetarian("Bột mì", VegetarianStatus.NON_VEGETARIAN));
+        verify(eventPublisher, never()).publishEvent(any(RecommendationDataChangedEvent.class));
+    }
+
+    @Test
+    void UpdateIngredient_UTCID12() {
+        // Allergens count too: a different set rebuilds, and the replace still runs.
+        usedByPublishedRecipe(i1, true);
+        when(ingredientAllergenService.getByIngredientId(i1.getId())).thenReturn(List.of(gluten));
+        ingredientService.update(i1.getId(), ingredientWithAllergens("Bột mì", Set.of(gluten.id(), milk.id())));
+        verify(ingredientAllergenService).replace(i1.getId(), Set.of(gluten.id(), milk.id()));
+        verify(eventPublisher).publishEvent(any(RecommendationDataChangedEvent.class));
     }
 }
