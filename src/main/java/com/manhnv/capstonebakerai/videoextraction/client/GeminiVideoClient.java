@@ -88,7 +88,7 @@ public class GeminiVideoClient {
                     return new AppException(RecipeVideoExtractionErrorCode.AI_UNAVAILABLE);
                 });
 
-        HttpRequest upload = baseRequest(URI.create(uploadUrl), Duration.ofMinutes(3))
+        HttpRequest upload = baseRequest(URI.create(uploadUrl), Duration.ofMinutes(5))
                 .header("X-Goog-Upload-Offset", "0")
                 .header("X-Goog-Upload-Command", "upload, finalize")
                 .POST(HttpRequest.BodyPublishers.ofByteArray(video))

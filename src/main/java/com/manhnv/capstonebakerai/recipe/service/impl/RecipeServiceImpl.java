@@ -10,6 +10,7 @@ import com.manhnv.capstonebakerai.recipe.helper.RecipeDeletionHelper;
 import com.manhnv.capstonebakerai.recipe.helper.RecipeMediaHelper;
 import com.manhnv.capstonebakerai.recipe.helper.RecipeStepDurationHelper;
 import com.manhnv.capstonebakerai.recipe.helper.RecipeStepResourceHelper;
+import com.manhnv.capstonebakerai.recipe.helper.RecipeUnitConversionHelper;
 import com.manhnv.capstonebakerai.user.entity.User;
 import com.manhnv.capstonebakerai.user.repository.UserRepository;
 import com.manhnv.capstonebakerai.recipe.dto.request.IngredientEmbeddedRequest;
@@ -87,6 +88,7 @@ public class RecipeServiceImpl implements RecipeService {
     private final RecipeAllergenService recipeAllergenService;
     private final RecipeDietService recipeDietService;
     private final ApplicationEventPublisher eventPublisher;
+    private final RecipeUnitConversionHelper unitConversionHelper;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -194,6 +196,8 @@ public class RecipeServiceImpl implements RecipeService {
                 .map(RecipeStepEmbeddedRequest::getStepNumber)
                 .toList());
         durationHelper.validateEmbeddedSteps(request.getPrepTimeMinutes(), request.getCookTimeMinutes(), request.getSteps());
+        // Steps may use another unit (5 g against a 1 kg line): bring them into the recipe line's unit first.
+        unitConversionHelper.convertStepUnitsToRecipeUnits(request.getIngredients(), request.getSteps());
         stepResourceHelper.validateEmbeddedRecipe(request.getIngredients(), request.getTools(), request.getSteps());
 
         List<UUID> requestedMediaIdList = collectRequestedMediaIds(request);
@@ -277,6 +281,7 @@ public class RecipeServiceImpl implements RecipeService {
                 .map(RecipeStepEmbeddedRequest::getStepNumber)
                 .toList());
         durationHelper.validateEmbeddedSteps(request.getPrepTimeMinutes(), request.getCookTimeMinutes(), steps);
+        unitConversionHelper.convertStepUnitsToRecipeUnits(ingredients, steps);
         stepResourceHelper.validateEmbeddedRecipe(ingredients, tools, steps);
 
         List<RecipeStep> existingSteps = recipeStepRepository.findByRecipe_IdOrderByStepNumberAsc(recipeId);

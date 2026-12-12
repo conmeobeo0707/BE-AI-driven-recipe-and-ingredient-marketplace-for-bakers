@@ -111,12 +111,14 @@ public class GroqIngredientVisionClientTest {
 
     // UTCID08
     @Test
-    void parseResponse_moreThanTwoDecimals_shouldRoundAndDropAmountsThatRoundToZero() {
+    void parseResponse_moreThanThreeDecimals_shouldRoundAndDropAmountsThatRoundToZero() {
         List<DetectedIngredient> result = client.parseResponse(envelope("""
-                {"ingredients":[{"name":"salt","quantity":0.336,"unit":"kg"},{"name":"yeast","quantity":0.004,"unit":"kg"}]}"""));
+                {"ingredients":[{"name":"salt","quantity":0.3336,"unit":"kg"},{"name":"yeast","quantity":0.0004,"unit":"kg"},\
+                {"name":"sugar","quantity":0.005,"unit":"kg"}]}"""));
 
-        assertThat(result.get(0).quantity()).isEqualByComparingTo("0.34");
+        assertThat(result.get(0).quantity()).isEqualByComparingTo("0.334");
         assertThat(result.get(1).quantity()).isNull();
+        assertThat(result.get(2).quantity()).isEqualByComparingTo("0.005");
     }
 
     // UTCID09

@@ -54,6 +54,29 @@ public final class RecipeStepErrors {
                 "ingredientId", ingredientId, "total", total, "recipeQuantity", recipeQuantity);
     }
 
+    public static AppException stepUnitNotConvertible(UUID ingredientId, Integer stepNumber,
+                                                      String stepUnit, String recipeUnit) {
+        return error(RecipeErrorCode.STEP_UNIT_NOT_CONVERTIBLE,
+                "Unit " + unitLabel(stepUnit) + " in step " + stepNumber + " cannot be converted to the recipe unit "
+                        + unitLabel(recipeUnit) + " of this ingredient. Only g/kg/mg/oz/lb, ml/l/fl oz/spoons, "
+                        + "or the same count unit can be converted; g and ml are not",
+                "ingredientId", ingredientId, "stepNumber", stepNumber, "stepUnit", stepUnit, "recipeUnit", recipeUnit);
+    }
+
+    public static AppException stepQuantityTooSmallForUnit(UUID ingredientId, Integer stepNumber, BigDecimal quantity,
+                                                           String stepUnit, String recipeUnit, BigDecimal converted) {
+        return error(RecipeErrorCode.STEP_QUANTITY_TOO_SMALL_FOR_UNIT,
+                "Quantity " + quantity.toPlainString() + " " + stepUnit + " in step " + stepNumber
+                        + " is too small for the recipe unit " + recipeUnit + " (" + converted.toPlainString() + " "
+                        + recipeUnit + " has more than 3 decimals); use " + stepUnit + " for this ingredient in the recipe",
+                "ingredientId", ingredientId, "stepNumber", stepNumber, "quantity", quantity,
+                "stepUnit", stepUnit, "recipeUnit", recipeUnit, "convertedQuantity", converted);
+    }
+
+    private static String unitLabel(String unit) {
+        return unit == null ? "(no unit)" : unit;
+    }
+
     public static AppException durationMismatch(String field, RecipeStepType stepType, Integer recipeMinutes,
                                                 int stepsTotalMinutes, List<Integer> stepNumbers) {
         return error(RecipeErrorCode.STEP_DURATION_MISMATCH,

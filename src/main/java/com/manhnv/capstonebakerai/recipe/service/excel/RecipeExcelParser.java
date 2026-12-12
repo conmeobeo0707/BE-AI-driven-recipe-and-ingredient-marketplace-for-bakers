@@ -23,12 +23,16 @@ import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.util.CellReference;
 import org.springframework.stereotype.Component;
+import lombok.RequiredArgsConstructor;
+import com.manhnv.capstonebakerai.catalog.service.UnitConverter;
+import com.manhnv.capstonebakerai.recipe.helper.RecipeUnitConversionHelper;
 
 import java.math.BigDecimal;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -42,7 +46,10 @@ import java.util.stream.Collectors;
 import static com.manhnv.capstonebakerai.recipe.service.excel.RecipeSheetLayout.*;
 
 @Component
+@RequiredArgsConstructor
 public class RecipeExcelParser {
+
+    private final RecipeUnitConversionHelper unitConversionHelper;
 
     public ParseResult parse(Workbook workbook, RecipeImportMasterData masterData) {
         List<ImportError> errors = new ArrayList<>();
@@ -67,7 +74,7 @@ public class RecipeExcelParser {
         FormulaEvaluator evaluator = workbook.getCreationHelper().createFormulaEvaluator();
         DataFormatter formatter = new DataFormatter();
         for (Sheet sheet : recipeSheets) {
-            new SheetParser(sheet, masterData, evaluator, formatter, errors).parse().ifPresent(recipes::add);
+            new SheetParser(sheet, masterData, evaluator, formatter, errors, unitConversionHelper).parse().ifPresent(recipes::add);
         }
         return new ParseResult(recipes, errors);
     }
@@ -82,15 +89,17 @@ public class RecipeExcelParser {
         private final FormulaEvaluator evaluator;
         private final DataFormatter formatter;
         private final List<ImportError> errors;
+        private final RecipeUnitConversionHelper unitConversionHelper;
 
         SheetParser(Sheet sheet, RecipeImportMasterData masterData, FormulaEvaluator evaluator,
-                    DataFormatter formatter, List<ImportError> errors) {
+                    DataFormatter formatter, List<ImportError> errors, RecipeUnitConversionHelper unitConversionHelper) {
             this.sheet = sheet;
             this.sheetName = sheet.getSheetName();
             this.masterData = masterData;
             this.evaluator = evaluator;
             this.formatter = formatter;
             this.errors = errors;
+            this.unitConversionHelper = unitConversionHelper;
         }
 
         Optional<ParsedRecipe> parse() {
@@ -118,7 +127,10 @@ public class RecipeExcelParser {
                 steps = parseSteps(stepsTitleRow);
             }
 
-            List<ParsedRecipeIngredient> ingredients = aggregateIngredients(steps);
+            // Keyed by identity: each parsed row is its own object.
+            Map<ParsedStepIngredient, ParsedStepIngredient> convertedStepItems = new IdentityHashMap<>();
+            List<ParsedRecipeIngredient> ingredients = aggregateIngredients(steps, convertedStepItems);
+            steps = withConvertedIngredients(steps, convertedStepItems);
             List<ParsedRecipeTool> tools = aggregateTools(steps);
 
             if (errors.size() != errorsBefore) {
@@ -343,7 +355,13 @@ public class RecipeExcelParser {
             step.tools.add(new ParsedStepTool(rowNumber, tool, quantity, note));
         }
 
-        private List<ParsedRecipeIngredient> aggregateIngredients(List<ParsedStep> steps) {
+        /**
+         * One recipe line per ingredient, summing its step rows. Rows in different units are converted into the
+         * smallest of them (g rather than kg) so nothing is lost; converted rows go into {@code convertedStepItems}
+         * because steps store no unit of their own and must use the recipe line's unit.
+         */
+        private List<ParsedRecipeIngredient> aggregateIngredients(
+                List<ParsedStep> steps, Map<ParsedStepIngredient, ParsedStepIngredient> convertedStepItems) {
             Map<UUID, List<ParsedStepIngredient>> byIngredient = new LinkedHashMap<>();
             for (ParsedStep step : steps) {
                 for (ParsedStepIngredient item : step.ingredients()) {
@@ -356,19 +374,67 @@ public class RecipeExcelParser {
                         item -> item.unit() == null ? "" : item.unit().getId().toString(),
                         LinkedHashMap::new, Collectors.toList()));
                 Ingredient ingredient = items.get(0).ingredient();
+                MeasurementUnit target = items.get(0).unit();
                 if (byUnit.size() > 1) {
-                    String detail = byUnit.values().stream()
-                            .map(group -> unitLabel(group.get(0).unit()) + " ở dòng " + group.stream()
-                                    .map(item -> String.valueOf(item.rowNumber())).collect(Collectors.joining(", ")))
-                            .collect(Collectors.joining(", "));
-                    error(items.get(0).rowNumber(), COL_INGREDIENT_UNIT, "Nguyên liệu '" + ingredient.getName()
-                            + "' dùng nhiều đơn vị khác nhau (" + detail + "). Hãy dùng thống nhất một đơn vị");
-                    continue;
+                    List<MeasurementUnit> units = byUnit.values().stream().map(group -> group.get(0).unit()).toList();
+                    Optional<MeasurementUnit> smallest = unitConversionHelper.smallestCommonUnit(units);
+                    if (smallest.isEmpty()) {
+                        String detail = byUnit.values().stream()
+                                .map(group -> unitLabel(group.get(0).unit()) + " ở dòng " + group.stream()
+                                        .map(item -> String.valueOf(item.rowNumber())).collect(Collectors.joining(", ")))
+                                .collect(Collectors.joining(", "));
+                        error(items.get(0).rowNumber(), COL_INGREDIENT_UNIT, "Nguyên liệu '" + ingredient.getName()
+                                + "' dùng các đơn vị không quy đổi được với nhau (" + detail + "). Chỉ đổi được "
+                                + "g/kg/mg/oz/lb với nhau, ml/l/fl oz/muỗng với nhau, hoặc cùng một đơn vị đếm; "
+                                + "không đổi g sang ml. Hãy dùng thống nhất một đơn vị");
+                        continue;
+                    }
+                    target = smallest.get();
+                    if (!convertRows(items, target, convertedStepItems)) {
+                        continue;
+                    }
                 }
-                BigDecimal total = items.stream().map(ParsedStepIngredient::quantity).reduce(BigDecimal.ZERO, BigDecimal::add);
-                result.add(new ParsedRecipeIngredient(ingredient, total, items.get(0).unit()));
+                BigDecimal total = items.stream()
+                        .map(item -> convertedStepItems.getOrDefault(item, item).quantity())
+                        .reduce(BigDecimal.ZERO, BigDecimal::add);
+                result.add(new ParsedRecipeIngredient(ingredient, total, target));
             }
             return result;
+        }
+
+        // Converts every row of one ingredient into target; false (with an error per bad row) if any row cannot.
+        private boolean convertRows(List<ParsedStepIngredient> items, MeasurementUnit target,
+                                    Map<ParsedStepIngredient, ParsedStepIngredient> convertedStepItems) {
+            boolean ok = true;
+            for (ParsedStepIngredient item : items) {
+                RecipeUnitConversionHelper.Conversion conversion =
+                        unitConversionHelper.convert(item.quantity(), item.unit(), target);
+                if (!conversion.ok()) {
+                    // Only TOO_MANY_DECIMALS can happen here: smallestCommonUnit already checked the units.
+                    error(item.rowNumber(), COL_INGREDIENT_QUANTITY, "Lượng " + UnitConverter.plain(item.quantity())
+                            .toPlainString() + " " + unitLabel(item.unit()) + " của '" + item.ingredient().getName()
+                            + "' đổi sang " + unitLabel(target) + " ra quá " + RecipeUnitConversionHelper.MAX_DECIMALS
+                            + " chữ số lẻ. Hãy dùng thống nhất một đơn vị cho nguyên liệu này");
+                    ok = false;
+                    continue;
+                }
+                if (conversion.quantity().compareTo(item.quantity()) != 0 || item.unit() != target) {
+                    convertedStepItems.put(item, new ParsedStepIngredient(item.rowNumber(), item.ingredient(),
+                            conversion.quantity(), target, item.note()));
+                }
+            }
+            return ok;
+        }
+
+        private static List<ParsedStep> withConvertedIngredients(
+                List<ParsedStep> steps, Map<ParsedStepIngredient, ParsedStepIngredient> convertedStepItems) {
+            if (convertedStepItems.isEmpty()) {
+                return steps;
+            }
+            return steps.stream().map(step -> new ParsedStep(step.rowNumber(), step.stepNumber(), step.instruction(),
+                    step.durationMinutes(), step.recipeStepType(), step.notes(),
+                    step.ingredients().stream().map(item -> convertedStepItems.getOrDefault(item, item)).toList(),
+                    step.tools())).toList();
         }
 
         private List<ParsedRecipeTool> aggregateTools(List<ParsedStep> steps) {

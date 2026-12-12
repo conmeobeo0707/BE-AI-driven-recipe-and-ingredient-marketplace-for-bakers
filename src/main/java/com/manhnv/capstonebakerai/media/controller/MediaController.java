@@ -38,7 +38,7 @@ public class MediaController {
         );
     }
 
-    @Operation(summary = "Upload một video và tạo media VIDEO", description = "Multipart request: file bắt buộc, chỉ nhận một video, tối đa 50 MB. Hỗ trợ MP4, MOV và WebM.")
+    @Operation(summary = "Upload một video và tạo media VIDEO", description = "Multipart request: file bắt buộc, chỉ nhận một video, tối đa 100 MB. Hỗ trợ MP4, MOV và WebM.")
     @PostMapping(
             value = "/videos",
             consumes = MediaType.MULTIPART_FORM_DATA_VALUE
