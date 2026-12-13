@@ -88,6 +88,129 @@ public interface ManagerDashboardRepository extends Repository<Order, UUID> {
             """, nativeQuery = true)
     List<SlowItemRow> findSlowItems(@Param("soldBefore") LocalDateTime soldBefore, @Param("limit") int limit);
 
+    @Query(value = """
+            select v.code, count(*) as order_count, sum(vu.discount_amount) as discount, sum(o.revenue) as revenue
+            from voucher_usages vu
+            join vouchers v on v.id = vu.voucher_id
+            join orders o on o.id = vu.order_id
+            where vu.status = 'USED' and o.order_type = 'NORMAL' and o.status = 'DELIVERED'
+                and o.delivered_at >= :from and o.delivered_at < :to
+            group by v.id, v.code
+            order by discount desc, v.code
+            """, nativeQuery = true)
+    List<VoucherRow> findVoucherDiscounts(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
+    @Query(value = """
+            select u.id as user_id, u.full_name,
+                   count(*) as order_count,
+                   count(*) filter (where o.discount_amount > 0) as discounted_orders,
+                   sum(o.discount_amount) as discount,
+                   sum(o.products_price) as goods_value
+            from orders o join users u on u.id = o.created_by
+            where u.role in ('STAFF', 'MANAGER') and o.order_type = 'NORMAL' and o.status = 'DELIVERED'
+                and o.delivered_at >= :from and o.delivered_at < :to
+            group by u.id, u.full_name
+            order by discount desc, u.full_name, u.id
+            """, nativeQuery = true)
+    List<StaffDiscountRow> findStaffDiscounts(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
+    @Query(value = """
+            select count(*) as created,
+                   count(*) filter (where status = 'CANCELLED') as cancelled,
+                   count(*) filter (where status = 'RETURNED') as returned,
+                   coalesce(sum(shipping_fee) filter (where status = 'RETURNED'), 0) as returned_shipping_fee
+            from orders
+            where order_type = 'NORMAL' and created_at >= :from and created_at < :to
+            """, nativeQuery = true)
+    OrderOutcome findOrderOutcome(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
+    @Query(value = """
+            select s.reason, s.cause,
+                   count(*) as total,
+                   count(*) filter (where s.status in ('PENDING', 'IN_PROGRESS')) as open,
+                   cast(percentile_cont(0.5) within group (
+                       order by extract(epoch from (s.resolved_at - s.created_at)) / 3600)
+                       filter (where s.resolved_at >= s.created_at) as numeric) as median_hours
+            from support_requests s
+            where s.created_at >= :from and s.created_at < :to
+            group by s.reason, s.cause
+            order by total desc, s.reason, s.cause
+            """, nativeQuery = true)
+    List<RequestRow> findSupportRequests(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
+    @Query(value = """
+            select to_char(f.moment at time zone 'UTC' at time zone 'Asia/Ho_Chi_Minh', 'YYYY-MM') as flow_month,
+                   sum(f.cash_in) as cash_in, sum(f.expenses) as expenses, sum(f.supplier_payments) as supplier_payments
+            from (
+                select created_at as moment, amount as cash_in, 0 as expenses, 0 as supplier_payments
+                from receipt_vouchers
+                union all
+                select created_at, 0, amount, 0 from expense_vouchers where status = 'ACTIVE'
+                union all
+                select paid_at, 0, 0, amount from payments
+                where type = 'SUPPLIER' and direction = 'OUT' and status = 'PAID'
+            ) f
+            where f.moment >= :from and f.moment < :to
+            group by 1
+            """, nativeQuery = true)
+    List<CashFlowRow> findMonthlyCashFlow(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
+    // receipt_date is entered as Vietnamese local time (see StockInServiceImpl), so it needs no conversion.
+    @Query(value = """
+            select s.supplier_id, s.supplier_name as name, sum(n.debt_amount) as debt,
+                   cast(min(n.receipt_date) as date) as oldest_receipt_date
+            from stock_in_notes n join suppliers s on s.supplier_id = n.supplier_id
+            where n.status = 'COMPLETED' and n.debt_amount > 0
+            group by s.supplier_id, s.supplier_name
+            order by debt desc, s.supplier_name, s.supplier_id
+            """, nativeQuery = true)
+    List<SupplierDebtRow> findSupplierDebts();
+
+    interface VoucherRow {
+        String getCode();
+        long getOrderCount();
+        BigDecimal getDiscount();
+        BigDecimal getRevenue();
+    }
+
+    interface StaffDiscountRow {
+        UUID getUserId();
+        String getFullName();
+        long getOrderCount();
+        long getDiscountedOrders();
+        BigDecimal getDiscount();
+        BigDecimal getGoodsValue();
+    }
+
+    interface OrderOutcome {
+        long getCreated();
+        long getCancelled();
+        long getReturned();
+        BigDecimal getReturnedShippingFee();
+    }
+
+    interface RequestRow {
+        String getReason();
+        String getCause();
+        long getTotal();
+        long getOpen();
+        BigDecimal getMedianHours();
+    }
+
+    interface CashFlowRow {
+        String getFlowMonth();
+        BigDecimal getCashIn();
+        BigDecimal getExpenses();
+        BigDecimal getSupplierPayments();
+    }
+
+    interface SupplierDebtRow {
+        UUID getSupplierId();
+        String getName();
+        BigDecimal getDebt();
+        LocalDate getOldestReceiptDate();
+    }
+
     interface TopProductRow {
         UUID getProductId();
         String getName();

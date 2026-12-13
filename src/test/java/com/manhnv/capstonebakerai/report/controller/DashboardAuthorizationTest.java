@@ -3,6 +3,8 @@ package com.manhnv.capstonebakerai.report.controller;
 import com.manhnv.capstonebakerai.common.exception.GlobalExceptionHandler;
 import com.manhnv.capstonebakerai.common.exception.SecurityExceptionHandler;
 import com.manhnv.capstonebakerai.identity.config.SecurityConfig;
+import com.manhnv.capstonebakerai.report.service.AdminAiDashboardService;
+import com.manhnv.capstonebakerai.report.service.AdminCustomerDashboardService;
 import com.manhnv.capstonebakerai.report.service.BakerDashboardService;
 import com.manhnv.capstonebakerai.report.service.ManagerDashboardService;
 import com.manhnv.capstonebakerai.report.service.StaffDashboardService;
@@ -58,19 +60,42 @@ class DashboardAuthorizationTest {
     }
 
     @Test
-    void staffWorkQueue() throws Exception {
+    void adminAiReports() throws Exception {
+        assertAllowedOnly("/api/v1/admin/dashboard/ai-usage", Set.of("ADMIN"));
+        assertAllowedOnly("/api/v1/admin/dashboard/ai-reliability", Set.of("ADMIN"));
+        assertAllowedOnly("/api/v1/admin/dashboard/ai-conversion", Set.of("ADMIN"));
+        assertAllowedOnly("/api/v1/admin/dashboard/recommendation-performance", Set.of("ADMIN"));
+    }
+
+    @Test
+    void adminCustomerReports() throws Exception {
+        assertAllowedOnly("/api/v1/admin/dashboard/customer-funnel", Set.of("ADMIN"));
+        assertAllowedOnly("/api/v1/admin/dashboard/customer-activity", Set.of("ADMIN"));
+    }
+
+    @Test
+    void staffDashboard() throws Exception {
         assertAllowedOnly("/api/v1/staff/dashboard/work-queue", Set.of("STAFF", "MANAGER"));
+        assertAllowedOnly("/api/v1/staff/dashboard/expiry-summary", Set.of("STAFF", "MANAGER"));
+        assertAllowedOnly("/api/v1/staff/dashboard/restock-list", Set.of("STAFF", "MANAGER"));
+        assertAllowedOnly("/api/v1/staff/dashboard/order-flow", Set.of("STAFF", "MANAGER"));
+        assertAllowedOnly("/api/v1/staff/dashboard/processing-time", Set.of("STAFF", "MANAGER"));
     }
 
     @Test
     void managerReports() throws Exception {
         assertAllowedOnly("/api/v1/staff/reports/top-products", Set.of("MANAGER"));
         assertAllowedOnly("/api/v1/staff/reports/inventory-health", Set.of("MANAGER"));
+        assertAllowedOnly("/api/v1/staff/reports/discounts", Set.of("MANAGER"));
+        assertAllowedOnly("/api/v1/staff/reports/order-issues", Set.of("MANAGER"));
+        assertAllowedOnly("/api/v1/staff/reports/cash-flow", Set.of("MANAGER"));
     }
 
     @Test
-    void bakerTodo() throws Exception {
-        assertAllowedOnly("/api/v1/recipes/dashboard/todo", Set.of("ADMIN", "MANAGER", "BAKER_STAFF"));
+    void bakerDashboard() throws Exception {
+        for (String api : List.of("todo", "engagement", "recipe-performance", "rating-summary", "content-gap")) {
+            assertAllowedOnly("/api/v1/recipes/dashboard/" + api, Set.of("ADMIN", "MANAGER", "BAKER_STAFF"));
+        }
     }
 
     @Test
@@ -79,6 +104,9 @@ class DashboardAuthorizationTest {
                 "/api/v1/staff/reports/top-products?limit=0",
                 "/api/v1/staff/reports/top-products?limit=51",
                 "/api/v1/staff/reports/top-products?from=01-12-2026",
+                "/api/v1/staff/dashboard/restock-list?limit=51",
+                "/api/v1/staff/reports/cash-flow?from=2026-12-01",
+                "/api/v1/recipes/dashboard/recipe-performance?limit=0",
                 "/api/v1/recipes/dashboard/todo?scope=OTHER")) {
             assertStatus(path, "MANAGER", 400);
         }
@@ -100,6 +128,7 @@ class DashboardAuthorizationTest {
     @EnableWebMvc
     @EnableWebSecurity
     @Import({SecurityConfig.class, GlobalExceptionHandler.class,
+            AdminAiDashboardController.class, AdminCustomerDashboardController.class,
             StaffDashboardController.class, ManagerDashboardController.class, BakerDashboardController.class})
     static class MvcConfig {
         @Bean
@@ -111,6 +140,16 @@ class DashboardAuthorizationTest {
         @Bean
         SecurityExceptionHandler securityExceptionHandler() {
             return new SecurityExceptionHandler(JsonMapper.builder().build());
+        }
+
+        @Bean
+        AdminAiDashboardService adminAiDashboardService() {
+            return mock(AdminAiDashboardService.class);
+        }
+
+        @Bean
+        AdminCustomerDashboardService adminCustomerDashboardService() {
+            return mock(AdminCustomerDashboardService.class);
         }
 
         @Bean

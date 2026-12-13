@@ -5,19 +5,26 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.Repository;
 import org.springframework.data.repository.query.Param;
 
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
 public interface BakerDashboardRepository extends Repository<Recipe, UUID> {
 
     // staff_recipe leaves out the PERSONAL recipes customers extract from videos.
-    // The catalog counts (ingredients, tools, units) are shared work and ignore the scope.
-    @Query(value = """
+    String STAFF_RECIPE = """
             with staff_recipe as (
-                select r.id, r.status, r.created_at
+                select r.id, r.title, r.status, r.created_at
                 from recipe r join users u on u.id = r.user_id
                 where u.role <> 'CUSTOMER' and (:all = true or r.user_id = :userId)
             )
+            """;
+
+    // The catalog counts (ingredients, tools, units) are shared work and ignore the scope.
+    @Query(value = STAFF_RECIPE + """
             select
                 (select count(*)
                     from comments c
@@ -48,6 +55,138 @@ public interface BakerDashboardRepository extends Repository<Recipe, UUID> {
     TodoCounts countTodo(@Param("userId") UUID userId,
                          @Param("all") boolean all,
                          @Param("draftBefore") LocalDateTime draftBefore);
+
+    @Query(value = STAFF_RECIPE + """
+            select cast(i.occurred_at at time zone 'Asia/Ho_Chi_Minh' as date) as interaction_date,
+                   count(*) filter (where i.interaction_type = 'VIEW') as views,
+                   count(*) filter (where i.interaction_type = 'BOOKMARK') as bookmarks
+            from recipe_interactions i join staff_recipe r on r.id = i.recipe_id
+            where i.occurred_at >= :from and i.occurred_at < :to
+            group by 1
+            """, nativeQuery = true)
+    List<DailyEngagement> findDailyEngagement(@Param("userId") UUID userId, @Param("all") boolean all,
+                                              @Param("from") Instant from, @Param("to") Instant to);
+
+    @Query(value = STAFF_RECIPE + """
+            select count(distinct i.customer_id)
+            from recipe_interactions i join staff_recipe r on r.id = i.recipe_id
+            where i.interaction_type = 'VIEW' and i.occurred_at >= :from and i.occurred_at < :to
+            """, nativeQuery = true)
+    long countViewers(@Param("userId") UUID userId, @Param("all") boolean all,
+                      @Param("from") Instant from, @Param("to") Instant to);
+
+    // Counts customers, not events, so one customer opening a recipe many times does not skew the save rate.
+    @Query(value = STAFF_RECIPE + """
+            , seen as (
+                select i.recipe_id, i.customer_id, bool_or(i.interaction_type = 'BOOKMARK') as saved
+                from recipe_interactions i
+                where i.occurred_at >= :from and i.occurred_at < :to
+                group by i.recipe_id, i.customer_id
+                having bool_or(i.interaction_type = 'VIEW')
+            )
+            select r.id as recipe_id, r.title, s.viewers, s.savers,
+                   coalesce((select avg(t.score) from ratings t where t.recipe_id = r.id), 0) as average_rating,
+                   (select count(*) from ratings t where t.recipe_id = r.id) as rating_count
+            from (
+                select recipe_id, count(*) as viewers, count(*) filter (where saved) as savers
+                from seen group by recipe_id
+            ) s
+            join staff_recipe r on r.id = s.recipe_id
+            where r.status = 'PUBLISHED'
+            order by s.viewers desc, r.id
+            limit :limit
+            """, nativeQuery = true)
+    List<PerformanceRow> findPerformance(@Param("userId") UUID userId, @Param("all") boolean all,
+                                         @Param("from") Instant from, @Param("to") Instant to,
+                                         @Param("limit") int limit);
+
+    @Query(value = STAFF_RECIPE + """
+            select t.score, count(*) as total
+            from ratings t join staff_recipe r on r.id = t.recipe_id
+            where r.status = 'PUBLISHED'
+            group by t.score
+            """, nativeQuery = true)
+    List<ScoreTotal> countRatingsByScore(@Param("userId") UUID userId, @Param("all") boolean all);
+
+    @Query(value = STAFF_RECIPE + """
+            select r.id as recipe_id, r.title, avg(t.score) as average_rating, count(*) as rating_count
+            from ratings t join staff_recipe r on r.id = t.recipe_id
+            where r.status = 'PUBLISHED'
+            group by r.id, r.title
+            having count(*) >= :minRatings and avg(t.score) < :maxScore
+            order by average_rating, rating_count desc, r.id
+            limit :limit
+            """, nativeQuery = true)
+    List<LowRatedRow> findLowRated(@Param("userId") UUID userId, @Param("all") boolean all,
+                                   @Param("minRatings") int minRatings, @Param("maxScore") BigDecimal maxScore,
+                                   @Param("limit") int limit);
+
+    @Query(value = """
+            select c.id as category_id, c.name, count(*) as recipes, coalesce(sum(v.views), 0) as views
+            from recipe r
+            join users u on u.id = r.user_id
+            left join recipe_categories c on c.id = r.category_id
+            left join (
+                select recipe_id, count(*) as views from recipe_interactions
+                where interaction_type = 'VIEW' and occurred_at >= :since
+                group by recipe_id
+            ) v on v.recipe_id = r.id
+            where r.status = 'PUBLISHED' and u.role <> 'CUSTOMER'
+            group by c.id, c.name
+            order by coalesce(sum(v.views), 0) / count(*) desc, c.name
+            """, nativeQuery = true)
+    List<CategoryRow> findCategoryDemand(@Param("since") Instant since);
+
+    @Query(value = "select skill_level as level, count(*) as total from customers group by skill_level",
+            nativeQuery = true)
+    List<LevelTotal> countCustomersBySkill();
+
+    @Query(value = """
+            select r.difficulty as level, count(*) as total
+            from recipe r join users u on u.id = r.user_id
+            where r.status = 'PUBLISHED' and u.role <> 'CUSTOMER'
+            group by r.difficulty
+            """, nativeQuery = true)
+    List<LevelTotal> countRecipesByDifficulty();
+
+    interface DailyEngagement {
+        LocalDate getInteractionDate();
+        long getViews();
+        long getBookmarks();
+    }
+
+    interface PerformanceRow {
+        UUID getRecipeId();
+        String getTitle();
+        long getViewers();
+        long getSavers();
+        BigDecimal getAverageRating();
+        long getRatingCount();
+    }
+
+    interface ScoreTotal {
+        int getScore();
+        long getTotal();
+    }
+
+    interface LowRatedRow {
+        UUID getRecipeId();
+        String getTitle();
+        BigDecimal getAverageRating();
+        long getRatingCount();
+    }
+
+    interface CategoryRow {
+        UUID getCategoryId();
+        String getName();
+        long getRecipes();
+        long getViews();
+    }
+
+    interface LevelTotal {
+        String getLevel();
+        long getTotal();
+    }
 
     interface TodoCounts {
         long getUnansweredComment();

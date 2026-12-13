@@ -29,6 +29,15 @@ class VnDateRangeTest {
     }
 
     @Test
+    void seriesLongerThanTheLimitIsRejected() {
+        LocalDate end = LocalDate.of(2026, 12, 31);
+        LocalDate longest = end.minusDays(DashboardThresholds.MAX_SERIES_DAYS - 1L);
+
+        assertEquals(DashboardThresholds.MAX_SERIES_DAYS, VnDateRange.ofSeries(longest, end).days().count());
+        assertThrows(AppException.class, () -> VnDateRange.ofSeries(longest.minusDays(1), end));
+    }
+
+    @Test
     void startAfterEndIsRejected() {
         LocalDate day = LocalDate.of(2026, 12, 1);
 
