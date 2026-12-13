@@ -34,7 +34,7 @@ public class RecipeVideoExtractionProperties {
 
     private int jobConcurrency = 2;
 
-    private int jobQueueCapacity = 50;
+    private int jobQueueCapacity = 10;
 
     private Duration jobTimeout = Duration.ofMinutes(30);
 

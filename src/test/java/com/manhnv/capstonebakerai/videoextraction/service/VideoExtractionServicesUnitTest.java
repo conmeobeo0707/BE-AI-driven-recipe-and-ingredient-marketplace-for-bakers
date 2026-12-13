@@ -48,10 +48,12 @@ import com.manhnv.capstonebakerai.catalog.enums.CatalogStatus;
 import com.manhnv.capstonebakerai.catalog.repository.MeasurementUnitAliasRepository;
 import com.manhnv.capstonebakerai.catalog.repository.MeasurementUnitRepository;
 import com.manhnv.capstonebakerai.recipe.service.RecipeService;
+import com.manhnv.capstonebakerai.testsupport.R2Objects;
 import com.manhnv.capstonebakerai.testsupport.TestAuth;
 import com.manhnv.capstonebakerai.user.entity.User;
 import com.manhnv.capstonebakerai.user.repository.UserRepository;
 import com.manhnv.capstonebakerai.videoextraction.client.GeminiVideoClient;
+import com.manhnv.capstonebakerai.videoextraction.client.R2SourceStream;
 import com.manhnv.capstonebakerai.videoextraction.client.RawExtractedRecipe;
 import com.manhnv.capstonebakerai.videoextraction.repository.RecipeExtractionDiscrepancyRepository;
 import com.manhnv.capstonebakerai.videoextraction.config.RecipeVideoExtractionProperties;
@@ -138,7 +140,7 @@ class VideoExtractionServicesUnitTest {
         when(customerRepository.findByUser_UserId(userId)).thenReturn(Optional.of(Customer.builder().id(customerId).build()));
         when(storage.publicObjectKey(video.getUrl())).thenReturn(Optional.of("media/videos/a.mp4"));
         when(storage.contentLength(R2BucketType.PUBLIC, "media/videos/a.mp4")).thenReturn(20 * MB);
-        when(storage.download(R2BucketType.PUBLIC, "media/videos/a.mp4")).thenReturn(new byte[]{1, 2, 3});
+        when(storage.openStream(R2BucketType.PUBLIC, "media/videos/a.mp4")).thenAnswer(inv -> R2Objects.stream(new byte[]{1, 2, 3}));
         when(loyaltyService.chargeForAi(customerId, AiFeature.RECIPE_VIDEO)).thenReturn(usageId);
         when(mockPersister.save(any(), any(), any())).thenReturn(recipeId);
         when(extractionRecipes.existsById(recipeId)).thenReturn(true);
@@ -347,7 +349,7 @@ class VideoExtractionServicesUnitTest {
 
     @Test
     void PreviewRecipeFromVideo_UTCID06() {
-        when(storage.download(R2BucketType.PUBLIC, "media/videos/a.mp4")).thenThrow(SdkException.builder().message("R2 down").build());
+        when(storage.openStream(R2BucketType.PUBLIC, "media/videos/a.mp4")).thenThrow(SdkException.builder().message("R2 down").build());
         assertCode(() -> service.preview(video.getId()), RecipeVideoExtractionErrorCode.VIDEO_NOT_READABLE);
         verifyNoInteractions(gemini);
         assertPreviewHasNoSideEffects();
@@ -358,6 +360,42 @@ class VideoExtractionServicesUnitTest {
         when(gemini.extractRecipe(any(), anyString(), anyString())).thenThrow(new AppException(RecipeVideoExtractionErrorCode.AI_QUOTA_EXCEEDED));
         assertCode(() -> service.preview(video.getId()), RecipeVideoExtractionErrorCode.AI_QUOTA_EXCEEDED);
         assertPreviewHasNoSideEffects();
+    }
+
+    private static final class TrackedStream extends java.io.ByteArrayInputStream {
+        boolean closed;
+
+        TrackedStream(byte[] content) {
+            super(content);
+        }
+
+        @Override
+        public void close() {
+            closed = true;
+        }
+    }
+
+    @Test
+    void PreviewRecipeFromVideo_StreamsVideoWithR2LengthAndClosesIt() {
+        TrackedStream r2 = new TrackedStream(new byte[]{1, 2, 3, 4, 5});
+        when(storage.openStream(R2BucketType.PUBLIC, "media/videos/a.mp4")).thenReturn(R2Objects.stream(r2, 5));
+        org.mockito.ArgumentCaptor<R2SourceStream> sent = org.mockito.ArgumentCaptor.forClass(R2SourceStream.class);
+        when(gemini.extractRecipe(sent.capture(), eq("video/mp4"), anyString())).thenReturn(raw(true));
+
+        service.preview(video.getId());
+
+        assertThat(sent.getValue().contentLength()).isEqualTo(5);
+        assertThat(r2.closed).isTrue();
+    }
+
+    @Test
+    void PreviewRecipeFromVideo_ClosesR2StreamWhenGeminiFails() {
+        TrackedStream r2 = new TrackedStream(new byte[]{1, 2, 3});
+        when(storage.openStream(R2BucketType.PUBLIC, "media/videos/a.mp4")).thenReturn(R2Objects.stream(r2, 3));
+        when(gemini.extractRecipe(any(), anyString(), anyString())).thenThrow(new AppException(RecipeVideoExtractionErrorCode.AI_UNAVAILABLE));
+
+        assertCode(() -> service.preview(video.getId()), RecipeVideoExtractionErrorCode.AI_UNAVAILABLE);
+        assertThat(r2.closed).isTrue();
     }
 
     private static RawExtractedRecipe.Step rawStep(Integer number, String instruction, Integer duration, String type,
@@ -379,7 +417,7 @@ class VideoExtractionServicesUnitTest {
         ExtractedRecipe result = sanitizer.sanitize(recipeWith("  Bánh flan  ", "MEDIUM", null, 4,
                 List.of(rawIngredient("i1", " Trứng ", "4")),
                 List.of(rawStep(1, " Đánh trứng ", 10, "PREPARATION", List.of(new RawExtractedRecipe.IngredientRef("i1", new BigDecimal("4"), null, null))))));
-        assertThat(result.isRecipe()).isTrue();
+        assertThat(result.isBakingRecipe()).isTrue();
         assertThat(result.title()).isEqualTo("Bánh flan");
         assertThat(result.categoryName()).isEqualTo("Bánh ngọt");
         assertThat(result.description()).isEqualTo("Mô tả");
