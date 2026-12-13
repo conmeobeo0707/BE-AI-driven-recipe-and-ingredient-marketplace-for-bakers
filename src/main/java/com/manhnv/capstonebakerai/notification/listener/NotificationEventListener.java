@@ -11,6 +11,9 @@ import com.manhnv.capstonebakerai.quote.event.RequestQuoteReopenedEvent;
 import com.manhnv.capstonebakerai.quote.event.RequestQuoteStatusChangedEvent;
 import com.manhnv.capstonebakerai.recipe.event.CommentCreatedEvent;
 import com.manhnv.capstonebakerai.recipe.event.RatingCreatedEvent;
+import com.manhnv.capstonebakerai.support.enums.RequestStatus;
+import com.manhnv.capstonebakerai.support.event.SupportRequestCreatedEvent;
+import com.manhnv.capstonebakerai.support.event.SupportRequestResolvedEvent;
 import com.manhnv.capstonebakerai.user.entity.User;
 import com.manhnv.capstonebakerai.user.enums.Role;
 import com.manhnv.capstonebakerai.user.repository.UserRepository;
@@ -168,6 +171,31 @@ public class NotificationEventListener {
                 "Cập nhật yêu cầu đặt sỉ",
                 "Đơn hàng từ yêu cầu đặt sỉ của bạn đã bị hủy, yêu cầu được mở lại để nhân viên tiếp tục xử lý",
                 NotificationRefType.REQUEST_QUOTE, e.requestQuoteId());
+    }
+
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void onSupportRequestCreated(SupportRequestCreatedEvent e) {
+        List<UUID> managerIds = userRepository
+                .findByRoleInOrderByCreatedAtDescUserIdAsc(List.of(Role.MANAGER))
+                .stream().map(User::getUserId).toList();
+        if (managerIds.isEmpty()) return;
+        notificationService.createForUsers(managerIds,
+                "Yêu cầu hỗ trợ mới",
+                "Đơn hàng " + e.orderCode() + " có yêu cầu hỗ trợ cần xử lý",
+                NotificationRefType.SUPPORT_REQUEST, e.requestId());
+    }
+
+    @Async
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void onSupportRequestResolved(SupportRequestResolvedEvent e) {
+        String result = e.status() == RequestStatus.REJECTED ? "đã bị từ chối" : "đã được xử lý";
+        notificationService.create(e.customerUserId(),
+                "Cập nhật yêu cầu hỗ trợ",
+                "Yêu cầu hỗ trợ cho đơn " + e.orderCode() + " " + result,
+                NotificationRefType.ORDER, e.orderId());
     }
 
     private String describe(RequestQuoteStatus s, String reason) {

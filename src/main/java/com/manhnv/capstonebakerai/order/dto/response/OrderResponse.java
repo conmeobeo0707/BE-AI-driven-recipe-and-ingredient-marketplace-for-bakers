@@ -1,6 +1,7 @@
 package com.manhnv.capstonebakerai.order.dto.response;
 
 import com.manhnv.capstonebakerai.order.enums.OrderStatus;
+import com.manhnv.capstonebakerai.order.enums.OrderType;
 import com.manhnv.capstonebakerai.order.enums.PaymentMethod;
 import com.manhnv.capstonebakerai.user.dto.UserSummaryResponse;
 
@@ -39,5 +40,7 @@ public record OrderResponse(
         LocalDateTime deliveredAt,
         LocalDateTime receivedConfirmedAt,
         LocalDateTime createdAt,
-        List<OrderItemResponse> items) {
+        List<OrderItemResponse> items,
+        OrderType type,
+        UUID originalOrderId) {
 }

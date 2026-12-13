@@ -99,4 +99,10 @@ public class StaffSupportRequestController {
         UUID userId = SecurityUtils.getCurrentUserId();
         return ResponseEntity.ok(ApiResponse.success(service.createReplacement(userId, id, request)));
     }
+
+    @Operation(summary = "Chi tiết yêu cầu")
+    @GetMapping("/{id}")
+    public ResponseEntity<ApiResponse<SupportRequestResponse>> getById(@PathVariable UUID id) {
+        return ResponseEntity.ok(ApiResponse.success(service.getById(id)));
+    }
 }
