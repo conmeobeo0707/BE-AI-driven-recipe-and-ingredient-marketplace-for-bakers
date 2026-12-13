@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.catalog.service;
 
+import com.manhnv.capstonebakerai.common.helper.VietnameseOrder;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.catalog.dto.request.ApproveCatalogItemRequest;
 import com.manhnv.capstonebakerai.common.response.PageResponse;
@@ -15,7 +16,6 @@ import com.manhnv.capstonebakerai.catalog.repository.MeasurementUnitRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,7 +36,7 @@ public class MeasurementUnitService {
 
     public PageResponse<MeasurementUnitResponse> getAll(CatalogStatus requestedStatus, String search, Pageable pageable) {
         CatalogStatus status = CatalogStatusGuard.viewableStatus(requestedStatus);
-        Pageable validated = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), pageable.getSort());
+        Pageable validated = VietnameseOrder.sortNameInVietnamese(pageable);
         Page<MeasurementUnit> page = (search != null && !search.isBlank())
                 ? repository.findByStatusAndNameContainingIgnoreCase(status, search.trim(), validated)
                 : repository.findByStatus(status, validated);

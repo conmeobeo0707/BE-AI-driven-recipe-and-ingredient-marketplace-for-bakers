@@ -2,6 +2,7 @@ package com.manhnv.capstonebakerai.catalog.service.impl;
 
 import com.manhnv.capstonebakerai.allergen.dto.AllergenResponse;
 import com.manhnv.capstonebakerai.allergen.service.IngredientAllergenService;
+import com.manhnv.capstonebakerai.common.helper.VietnameseOrder;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.catalog.dto.request.ApproveCatalogItemRequest;
 import com.manhnv.capstonebakerai.catalog.dto.request.IngredientRequest;
@@ -24,7 +25,6 @@ import org.springframework.context.ApplicationEventPublisher;
 import com.manhnv.capstonebakerai.recommendation.event.RecommendationDataChangedEvent;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -54,11 +54,7 @@ public class IngredientServiceImpl implements IngredientService {
                                                    boolean missingAllergenInfo, VegetarianStatus vegetarianStatus,
                                                    Pageable pageable) {
         CatalogStatus status = CatalogStatusGuard.viewableStatus(requestedStatus);
-        Pageable validatedPageable = PageRequest.of(
-                pageable.getPageNumber(),
-                pageable.getPageSize(),
-                pageable.getSort()
-        );
+        Pageable validatedPageable = VietnameseOrder.sortNameInVietnamese(pageable);
 
         boolean hasSearch = search != null && !search.isBlank();
         Page<Ingredient> page;

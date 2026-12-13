@@ -1,6 +1,10 @@
 package com.manhnv.capstonebakerai.common.helper;
 
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -49,5 +53,36 @@ class VietnameseOrderTest {
     @Test
     void sameNameInDifferentCase_shouldBeNeighboursInAFixedOrder() {
         assertThat(sorted("Sữa", "Bánh", "sữa", "bánh")).containsExactly("bánh", "Bánh", "sữa", "Sữa");
+    }
+
+    // ================= sortNameInVietnamese =================
+    @Nested
+    class SortNameInVietnamese {
+
+        // UTCID01
+        @Test
+        void sortNameInVietnamese_sortOnName_shouldUseTheSortKeyAndKeepPageAndDirection() {
+            Pageable result = VietnameseOrder.sortNameInVietnamese(PageRequest.of(2, 20, Sort.by(Sort.Direction.DESC, "name")));
+
+            assertThat(result.getPageNumber()).isEqualTo(2);
+            assertThat(result.getPageSize()).isEqualTo(20);
+            assertThat(result.getSort()).containsExactly(Sort.Order.desc(VietnameseOrder.NAME_SORT_KEY));
+        }
+
+        // UTCID02
+        @Test
+        void sortNameInVietnamese_otherProperties_shouldStayInPlace() {
+            Pageable result = VietnameseOrder.sortNameInVietnamese(
+                    PageRequest.of(0, 10, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("name"))));
+
+            assertThat(result.getSort())
+                    .containsExactly(Sort.Order.desc("createdAt"), Sort.Order.asc(VietnameseOrder.NAME_SORT_KEY));
+        }
+
+        // UTCID03
+        @Test
+        void sortNameInVietnamese_unsorted_shouldStayUnsorted() {
+            assertThat(VietnameseOrder.sortNameInVietnamese(PageRequest.of(0, 10)).getSort().isUnsorted()).isTrue();
+        }
     }
 }
