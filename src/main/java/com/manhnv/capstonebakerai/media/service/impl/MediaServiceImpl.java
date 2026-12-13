@@ -4,6 +4,7 @@ package com.manhnv.capstonebakerai.media.service.impl;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.media.dto.response.MediaResponse;
 import com.manhnv.capstonebakerai.media.entity.Media;
+import com.manhnv.capstonebakerai.media.mapper.MediaMapper;
 import com.manhnv.capstonebakerai.media.enums.MediaStatus;
 import com.manhnv.capstonebakerai.media.enums.MediaType;
 import com.manhnv.capstonebakerai.media.exception.MediaErrorCode;
@@ -113,12 +114,7 @@ public class MediaServiceImpl implements MediaService {
             log.warn("Chưa xóa được media {}; scheduler 3h sáng sẽ retry", id, e);
         }
 
-        return MediaResponse.builder()
-                .id(media.getId())
-                .url(media.getUrl())
-                .type(media.getType())
-                .status(MediaStatus.DELETING)
-                .build();
+        return MediaMapper.toDTO(media, MediaStatus.DELETING);
     }
 
     private static boolean canDeleteAnyMedia() {
@@ -227,12 +223,7 @@ public class MediaServiceImpl implements MediaService {
                         .uploadedBy(uploaderId)
                         .build()
         );
-        return MediaResponse.builder()
-                .id(media.getId())
-                .url(media.getUrl())
-                .type(media.getType())
-                .status(media.getStatus())
-                .build();
+        return MediaMapper.toDTO(media);
     }
 
     private void cleanupUploadedFiles(List<String> objectKeys) {

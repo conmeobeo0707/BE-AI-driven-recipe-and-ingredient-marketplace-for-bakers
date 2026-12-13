@@ -73,7 +73,7 @@ class RecipeCatalogServicesUnitTest {
     private final RecipeCategoryServiceImpl categoryService = new RecipeCategoryServiceImpl(categoryRepository, normalizer);
     private final ToolServiceImpl toolService = new ToolServiceImpl(toolRepository, usageCounter, normalizer);
     private final IngredientServiceImpl ingredientService = new IngredientServiceImpl(ingredientRepository, usageCounter,
-            new IngredientAliasService(aliasRepository, ingredientRepository, normalizer), normalizer,
+            new IngredientAliasServiceImpl(aliasRepository, ingredientRepository, normalizer), normalizer,
             ingredientAllergenService, eventPublisher);
 
     private final Pageable pageable = PageRequest.of(0, 10);
