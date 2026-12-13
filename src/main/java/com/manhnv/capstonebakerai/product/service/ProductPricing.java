@@ -28,6 +28,11 @@ public final class ProductPricing {
     public static BigDecimal expiryDiscountUnitPrice(Product product, ProductUnit unit) {
         if (!product.hasExpiryDiscount() || unit.getSellingPrice() == null) return null;
         BigDecimal regularPrice = discountedUnitPrice(unit.getSellingPrice(), product.getDiscountPercent());
+        return expiryDiscountUnitPrice(product, unit, regularPrice);
+    }
+
+    public static BigDecimal expiryDiscountUnitPrice(Product product, ProductUnit unit, BigDecimal regularPrice) {
+        if (!product.hasExpiryDiscount() || unit.getSellingPrice() == null) return null;
         BigDecimal expiryPrice = discountedUnitPrice(unit.getSellingPrice(), product.getExpiryDiscountPercent());
         return expiryPrice.compareTo(regularPrice) < 0 ? expiryPrice : null;
     }

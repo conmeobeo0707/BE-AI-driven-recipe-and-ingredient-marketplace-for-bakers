@@ -25,12 +25,13 @@ public record ProductUpsertRequest(
         Boolean combo,
         @jakarta.validation.Valid List<@jakarta.validation.Valid ProductUnitRequest> units,
         @jakarta.validation.Valid List<@jakarta.validation.Valid ComboItemRequest> comboItems,
-        ExpiryDiscountConfig expiryDiscount) {
+        ExpiryDiscountConfig expiryDiscount,
+        List<WholesaleDiscountTier> wholesaleDiscountTiers) {
     public ProductUpsertRequest(String sku, String name, String description, UUID categoryId, String imgUrl,
             BigDecimal discountPercent, String storageGuide, BigDecimal minStock, BigDecimal maxStock,
             ProductStatus status, String brand, Boolean combo, List<ProductUnitRequest> units,
             List<ComboItemRequest> comboItems) {
         this(sku, name, description, categoryId, imgUrl, discountPercent, storageGuide, minStock,
-                maxStock, status, brand, combo, units, comboItems, null);
+                maxStock, status, brand, combo, units, comboItems, null, null);
     }
 }

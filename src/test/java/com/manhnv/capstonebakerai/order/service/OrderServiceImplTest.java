@@ -22,6 +22,10 @@ import com.manhnv.capstonebakerai.product.entities.UnitStatus;
 import com.manhnv.capstonebakerai.product.enums.ProductStatus;
 import com.manhnv.capstonebakerai.product.repository.ProductRepository;
 import com.manhnv.capstonebakerai.product.repository.ProductUnitRepository;
+import com.manhnv.capstonebakerai.quote.dto.response.RequestQuoteCheckoutPrice;
+import com.manhnv.capstonebakerai.quote.dto.response.RequestQuoteLinePrice;
+import com.manhnv.capstonebakerai.quote.dto.response.RequestQuotePricingPreview;
+import com.manhnv.capstonebakerai.quote.exception.RequestQuoteErrorCode;
 import com.manhnv.capstonebakerai.shipment.dto.response.ShippingRateResponse;
 import com.manhnv.capstonebakerai.shipment.exception.ShipmentErrorCode;
 import com.manhnv.capstonebakerai.shipment.service.ShipmentService;
@@ -49,6 +53,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
@@ -139,6 +144,7 @@ class OrderServiceImplTest {
         u.setUnitId(UNIT_ID);
         u.setProductId(PRODUCT_ID);
         u.setUnitName("Goi");
+        u.setConversionFactor(BigDecimal.ONE);
         u.setSellingPrice(new BigDecimal("100000"));
         u.setWeightGram(500);
         u.setStatus(UnitStatus.ACTIVE);
@@ -1015,15 +1021,109 @@ class OrderServiceImplTest {
         Customer customer = mock(Customer.class);
         when(customer.getId()).thenReturn(CUSTOMER_ID);
         when(customerRepository.findById(CUSTOMER_ID)).thenReturn(Optional.of(customer));
-        doThrow(new AppException(com.manhnv.capstonebakerai.quote.exception.RequestQuoteErrorCode.REQUEST_QUOTE_NOT_HANDLER))
-                .when(requestQuoteService).assertCanLinkOrder(quoteId, CUSTOMER_ID, USER_ID, false);
+        when(requestQuoteService.priceForOrder(quoteId, CUSTOMER_ID, USER_ID, false, null))
+                .thenThrow(new AppException(RequestQuoteErrorCode.REQUEST_QUOTE_NOT_HANDLER));
 
         assertThatThrownBy(() -> service.createByStaff(USER_ID, false,
-                new StaffCreateOrderRequest(CUSTOMER_ID, null, null, quoteId)))
+                new StaffCreateOrderRequest(CUSTOMER_ID, null, null, quoteId, "token")))
                 .isInstanceOf(AppException.class);
 
         verify(orderRepository, never()).save(any());
         verify(requestQuoteService, never()).linkOrder(any(), any(), any(), any(), anyBoolean());
         verifyNoInteractions(voucherService, inventoryService, paymentService);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = PaymentMethod.class, names = {"COD", "PAYOS"})
+    void createFromQuote_usesConfirmedPricesForStockVoucherShippingAndPayment(PaymentMethod method) {
+        UUID quoteId = UUID.randomUUID();
+        var request = createRequest(method, "VOUCHER");
+        var confirmed = quotePrice();
+        var productsTotal = confirmed.pricingPreview().productsTotal();
+        when(customerRepository.findById(CUSTOMER_ID)).thenReturn(Optional.of(customer()));
+        when(requestQuoteService.priceForOrder(quoteId, CUSTOMER_ID, USER_ID, false, request)).thenReturn(confirmed);
+        stubUnit(unit(), product());
+        BigDecimal cod = method == PaymentMethod.COD ? productsTotal : BigDecimal.ZERO;
+        BigDecimal codFee = method == PaymentMethod.COD ? new BigDecimal("5000") : BigDecimal.ZERO;
+        stubRate(1000, cod, productsTotal, codFee);
+        var voucher = voucherPreview("5000");
+        when(voucher.voucherId()).thenReturn(VOUCHER_ID);
+        when(voucher.code()).thenReturn("VOUCHER");
+        when(voucherService.calculate("VOUCHER", CUSTOMER_ID, productsTotal)).thenReturn(voucher);
+        stubSaveAssignsId();
+        stubEnrich();
+
+        service.createByStaff(USER_ID, false, new StaffCreateOrderRequest(CUSTOMER_ID, null, request, quoteId, confirmed.priceToken()));
+
+        Order order = captureSavedOrder();
+        var item = order.getItems().getFirst();
+        assertThat(item.getWholesaleMinBaseQuantity()).isEqualByComparingTo("2");
+        assertThat(item.getWholesaleDiscountPercent()).isEqualByComparingTo("12");
+        assertThat(item.getAppliedDiscountPercent()).isEqualByComparingTo("12");
+        assertThat(item.getUnitPrice()).isEqualByComparingTo("88000");
+        assertThat(item.getLineTotal()).isEqualByComparingTo(productsTotal);
+        assertThat(item.getExpiryDiscountQuantity()).isEqualTo(1);
+        assertThat(item.toStockLine().expiryDiscountBaseQuantity()).isEqualByComparingTo("1");
+        assertThat(order.getDiscountAmount()).isEqualByComparingTo("0");
+        assertThat(order.getTotal()).isEqualByComparingTo(method == PaymentMethod.COD ? "183000" : "178000");
+        if (method == PaymentMethod.PAYOS) {
+            verify(inventoryService).prepareOrderReservation(ORDER_ID, List.of(item.toStockLine()));
+            verify(inventoryService, never()).deductForOrder(any(), anyList());
+        } else {
+            verify(inventoryService).deductForOrder(ORDER_ID, List.of(item.toStockLine()));
+        }
+        verify(paymentService).createPending(ORDER_ID, method, order.getTotal());
+        verify(requestQuoteService).linkOrder(quoteId, ORDER_ID, CUSTOMER_ID, USER_ID, false);
+    }
+
+    @Test
+    void createFromQuote_returnsCurrentPricingWithoutSideEffectsWhenConfirmationIsStale() {
+        UUID quoteId = UUID.randomUUID();
+        var order = createRequest(PaymentMethod.PAYOS, null);
+        var current = quotePrice();
+        when(customerRepository.findById(CUSTOMER_ID)).thenReturn(Optional.of(customer()));
+        when(requestQuoteService.priceForOrder(quoteId, CUSTOMER_ID, USER_ID, false, order)).thenReturn(current);
+
+        assertThatThrownBy(() -> service.createByStaff(USER_ID, false,
+                new StaffCreateOrderRequest(CUSTOMER_ID, null, order, quoteId, "stale")))
+                .isInstanceOfSatisfying(AppException.class, error -> {
+                    assertThat(error.getErrorCode()).isEqualTo(RequestQuoteErrorCode.REQUEST_QUOTE_PRICE_CHANGED);
+                    assertThat(error.getData()).isEqualTo(current);
+                });
+        verifyNoInteractions(orderRepository, inventoryService, paymentService, voucherService, shippingRateService);
+    }
+
+    @Test
+    void createFromQuote_rejectsManualDiscount() {
+        when(customerRepository.findById(CUSTOMER_ID)).thenReturn(Optional.of(customer()));
+        var request = new StaffCreateOrderRequest(CUSTOMER_ID, BigDecimal.ONE, createRequest(PaymentMethod.COD, null),
+                UUID.randomUUID(), "token");
+
+        assertThatThrownBy(() -> service.createByStaff(USER_ID, false, request))
+                .isInstanceOf(AppException.class).extracting("errorCode").isEqualTo(RequestQuoteErrorCode.REQUEST_QUOTE_MANUAL_DISCOUNT);
+        verifyNoInteractions(requestQuoteService, orderRepository, inventoryService, paymentService);
+    }
+
+    @Test
+    void quoteShipping_usesTheConfirmedMerchandisePriceForCodAndDeclaredValue() {
+        UUID quoteId = UUID.randomUUID();
+        var confirmed = quotePrice();
+        var productsTotal = confirmed.pricingPreview().productsTotal();
+        when(requestQuoteService.previewOrderPricing(quoteId, USER_ID, false, PaymentMethod.COD)).thenReturn(confirmed);
+        stubUnit(unit(), product());
+
+        service.previewQuoteShippingRates(USER_ID, false,
+                new QuoteShippingRatesRequest(quoteId, confirmed.priceToken(), PaymentMethod.COD, PROVINCE, DISTRICT, WARD));
+
+        verify(shippingRateService).getRates(PROVINCE, DISTRICT, WARD, 1000, productsTotal, productsTotal);
+        verifyNoInteractions(inventoryService, paymentService);
+    }
+
+    private RequestQuoteCheckoutPrice quotePrice() {
+        var line = new RequestQuoteLinePrice(UNIT_ID, 2, new BigDecimal("2"), "Goi", new BigDecimal("2"),
+                new BigDecimal("12"), new BigDecimal("100000"), new BigDecimal("88000"), new BigDecimal("12"),
+                1, new BigDecimal("70000"), LocalDate.now().plusDays(7), new BigDecimal("42000"), new BigDecimal("158000"), false);
+        return new RequestQuoteCheckoutPrice("new-price", new RequestQuotePricingPreview(List.of(line),
+                new BigDecimal("200000"), new BigDecimal("42000"), new BigDecimal("158000")));
     }
 }

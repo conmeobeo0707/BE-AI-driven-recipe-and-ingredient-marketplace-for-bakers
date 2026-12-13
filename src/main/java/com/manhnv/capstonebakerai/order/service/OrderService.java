@@ -27,6 +27,7 @@ public interface OrderService {
     void syncStatusFromShipment(UUID orderId, OrderStatus next);
     void markPaidOrderPending(UUID orderId);
     List<ShippingRateResponse> previewShippingRates(ShippingRatesRequest request);
+    List<ShippingRateResponse> previewQuoteShippingRates(UUID staffUserId, boolean manager, QuoteShippingRatesRequest request);
     VoucherPreviewResponse previewVoucher(UUID userId, ValidateVoucherRequest request);
     List<OrderHistoryResponse> getMyOrderHistory(UUID userId, UUID orderId);
     ExpectedPointsResponse previewExpectedPoints(UUID userId, PreviewPointsRequest request);

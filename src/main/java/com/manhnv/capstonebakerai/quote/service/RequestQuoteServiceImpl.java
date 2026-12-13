@@ -3,7 +3,11 @@ package com.manhnv.capstonebakerai.quote.service;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.customer.entity.Customer;
 import com.manhnv.capstonebakerai.customer.repository.CustomerRepository;
+import com.manhnv.capstonebakerai.order.dto.request.CreateOrderRequest;
+import com.manhnv.capstonebakerai.order.dto.request.OrderItemRequest;
 import com.manhnv.capstonebakerai.order.entity.Order;
+import com.manhnv.capstonebakerai.order.enums.PaymentMethod;
+import com.manhnv.capstonebakerai.order.mapper.OrderMapper;
 import com.manhnv.capstonebakerai.order.repository.OrderRepository;
 import com.manhnv.capstonebakerai.product.entities.Product;
 import com.manhnv.capstonebakerai.product.entities.ProductUnit;
@@ -15,6 +19,9 @@ import com.manhnv.capstonebakerai.quote.dto.request.MarkOrderedRequest;
 import com.manhnv.capstonebakerai.quote.dto.request.RejectRequestQuoteRequest;
 import com.manhnv.capstonebakerai.quote.dto.request.RequestQuoteItemRequest;
 import com.manhnv.capstonebakerai.quote.dto.request.RequestQuoteRequest;
+import com.manhnv.capstonebakerai.quote.dto.response.RequestQuoteCheckoutPrice;
+import com.manhnv.capstonebakerai.quote.dto.response.RequestQuoteOrderPricing;
+import com.manhnv.capstonebakerai.quote.dto.response.RequestQuotePricingPreview;
 import com.manhnv.capstonebakerai.quote.dto.response.RequestQuoteResponse;
 import com.manhnv.capstonebakerai.quote.dto.response.RequestQuoteStaffSummaryResponse;
 import com.manhnv.capstonebakerai.quote.dto.response.RequestQuoteSummaryResponse;
@@ -30,6 +37,7 @@ import com.manhnv.capstonebakerai.quote.mapper.RequestQuoteMapper;
 import com.manhnv.capstonebakerai.quote.repository.RequestQuoteRepository;
 import com.manhnv.capstonebakerai.user.dto.UserSummaryResponse;
 import com.manhnv.capstonebakerai.user.service.UserSummaryService;
+import com.manhnv.capstonebakerai.warehouse.service.InventoryService;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.jpa.domain.Specification;
 import jakarta.persistence.criteria.Predicate;
@@ -42,6 +50,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -59,6 +70,8 @@ public class RequestQuoteServiceImpl implements RequestQuoteService {
     ApplicationEventPublisher eventPublisher;
     UserSummaryService userSummaryService;
     OrderRepository orderRepository;
+    OrderMapper orderMapper;
+    RequestQuotePricingService pricingService;
 
 
     @Override
@@ -94,13 +107,13 @@ public class RequestQuoteServiceImpl implements RequestQuoteService {
     @Override
     @Transactional(readOnly = true)
     public RequestQuoteResponse getMine(UUID userId, UUID id) {
-        return toResponse(findOwned(userId, id));
+        return toResponse(findOwned(userId, id, false));
     }
 
     @Override
     @Transactional
     public RequestQuoteResponse updateMine(UUID userId, UUID id, RequestQuoteRequest request) {
-        RequestQuote q = findOwned(userId, id);
+        RequestQuote q = findOwned(userId, id, true);
         if (!q.getStatus().isEditableByCustomer()) {
             throw new AppException(RequestQuoteErrorCode.REQUEST_QUOTE_CANNOT_EDIT);
         }
@@ -115,7 +128,7 @@ public class RequestQuoteServiceImpl implements RequestQuoteService {
     @Override
     @Transactional
     public RequestQuoteResponse cancelMine(UUID userId, UUID id) {
-        RequestQuote q = findOwned(userId, id);
+        RequestQuote q = findOwned(userId, id, true);
         if (!q.getStatus().isCancellableByCustomer()) {
             throw new AppException(RequestQuoteErrorCode.REQUEST_QUOTE_CANNOT_CANCEL);
         }
@@ -158,7 +171,7 @@ public class RequestQuoteServiceImpl implements RequestQuoteService {
     @Override
     @Transactional
     public RequestQuoteResponse markOrdered(UUID id, UUID staffUserId, boolean manager, MarkOrderedRequest request) {
-        RequestQuote q = findOrThrow(id);
+        RequestQuote q = lockQuote(id);
         assertHandler(q, staffUserId, manager);
         transition(q, RequestQuoteStatus.ORDERED);
         if (request != null) q.setResultNote(request.resultNote());
@@ -168,9 +181,49 @@ public class RequestQuoteServiceImpl implements RequestQuoteService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public RequestQuoteCheckoutPrice previewOrderPricing(UUID id, UUID staffUserId, boolean manager, PaymentMethod paymentMethod) {
+        RequestQuote quote = findOrThrow(id);
+        requireOrderableQuote(quote, staffUserId, manager);
+        return checkoutPrice(quote, paymentMethod);
+    }
+
+    @Override
     @Transactional
-    public void assertCanLinkOrder(UUID id, UUID customerId, UUID staffUserId, boolean manager) {
-        loadForOrderLink(id, customerId, staffUserId, manager);
+    public RequestQuoteCheckoutPrice priceForOrder(UUID id, UUID customerId, UUID staffUserId, boolean manager,
+            CreateOrderRequest request) {
+        RequestQuote quote = loadForOrderLink(id, customerId, staffUserId, manager);
+        Map<UUID, Integer> originals = quote.getDetails().stream().collect(Collectors.toMap(
+                RequestQuoteDetail::getProductUnitId, RequestQuoteDetail::getQuantity));
+        if (originals.size() != request.items().size()) {
+            throw new AppException(RequestQuoteErrorCode.REQUEST_QUOTE_ITEMS_MISMATCH);
+        }
+        for (OrderItemRequest item : request.items()) {
+            if (!Objects.equals(originals.remove(item.productUnitId()), item.quantity())) {
+                throw new AppException(RequestQuoteErrorCode.REQUEST_QUOTE_ITEMS_MISMATCH);
+            }
+        }
+        return checkoutPrice(quote, request.paymentMethod());
+    }
+
+    private RequestQuoteCheckoutPrice checkoutPrice(RequestQuote quote, PaymentMethod paymentMethod) {
+        LocalDateTime now = LocalDateTime.now();
+        RequestQuotePricingPreview preview = pricingService.preview(quote.getDetails(), lookup(quote), now,
+                InventoryService.orderReservationDeadline(now).toLocalDate());
+        // Include the price of each allocation, even if two price changes cancel out in the total.
+        StringBuilder fingerprint = new StringBuilder().append(quote.getId()).append('|').append(paymentMethod);
+        preview.items().forEach(line -> fingerprint.append('|').append(line.productUnitId())
+                .append(':').append(line.quantity()).append(':').append(line.requestedBaseQuantity())
+                .append(':').append(line.originalUnitPrice()).append(':').append(line.unitPrice())
+                .append(':').append(line.wholesaleMinBaseQuantity()).append(':').append(line.wholesaleDiscountPercent())
+                .append(':').append(line.appliedDiscountPercent()).append(':').append(line.expiryDiscountQuantity())
+                .append(':').append(line.expiryDiscountUnitPrice()).append(':').append(line.expiryDiscountUntil()));
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(fingerprint.toString().getBytes(StandardCharsets.UTF_8));
+            return new RequestQuoteCheckoutPrice(HexFormat.of().formatHex(digest), preview);
+        } catch (NoSuchAlgorithmException error) {
+            throw new IllegalStateException(error);
+        }
     }
 
     @Override
@@ -200,7 +253,7 @@ public class RequestQuoteServiceImpl implements RequestQuoteService {
     @Override
     @Transactional
     public RequestQuoteResponse reject(UUID id, UUID staffUserId, boolean manager, RejectRequestQuoteRequest request) {
-        RequestQuote q = findOrThrow(id);
+        RequestQuote q = lockQuote(id);
         assertHandler(q, staffUserId, manager);
         transition(q, RequestQuoteStatus.REJECTED);
         if (q.getHandledBy() == null) {         // từ chối thẳng khi còn PENDING
@@ -237,16 +290,19 @@ public class RequestQuoteServiceImpl implements RequestQuoteService {
     }
 
     private RequestQuote loadForOrderLink(UUID id, UUID customerId, UUID staffUserId, boolean manager) {
-        RequestQuote q = repository.findByIdForUpdate(id)
-                .orElseThrow(() -> new AppException(RequestQuoteErrorCode.REQUEST_QUOTE_NOT_FOUND));
+        RequestQuote q = lockQuote(id);
         if (!q.getCustomer().getId().equals(customerId)) {
             throw new AppException(RequestQuoteErrorCode.REQUEST_QUOTE_CUSTOMER_MISMATCH);
         }
+        requireOrderableQuote(q, staffUserId, manager);
+        return q;
+    }
+
+    private void requireOrderableQuote(RequestQuote q, UUID staffUserId, boolean manager) {
         assertHandler(q, staffUserId, manager);
         if (!q.getStatus().canTransitionTo(RequestQuoteStatus.ORDERED)) {
             throw new AppException(RequestQuoteErrorCode.REQUEST_QUOTE_INVALID_STATUS_TRANSITION);
         }
-        return q;
     }
 
     private void transition(RequestQuote q, RequestQuoteStatus next) {
@@ -288,15 +344,23 @@ public class RequestQuoteServiceImpl implements RequestQuoteService {
     }
 
     private RequestQuoteResponse toResponse(RequestQuote q) {
-        Map<UUID, ProductUnit> units = loadUnits(
-                q.getDetails().stream().map(RequestQuoteDetail::getProductUnitId).toList());
-        RequestQuoteResponse base = mapper.toResponse(q, new QuoteLookup(units, loadProducts(units)));
+        QuoteLookup lookup = lookup(q);
+        RequestQuoteResponse base = mapper.toResponse(q, lookup);
+        RequestQuotePricingPreview preview = q.getStatus() == RequestQuoteStatus.PENDING
+                || q.getStatus() == RequestQuoteStatus.IN_PROGRESS ? pricingService.preview(q.getDetails(), lookup) : null;
         UserSummaryResponse handler = userSummaryService.getSummary(q.getHandledBy());
-        String orderCode = q.getOrderId() == null ? null
-                : orderRepository.findById(q.getOrderId()).map(Order::getCode).orElse(null);
+        Order order = q.getOrderId() == null ? null : orderRepository.findWithItemsById(q.getOrderId()).orElse(null);
+        RequestQuoteOrderPricing orderPricing = order == null ? null : new RequestQuoteOrderPricing(
+                order.getItems().stream().map(orderMapper::toItemResponse).toList(), order.getProductsPrice(),
+                order.getShippingFee(), order.getDiscountAmount(), order.getVoucherDiscountAmount(), order.getTotal());
         return new RequestQuoteResponse(base.id(), base.customerId(), base.contactPhone(), base.contactName(),
                 base.content(), base.status(), handler, base.handledAt(), base.rejectReason(), base.resultNote(),
-                base.createdAt(), base.items(), q.getOrderId(), orderCode);
+                base.createdAt(), base.items(), q.getOrderId(), order == null ? null : order.getCode(), preview, orderPricing);
+    }
+
+    private QuoteLookup lookup(RequestQuote quote) {
+        Map<UUID, ProductUnit> units = loadUnits(quote.getDetails().stream().map(RequestQuoteDetail::getProductUnitId).toList());
+        return new QuoteLookup(units, loadProducts(units));
     }
 
     private Page<RequestQuoteSummaryResponse> toSummaryPage(Page<RequestQuote> page) {
@@ -342,9 +406,14 @@ public class RequestQuoteServiceImpl implements RequestQuoteService {
                 .orElseThrow(() -> new AppException(RequestQuoteErrorCode.REQUEST_QUOTE_NOT_FOUND));
     }
 
-    private RequestQuote findOwned(UUID userId, UUID id) {
+    private RequestQuote lockQuote(UUID id) {
+        return repository.findByIdForUpdate(id)
+                .orElseThrow(() -> new AppException(RequestQuoteErrorCode.REQUEST_QUOTE_NOT_FOUND));
+    }
+
+    private RequestQuote findOwned(UUID userId, UUID id, boolean lock) {
         Customer customer = findCustomerByUserId(userId);
-        RequestQuote q = findOrThrow(id);
+        RequestQuote q = lock ? lockQuote(id) : findOrThrow(id);
         if (!q.getCustomer().getId().equals(customer.getId())) {
             throw new AppException(RequestQuoteErrorCode.REQUEST_QUOTE_NOT_FOUND);   // không lộ sự tồn tại
         }

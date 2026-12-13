@@ -21,6 +21,8 @@ public record RequestQuoteResponse(
         LocalDateTime createdAt,
         List<RequestQuoteItemResponse> items,
         UUID orderId,
-        String orderCode
+        String orderCode,
+        RequestQuotePricingPreview pricingPreview,
+        RequestQuoteOrderPricing orderPricing
 ) {
 }

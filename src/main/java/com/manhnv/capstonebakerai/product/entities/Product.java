@@ -2,6 +2,7 @@ package com.manhnv.capstonebakerai.product.entities;
 
 import com.manhnv.capstonebakerai.product.enums.ProductStatus;
 import jakarta.persistence.*;
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -10,6 +11,8 @@ import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 @Entity
@@ -32,6 +35,9 @@ public class Product {
     private String imgUrl;
     @Column(name = "discount_percent", precision = 5, scale = 2)
     private BigDecimal discountPercent = BigDecimal.ZERO;
+    @Setter(AccessLevel.NONE)
+    @OneToMany(mappedBy = "product", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<ProductWholesaleDiscountTier> wholesaleDiscountTiers = new ArrayList<>();
     @Column(name = "expiry_discount_within_days")
     private Integer expiryDiscountWithinDays;
     @Column(name = "expiry_discount_percent", precision = 5, scale = 2)

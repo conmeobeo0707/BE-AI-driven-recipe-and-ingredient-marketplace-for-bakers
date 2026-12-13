@@ -1,6 +1,10 @@
 package com.manhnv.capstonebakerai.order.service;
 
 import com.manhnv.capstonebakerai.quote.service.RequestQuoteService;
+import com.manhnv.capstonebakerai.quote.dto.response.RequestQuoteCheckoutPrice;
+import com.manhnv.capstonebakerai.quote.dto.response.RequestQuoteLinePrice;
+import com.manhnv.capstonebakerai.quote.dto.response.RequestQuotePricingPreview;
+import com.manhnv.capstonebakerai.quote.exception.RequestQuoteErrorCode;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.customer.entity.Customer;
 import com.manhnv.capstonebakerai.customer.repository.CustomerRepository;
@@ -95,7 +99,7 @@ public class OrderServiceImpl implements OrderService {
     @Transactional
     public OrderResponse createForCustomer(UUID userId, CreateOrderRequest request) {
         Customer customer = findCustomerByUserId(userId);
-        Order order = buildOrder(customer, userId, request, BigDecimal.ZERO);
+        Order order = buildOrder(customer, userId, request, BigDecimal.ZERO, null);
         Order saved = saveWithPayment(order);
         return enrich(saved);
     }
@@ -172,7 +176,22 @@ public class OrderServiceImpl implements OrderService {
     @Transactional(readOnly = true)
     public List<ShippingRateResponse> previewShippingRates(ShippingRatesRequest request) {
         List<ResolvedLine> lines = resolveLines(request.items(), request.paymentMethod());
+        return rates(request.provinceCode(), request.districtCode(), request.wardCode(), request.paymentMethod(), lines);
+    }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<ShippingRateResponse> previewQuoteShippingRates(UUID staffUserId, boolean manager, QuoteShippingRatesRequest request) {
+        RequestQuotePricingPreview preview = requireCurrentQuotePrice(request.priceToken(),
+                requestQuoteService.previewOrderPricing(request.requestQuoteId(), staffUserId, manager, request.paymentMethod()));
+        List<OrderItemRequest> items = preview.items().stream()
+                .map(line -> new OrderItemRequest(line.productUnitId(), line.quantity())).toList();
+        return rates(request.provinceCode(), request.districtCode(), request.wardCode(), request.paymentMethod(),
+                resolveLines(items, request.paymentMethod(), preview));
+    }
+
+    private List<ShippingRateResponse> rates(String province, String district, String ward, PaymentMethod method,
+            List<ResolvedLine> lines) {
         int totalWeightGram = lines.stream()
                 .mapToInt(l -> l.weightGram() * l.quantity())
                 .sum();
@@ -181,17 +200,10 @@ public class OrderServiceImpl implements OrderService {
                 .map(ResolvedLine::lineTotal)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
-        BigDecimal cod = request.paymentMethod() == PaymentMethod.COD
+        BigDecimal cod = method == PaymentMethod.COD
                 ? productsPrice : BigDecimal.ZERO;
 
-        return shippingRateService.getRates(
-                request.provinceCode(),
-                request.districtCode(),
-                request.wardCode(),
-                totalWeightGram,
-                cod,
-                productsPrice
-        );
+        return shippingRateService.getRates(province, district, ward, totalWeightGram, cod, productsPrice);
     }
 
     @Override
@@ -236,19 +248,32 @@ public class OrderServiceImpl implements OrderService {
     public OrderResponse createByStaff(UUID staffUserId, boolean manager, StaffCreateOrderRequest request) {
         Customer customer = customerRepository.findById(request.customerId())
                 .orElseThrow(() -> new AppException(OrderErrorCode.CUSTOMER_NOT_FOUND));
-        if (request.requestQuoteId() != null) {
-            // Fail fast before any order/voucher/stock work; also locks the quote row for linkOrder below
-            requestQuoteService.assertCanLinkOrder(request.requestQuoteId(), customer.getId(), staffUserId, manager);
-        }
         BigDecimal discount = request.discountPercent() != null
                 ? request.discountPercent()
                 : BigDecimal.ZERO;
-        Order order = buildOrder(customer, staffUserId, request.order(), discount);
+        RequestQuotePricingPreview quotePrice = null;
+        if (request.requestQuoteId() != null) {
+            if (discount.signum() != 0) throw new AppException(RequestQuoteErrorCode.REQUEST_QUOTE_MANUAL_DISCOUNT);
+            quotePrice = requireCurrentQuotePrice(request.priceToken(), requestQuoteService.priceForOrder(
+                    request.requestQuoteId(), customer.getId(), staffUserId, manager, request.order()));
+        }
+        Order order = buildOrder(customer, staffUserId, request.order(), discount, quotePrice);
         Order saved = saveWithPayment(order);
         if (request.requestQuoteId() != null) {
             requestQuoteService.linkOrder(request.requestQuoteId(), saved.getId(), customer.getId(), staffUserId, manager);
         }
         return enrich(saved);
+    }
+
+    private RequestQuotePricingPreview requireCurrentQuotePrice(String priceToken, RequestQuoteCheckoutPrice current) {
+        if (current.pricingPreview().productsTotal() == null || current.pricingPreview().items().isEmpty()) {
+            throw new AppException(OrderErrorCode.PRODUCT_NOT_AVAILABLE);
+        }
+        if (!current.priceToken().equals(priceToken)) {
+            throw new AppException(RequestQuoteErrorCode.REQUEST_QUOTE_PRICE_CHANGED,
+                    RequestQuoteErrorCode.REQUEST_QUOTE_PRICE_CHANGED.getMessage(), current);
+        }
+        return current.pricingPreview();
     }
 
     @Override
@@ -341,7 +366,8 @@ public class OrderServiceImpl implements OrderService {
         return new OrderStatusSummaryResponse(totalOrders, pendingApproval, shipping, completed);
     }
 
-    private Order buildOrder(Customer customer, UUID createdBy, CreateOrderRequest request, BigDecimal discountPercent) {
+    private Order buildOrder(Customer customer, UUID createdBy, CreateOrderRequest request, BigDecimal discountPercent,
+            RequestQuotePricingPreview quotePrice) {
         Order order = Order.builder()
                 .code(generateCode())
                 .customer(customer)
@@ -359,7 +385,7 @@ public class OrderServiceImpl implements OrderService {
                 .status(request.paymentMethod() == PaymentMethod.PAYOS ? OrderStatus.AWAITING_PAYMENT : OrderStatus.PENDING)
                 .build();
 
-        addItems(order, request.items());
+        addItems(order, resolveLines(request.items(), request.paymentMethod(), quotePrice));
         order.recalculateTotals();
         applyVoucher(order, customer, request.voucherCode());
         applyShipping(order, request.shippingRateId());
@@ -375,9 +401,16 @@ public class OrderServiceImpl implements OrderService {
     private record ResolvedLine(Product product, ProductUnit unit, int quantity,
                                 int weightGram, BigDecimal unitPrice, BigDecimal lineTotal,
                                 int expiryDiscountQuantity, BigDecimal expiryDiscountUnitPrice,
-                                LocalDate expiryDiscountUntil) {}
+                                LocalDate expiryDiscountUntil, RequestQuoteLinePrice quotePrice) {}
 
     private List<ResolvedLine> resolveLines(List<OrderItemRequest> lines, PaymentMethod paymentMethod) {
+        return resolveLines(lines, paymentMethod, null);
+    }
+
+    private List<ResolvedLine> resolveLines(List<OrderItemRequest> lines, PaymentMethod paymentMethod,
+            RequestQuotePricingPreview preview) {
+        Map<UUID, RequestQuoteLinePrice> quotePrices = preview == null ? Map.of() : preview.items().stream()
+                .collect(Collectors.toMap(RequestQuoteLinePrice::productUnitId, Function.identity()));
         List<UUID> unitIds = lines.stream().map(OrderItemRequest::productUnitId).distinct().toList();
         Map<UUID, ProductUnit> units = productUnitRepository.findAllById(unitIds).stream()
                 .collect(Collectors.toMap(ProductUnit::getUnitId, Function.identity()));
@@ -406,6 +439,15 @@ public class OrderServiceImpl implements OrderService {
                 throw new AppException(OrderErrorCode.PRODUCT_WEIGHT_MISSING);
             }
 
+            if (preview != null) {
+                RequestQuoteLinePrice price = quotePrices.get(line.productUnitId());
+                if (price == null || price.quantity() != line.quantity()) {
+                    throw new AppException(RequestQuoteErrorCode.REQUEST_QUOTE_ITEMS_MISMATCH);
+                }
+                result.add(new ResolvedLine(product, unit, line.quantity(), weight, price.unitPrice(), price.lineTotal(),
+                        price.expiryDiscountQuantity(), price.expiryDiscountUnitPrice(), price.expiryDiscountUntil(), price));
+                continue;
+            }
             BigDecimal unitPrice = ProductPricing.discountedUnitPrice(unit.getSellingPrice(), product.getDiscountPercent());
             BigDecimal quantity = BigDecimal.valueOf(line.quantity());
             BigDecimal expiryPrice = ProductPricing.expiryDiscountUnitPrice(product, unit);
@@ -421,14 +463,15 @@ public class OrderServiceImpl implements OrderService {
             }
             BigDecimal lineTotal = ProductPricing.lineTotal(unitPrice, expiryPrice, quantity, expiryQuantity);
             result.add(new ResolvedLine(product, unit, line.quantity(), weight, unitPrice, lineTotal,
-                    expiryQuantity.intValueExact(), expiryUntil == null ? null : expiryPrice, expiryUntil));
+                    expiryQuantity.intValueExact(), expiryUntil == null ? null : expiryPrice, expiryUntil, null));
         }
         return result;
     }
 
-    private void addItems(Order order, List<OrderItemRequest> lines) {
+    private void addItems(Order order, List<ResolvedLine> lines) {
         BigDecimal productsPrice = BigDecimal.ZERO;
-        for (ResolvedLine l : resolveLines(lines, order.getPaymentMethod())) {
+        for (ResolvedLine l : lines) {
+            RequestQuoteLinePrice price = l.quotePrice();
             order.addItem(OrderItem.builder()
                     .productId(l.product().getProductId())
                     .productUnitId(l.unit().getUnitId())
@@ -439,6 +482,10 @@ public class OrderServiceImpl implements OrderService {
                     .weightGram(l.weightGram())
                     .unitPrice(l.unitPrice())
                     .lineTotal(l.lineTotal())
+                    .wholesaleMinBaseQuantity(price == null ? null : price.wholesaleMinBaseQuantity())
+                    .wholesaleDiscountPercent(price == null ? null : price.wholesaleDiscountPercent())
+                    .appliedDiscountPercent(price == null ? null : price.appliedDiscountPercent())
+                    .originalUnitPrice(price == null ? null : price.originalUnitPrice())
                     .expiryDiscountQuantity(l.expiryDiscountQuantity() == 0 ? null : l.expiryDiscountQuantity())
                     .expiryDiscountUnitPrice(l.expiryDiscountUnitPrice())
                     .expiryDiscountBaseQuantity(l.expiryDiscountUntil() == null ? null

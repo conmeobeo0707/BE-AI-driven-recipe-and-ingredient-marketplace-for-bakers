@@ -158,7 +158,7 @@ public class ProductServiceImpl implements ProductService {
             spec = spec.and((root, query, cb) -> cb.equal(root.get("status"), status));
 
         LocalDateTime now = LocalDateTime.now();
-        return products.findAll(spec, stablePage).map(product -> toResponse(product, now));
+        return products.findAll(spec, stablePage).map(product -> toResponse(product, now, null));
     }
 
     /** Soft delete: the schema has status values but no deleted_at column. */
@@ -493,10 +493,14 @@ public class ProductServiceImpl implements ProductService {
     }
 
     private ProductResponse toResponse(Product product) {
-        return toResponse(product, LocalDateTime.now());
+        List<WholesaleDiscountTier> wholesaleTiers = product.getWholesaleDiscountTiers().stream()
+                .sorted(Comparator.comparing(ProductWholesaleDiscountTier::getMinBaseQuantity))
+                .map(tier -> new WholesaleDiscountTier(tier.getMinBaseQuantity(), tier.getDiscountPercent()))
+                .toList();
+        return toResponse(product, LocalDateTime.now(), wholesaleTiers);
     }
 
-    private ProductResponse toResponse(Product product, LocalDateTime now) {
+    private ProductResponse toResponse(Product product, LocalDateTime now, List<WholesaleDiscountTier> wholesaleTiers) {
         BigDecimal stock = calculateStock(product, item -> nz(item.getStockQuantity()), false);
         BigDecimal saleable = saleableQuantity(product, now);
         List<ProductUnit> productUnits = units.findByProductId(product.getProductId());
@@ -513,7 +517,7 @@ public class ProductServiceImpl implements ProductService {
                 product.isCombo(), product.getCreatedAt(), product.getUpdatedAt(), productUnits.stream()
                         .map(unit -> toUnitResponse(product, unit, saleableInUnits, discountQuantity)).toList(),
                 new ExpiryDiscountConfig(expiryEnabled, product.getExpiryDiscountWithinDays(), product.getExpiryDiscountPercent()),
-                expiryStock == null ? null : expiryStock.getNearestExpiryDate(), discountQuantity);
+                expiryStock == null ? null : expiryStock.getNearestExpiryDate(), discountQuantity, wholesaleTiers);
     }
 
     private ProductUnitResponse toUnitResponse(Product product, ProductUnit unit, BigDecimal saleable, BigDecimal discountQuantity) {
@@ -573,7 +577,25 @@ public class ProductServiceImpl implements ProductService {
             product.setExpiryDiscountPercent(expiry != null && expiry.enabled() ? expiry.percent() : null);
         }
         if (clearingCombo) children.deleteByParentProductId(product.getProductId());
+        if (request.wholesaleDiscountTiers() != null) {
+            updateWholesaleDiscountTiers(product, request.wholesaleDiscountTiers());
+        }
     }
+
+    private void updateWholesaleDiscountTiers(Product product, List<WholesaleDiscountTier> requested) {
+        Map<BigDecimal, BigDecimal> newRates = new TreeMap<>();
+        for (WholesaleDiscountTier tier : requested) {
+            newRates.put(tier.minBaseQuantity(), tier.discountPercent());
+        }
+
+        List<ProductWholesaleDiscountTier> existing = product.getWholesaleDiscountTiers();
+        existing.removeIf(tier -> !newRates.containsKey(tier.getMinBaseQuantity()));
+        for (ProductWholesaleDiscountTier tier : existing) {
+            tier.setDiscountPercent(newRates.remove(tier.getMinBaseQuantity()));
+        }
+        newRates.forEach((quantity, percent) -> existing.add(new ProductWholesaleDiscountTier(product, quantity, percent)));
+    }
+
     private void validateProductRequest(ProductUpsertRequest request) {
         if (request == null || request.sku() == null || request.sku().isBlank() || request.name() == null || request.name().isBlank())
             throw invalid("SKU and name are required");
@@ -593,6 +615,27 @@ public class ProductServiceImpl implements ProductService {
                 || expiry.percent() == null || expiry.percent().signum() <= 0
                 || expiry.percent().compareTo(new BigDecimal("100")) >= 0 || !fits(expiry.percent(), 5, 2))) {
             throw invalid("Expiry discount requires 0 to 3650 days and a percentage greater than 0 and less than 100");
+        }
+        if (request.wholesaleDiscountTiers() != null) {
+            validateWholesaleDiscountTiers(request.wholesaleDiscountTiers());
+        }
+    }
+
+    private void validateWholesaleDiscountTiers(List<WholesaleDiscountTier> tiers) {
+        Set<BigDecimal> thresholds = new TreeSet<>();
+        for (WholesaleDiscountTier tier : tiers) {
+            if (tier == null || tier.minBaseQuantity() == null || tier.minBaseQuantity().signum() <= 0
+                    || !fits(tier.minBaseQuantity(), 10, 2)) {
+                throw invalid("Ngưỡng giảm giá đặt sỉ phải từ 0,01 đến 99.999.999,99 và có tối đa 2 chữ số thập phân.");
+            }
+            if (!thresholds.add(tier.minBaseQuantity())) {
+                throw invalid("Ngưỡng số lượng của các bậc giảm giá đặt sỉ không được trùng nhau.");
+            }
+            if (tier.discountPercent() == null || tier.discountPercent().signum() <= 0
+                    || tier.discountPercent().compareTo(BigDecimal.valueOf(100)) >= 0
+                    || !fits(tier.discountPercent(), 5, 2)) {
+                throw invalid("Mức giảm giá đặt sỉ phải từ 0,01% đến 99,99% và có tối đa 2 chữ số thập phân.");
+            }
         }
     }
     private void validateUnit(ProductUnitRequest unitRequest) {

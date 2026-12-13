@@ -14,6 +14,10 @@ public record OrderItemResponse(
         BigDecimal unitPrice,
         BigDecimal lineTotal,
         Integer expiryDiscountQuantity,
-        BigDecimal expiryDiscountUnitPrice
+        BigDecimal expiryDiscountUnitPrice,
+        BigDecimal wholesaleMinBaseQuantity,
+        BigDecimal wholesaleDiscountPercent,
+        BigDecimal appliedDiscountPercent,
+        BigDecimal originalUnitPrice
 ) {
 }
