@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.media.service.impl;
 
+import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.config.R2Properties;
 import com.manhnv.capstonebakerai.media.dto.response.MediaResponse;
 import com.manhnv.capstonebakerai.media.entity.Media;
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MultipartFile;
+import software.amazon.awssdk.http.ContentStreamProvider;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -31,6 +33,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
@@ -118,7 +121,7 @@ class MediaServicesUnitTest {
 
     private List<String> uploadedKeys() {
         ArgumentCaptor<String> keys = ArgumentCaptor.forClass(String.class);
-        verify(storage, org.mockito.Mockito.atLeastOnce()).upload(eq(R2BucketType.PUBLIC), keys.capture(), any(), anyString());
+        verify(storage, org.mockito.Mockito.atLeastOnce()).upload(eq(R2BucketType.PUBLIC), keys.capture(), any(ContentStreamProvider.class), anyLong(), anyString());
         return keys.getAllValues();
     }
 
@@ -143,7 +146,7 @@ class MediaServicesUnitTest {
     void UploadImages_UTCID03() {
         List<MediaResponse> result = mediaService.uploadImages(List.of(file("photo.png", "image/png", jpeg(1000))));
         assertThat(result.get(0).getUrl()).endsWith(".jpg");
-        verify(storage).upload(eq(R2BucketType.PUBLIC), anyString(), any(), eq("image/jpeg"));
+        verify(storage).upload(eq(R2BucketType.PUBLIC), anyString(), any(ContentStreamProvider.class), anyLong(), eq("image/jpeg"));
     }
 
     @Test
@@ -160,9 +163,9 @@ class MediaServicesUnitTest {
 
     @Test
     void UploadImages_UTCID06() {
-        assertThatThrownBy(() -> mediaService.uploadImages(null)).isInstanceOf(IllegalArgumentException.class)
+        assertThatThrownBy(() -> mediaService.uploadImages(null)).isInstanceOf(AppException.class)
                 .hasMessage("Files are required and cannot be empty");
-        assertThatThrownBy(() -> mediaService.uploadImages(List.of())).isInstanceOf(IllegalArgumentException.class)
+        assertThatThrownBy(() -> mediaService.uploadImages(List.of())).isInstanceOf(AppException.class)
                 .hasMessage("Files are required and cannot be empty");
         verify(mediaRepository, never()).save(any());
     }
@@ -171,7 +174,7 @@ class MediaServicesUnitTest {
     void UploadImages_UTCID07() {
         List<MultipartFile> files = new ArrayList<>();
         for (int i = 0; i < 11; i++) files.add(file("p" + i + ".jpg", "image/jpeg", jpeg(100)));
-        assertThatThrownBy(() -> mediaService.uploadImages(files)).isInstanceOf(IllegalArgumentException.class)
+        assertThatThrownBy(() -> mediaService.uploadImages(files)).isInstanceOf(AppException.class)
                 .hasMessage("Too many files. Maximum allowed: 10");
         verify(mediaRepository, never()).save(any());
     }
@@ -179,14 +182,14 @@ class MediaServicesUnitTest {
     @Test
     void UploadImages_UTCID08() {
         assertThatThrownBy(() -> mediaService.uploadImages(List.of(file("a.jpg", "image/jpeg", jpeg(100)), file("b.jpg", "image/jpeg", new byte[0]))))
-                .isInstanceOf(IllegalArgumentException.class).hasMessage("One or more files are required and cannot be empty");
+                .isInstanceOf(AppException.class).hasMessage("One or more files are required and cannot be empty");
         verify(mediaRepository, never()).save(any());
     }
 
     @Test
     void UploadImages_UTCID09() {
         assertThatThrownBy(() -> mediaService.uploadImages(List.of(sizedOnly(5L * MB + 1))))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageStartingWith("File exceeds the maximum allowed size of 5242880 bytes");
+                .isInstanceOf(AppException.class).hasMessageStartingWith("File exceeds the maximum allowed size of 5242880 bytes");
         verify(mediaRepository, never()).save(any());
     }
 
@@ -194,7 +197,7 @@ class MediaServicesUnitTest {
     void UploadImages_UTCID10() {
         List<MultipartFile> files = new ArrayList<>();
         for (int i = 0; i < 6; i++) files.add(sizedOnly(4L * MB + MB / 2));
-        assertThatThrownBy(() -> mediaService.uploadImages(files)).isInstanceOf(IllegalArgumentException.class)
+        assertThatThrownBy(() -> mediaService.uploadImages(files)).isInstanceOf(AppException.class)
                 .hasMessage("Total file size exceeds the maximum allowed size of 26214400 bytes");
         verify(mediaRepository, never()).save(any());
     }
@@ -203,21 +206,21 @@ class MediaServicesUnitTest {
     void UploadImages_UTCID11() {
         byte[] gif = ascii(100, 0, "GIF89a", null);
         assertThatThrownBy(() -> mediaService.uploadImages(List.of(file("a.gif", "image/gif", gif))))
-                .isInstanceOf(IllegalArgumentException.class).hasMessage("Only valid JPEG, PNG, and WebP images are supported");
+                .isInstanceOf(AppException.class).hasMessage("Only valid JPEG, PNG, and WebP images are supported");
         verify(mediaRepository, never()).save(any());
     }
 
     @Test
     void UploadImages_UTCID12() {
         assertThatThrownBy(() -> mediaService.uploadImages(List.of(file("note.jpg", "image/jpeg", "hello world text".getBytes()))))
-                .isInstanceOf(IllegalArgumentException.class).hasMessage("Only valid JPEG, PNG, and WebP images are supported");
+                .isInstanceOf(AppException.class).hasMessage("Only valid JPEG, PNG, and WebP images are supported");
         verify(mediaRepository, never()).save(any());
     }
 
     @Test
     void UploadImages_UTCID13() {
         RuntimeException r2Down = new RuntimeException("R2 unavailable");
-        org.mockito.Mockito.doNothing().doThrow(r2Down).when(storage).upload(eq(R2BucketType.PUBLIC), anyString(), any(), anyString());
+        org.mockito.Mockito.doNothing().doThrow(r2Down).when(storage).upload(eq(R2BucketType.PUBLIC), anyString(), any(ContentStreamProvider.class), anyLong(), anyString());
         assertThatThrownBy(() -> mediaService.uploadImages(List.of(file("a.jpg", "image/jpeg", jpeg(100)), file("b.jpg", "image/jpeg", jpeg(100)))))
                 .isSameAs(r2Down);
         List<String> keys = uploadedKeys();
@@ -233,9 +236,26 @@ class MediaServicesUnitTest {
     }
 
     @Test
+    void UploadVideo_StreamsWholeFileWithItsSize() throws Exception {
+        byte[] content = ftyp(1000);
+        content[999] = 42;
+        mediaService.uploadVideo(file("clip.mp4", "video/mp4", content));
+
+        ArgumentCaptor<ContentStreamProvider> provider = ArgumentCaptor.forClass(ContentStreamProvider.class);
+        verify(storage).upload(eq(R2BucketType.PUBLIC), anyString(), provider.capture(), eq(1000L), eq("video/mp4"));
+        // Every call gives a fresh stream from the start, as the SDK needs on a retry.
+        try (java.io.InputStream first = provider.getValue().newStream()) {
+            assertThat(first.readNBytes(10)).hasSize(10);
+        }
+        try (java.io.InputStream retry = provider.getValue().newStream()) {
+            assertThat(retry.readAllBytes()).isEqualTo(content);
+        }
+    }
+
+    @Test
     void UploadVideo_UTCID02() {
         assertThat(mediaService.uploadVideo(file("clip.mov", "video/quicktime", ftyp(1000))).getUrl()).endsWith(".mov");
-        verify(storage).upload(eq(R2BucketType.PUBLIC), anyString(), any(), eq("video/quicktime"));
+        verify(storage).upload(eq(R2BucketType.PUBLIC), anyString(), any(ContentStreamProvider.class), anyLong(), eq("video/quicktime"));
     }
 
     @Test
@@ -246,7 +266,7 @@ class MediaServicesUnitTest {
     @Test
     void UploadVideo_UTCID04() {
         assertThat(mediaService.uploadVideo(file("clip.mov", "application/octet-stream", ftyp(1000))).getUrl()).endsWith(".mov");
-        verify(storage).upload(eq(R2BucketType.PUBLIC), anyString(), any(), eq("video/quicktime"));
+        verify(storage).upload(eq(R2BucketType.PUBLIC), anyString(), any(ContentStreamProvider.class), anyLong(), eq("video/quicktime"));
     }
 
     @Test
@@ -256,28 +276,28 @@ class MediaServicesUnitTest {
 
     @Test
     void UploadVideo_UTCID06() {
-        assertThatThrownBy(() -> mediaService.uploadVideo(null)).isInstanceOf(IllegalArgumentException.class)
+        assertThatThrownBy(() -> mediaService.uploadVideo(null)).isInstanceOf(AppException.class)
                 .hasMessage("One or more files are required and cannot be empty");
         verify(mediaRepository, never()).save(any());
     }
 
     @Test
     void UploadVideo_UTCID07() {
-        assertThatThrownBy(() -> mediaService.uploadVideo(file("empty.mp4", "video/mp4", new byte[0]))).isInstanceOf(IllegalArgumentException.class)
+        assertThatThrownBy(() -> mediaService.uploadVideo(file("empty.mp4", "video/mp4", new byte[0]))).isInstanceOf(AppException.class)
                 .hasMessage("One or more files are required and cannot be empty");
         verify(mediaRepository, never()).save(any());
     }
 
     @Test
     void UploadVideo_UTCID08() {
-        assertThatThrownBy(() -> mediaService.uploadVideo(sizedOnly(100L * MB + 1))).isInstanceOf(IllegalArgumentException.class)
+        assertThatThrownBy(() -> mediaService.uploadVideo(sizedOnly(100L * MB + 1))).isInstanceOf(AppException.class)
                 .hasMessageStartingWith("File exceeds the maximum allowed size of 104857600 bytes");
         verify(mediaRepository, never()).save(any());
     }
 
     @Test
     void UploadVideo_UTCID09() {
-        assertThatThrownBy(() -> mediaService.uploadVideo(file("clip.avi", "video/x-msvideo", ftyp(1000)))).isInstanceOf(IllegalArgumentException.class)
+        assertThatThrownBy(() -> mediaService.uploadVideo(file("clip.avi", "video/x-msvideo", ftyp(1000)))).isInstanceOf(AppException.class)
                 .hasMessage("Unsupported video format");
         verify(mediaRepository, never()).save(any());
     }
@@ -285,7 +305,7 @@ class MediaServicesUnitTest {
     @Test
     void UploadVideo_UTCID10() {
         byte[] avi = ascii(1000, 8, "AVI ", ascii(1000, 0, "RIFF", null));
-        assertThatThrownBy(() -> mediaService.uploadVideo(file("clip.avi", "video/avi", avi))).isInstanceOf(IllegalArgumentException.class)
+        assertThatThrownBy(() -> mediaService.uploadVideo(file("clip.avi", "video/avi", avi))).isInstanceOf(AppException.class)
                 .hasMessage("Only valid MP4, MOV, and WebM videos are supported");
         verify(mediaRepository, never()).save(any());
     }
@@ -322,14 +342,14 @@ class MediaServicesUnitTest {
     @Test
     void DeleteMedia_UTCID04() {
         UUID id = UUID.randomUUID();
-        assertThatThrownBy(() -> mediaService.deleteMedia(id)).isInstanceOf(IllegalArgumentException.class).hasMessage("Media not found: " + id);
+        assertThatThrownBy(() -> mediaService.deleteMedia(id)).isInstanceOf(AppException.class).hasMessage("Media not found: " + id);
     }
 
     @Test
     void DeleteMedia_UTCID05() {
         Media media = stored(MediaStatus.ATTACHED);
         assertThatThrownBy(() -> mediaService.deleteMedia(media.getId()))
-                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .isInstanceOf(AppException.class)
                 .hasMessageContaining("Cannot delete media that is in use");
         verify(mediaRepository, never()).saveAndFlush(any());
         verify(cleanupService, never()).deleteIfTempOrDeleting(any());
@@ -370,7 +390,7 @@ class MediaServicesUnitTest {
         Media media = stored(MediaStatus.ATTACHED);
         TestAuth.login(UUID.randomUUID(), "ROLE_ADMIN");
         assertThatThrownBy(() -> mediaService.deleteMedia(media.getId()))
-                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .isInstanceOf(AppException.class)
                 .hasMessageContaining("Cannot delete media that is in use");
         verify(cleanupService, never()).deleteIfTempOrDeleting(any());
     }
@@ -390,7 +410,7 @@ class MediaServicesUnitTest {
         when(mediaRepository.isReferencedByProduct(media.getUrl())).thenReturn(true);
 
         assertThatThrownBy(() -> mediaService.deleteMedia(media.getId()))
-                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .isInstanceOf(AppException.class)
                 .hasMessageContaining("Cannot delete media that is in use");
         verify(mediaRepository, never()).saveAndFlush(any());
         verify(cleanupService, never()).deleteIfTempOrDeleting(any());

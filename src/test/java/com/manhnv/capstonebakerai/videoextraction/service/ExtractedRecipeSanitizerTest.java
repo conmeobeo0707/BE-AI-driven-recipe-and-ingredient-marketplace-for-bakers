@@ -27,7 +27,7 @@ class ExtractedRecipeSanitizerTest {
 
         ExtractedRecipe result = sanitizer.sanitize(raw);
 
-        assertThat(result.isRecipe()).isFalse();
+        assertThat(result.isBakingRecipe()).isFalse();
         assertThat(result.title()).isNull();
         assertThat(result.tools()).isEmpty();
         assertThat(result.steps()).isEmpty();

@@ -56,7 +56,7 @@ public class CustomerRecipeVideoExtractionController {
                     Job quá app.recipe-video-extraction.job-timeout (mặc định 30 phút) bị đánh FAILED với AI_TIMEOUT và hoàn điểm.
                     Lưu recipe (status PERSONAL), recipe_steps, recipe_ingredients, recipe_tools, recipe_extraction_discrepancy.
                     Recipe xuất hiện trong GET /api/v1/recipes/search?recipeStatus=PERSONAL của chính customer đó.
-                    Video không phải hướng dẫn làm món: job FAILED với NOT_A_RECIPE và không lưu recipe.
+                    Video không phải hướng dẫn làm bánh: job FAILED với NOT_A_RECIPE và không lưu recipe.
                     Category: tên trùng (không phân biệt hoa thường, dấu) với category có sẵn thì gắn category đó,
                     không thì gắn category "Khác".
                     Ingredient: so tên với ingredients và ingredient_aliases; Tool: so tên với tools; Unit: so tên với units và unit aliases.
