@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.order.service;
 
+import com.manhnv.capstonebakerai.common.helper.VnTime;
 import com.manhnv.capstonebakerai.expense.enums.ExpenseCategoryType;
 import com.manhnv.capstonebakerai.expense.service.ExpenseVoucherService;
 import com.manhnv.capstonebakerai.order.enums.*;
@@ -92,7 +93,7 @@ public class OrderServiceImpl implements OrderService {
                 base.voucherDiscountAmount(), base.total(), base.revenue(), base.note(), base.receiverName(),
                 base.receiverPhone(), base.provinceCode(), base.districtCode(), base.wardCode(), base.addressDetail(),
                 base.fullAddress(), base.cancelReason(), base.carrierName(), base.shippingService(), base.cancelledAt(),
-                base.deliveredAt(), base.receivedConfirmedAt(), base.createdAt(), base.items());
+                base.deliveredAt(), base.receivedConfirmedAt(), base.createdAt(), base.items(), base.type(), base.originalOrderId());
     }
 
     @Override
@@ -345,7 +346,9 @@ public class OrderServiceImpl implements OrderService {
         if (from.isAfter(to)) {
             throw new AppException(OrderErrorCode.INVALID_DATE_RANGE);
         }
-        List<Order> orders = orderRepository.findByStatusAndTypeAndDeliveredAtGreaterThanEqualAndDeliveredAtLessThan(OrderStatus.DELIVERED, OrderType.NORMAL, from.atStartOfDay(), to.plusDays(1).atStartOfDay());
+        List<Order> orders = orderRepository.findByStatusAndTypeAndDeliveredAtGreaterThanEqualAndDeliveredAtLessThan(
+                OrderStatus.DELIVERED, OrderType.NORMAL,
+                VnTime.startOfDayUtc(from), VnTime.startOfDayUtc(to.plusDays(1)));
 
         Function<LocalDate, String> keyOf = switch (type) {
             case DAY -> LocalDate::toString;
@@ -353,16 +356,20 @@ public class OrderServiceImpl implements OrderService {
             case MONTH -> d -> YearMonth.from(d).toString();
         };
 
-        Map<String, List<Order>> grouped = orders.stream().collect(
-                Collectors.groupingBy(
-                        o -> keyOf.apply(o.getDeliveredAt().toLocalDate()),
-                                TreeMap::new,
-                                Collectors.toList()));
+        Map<String, List<Order>> grouped = new LinkedHashMap<>();
+        for (LocalDate d = from; !d.isAfter(to); d = d.plusDays(1)) {
+            grouped.putIfAbsent(keyOf.apply(d), new ArrayList<>());
+        }
+        orders.forEach(o -> grouped
+                .get(keyOf.apply(VnTime.toVn(o.getDeliveredAt()).toLocalDate()))
+                .add(o));
 
         List<RevenueReportResponse.RevenuePoint> points = grouped.entrySet().stream()
-                .map(e -> new RevenueReportResponse.RevenuePoint(e.getKey(),sumRevenue(e.getValue()), e.getValue().size())).toList();
+                .map(e -> new RevenueReportResponse.RevenuePoint(
+                        e.getKey(), sumRevenue(e.getValue()), e.getValue().size()))
+                .toList();
 
-                return new RevenueReportResponse(type, from, to, sumRevenue(orders), orders.size(), points);
+        return new RevenueReportResponse(type, from, to, sumRevenue(orders), orders.size(), points);
     }
 
     @Override

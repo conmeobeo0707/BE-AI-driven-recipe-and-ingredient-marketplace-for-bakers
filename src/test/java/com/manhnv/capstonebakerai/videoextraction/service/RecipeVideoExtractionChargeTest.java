@@ -16,6 +16,7 @@ import com.manhnv.capstonebakerai.media.service.R2StorageService;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeResponse;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeRepository;
 import com.manhnv.capstonebakerai.recipe.service.RecipeService;
+import com.manhnv.capstonebakerai.testsupport.R2Objects;
 import com.manhnv.capstonebakerai.videoextraction.client.GeminiVideoClient;
 import com.manhnv.capstonebakerai.videoextraction.client.RawExtractedRecipe;
 import com.manhnv.capstonebakerai.videoextraction.config.RecipeVideoExtractionProperties;
@@ -323,7 +324,7 @@ class RecipeVideoExtractionChargeTest {
         when(mediaRepository.findById(mediaId)).thenReturn(Optional.of(media));
         when(storageService.publicObjectKey(media.getUrl())).thenReturn(Optional.of(objectKey));
         when(storageService.contentLength(R2BucketType.PUBLIC, objectKey)).thenReturn(1024L);
-        when(storageService.download(R2BucketType.PUBLIC, objectKey)).thenReturn(new byte[]{1, 2, 3});
+        when(storageService.openStream(R2BucketType.PUBLIC, objectKey)).thenAnswer(inv -> R2Objects.stream(new byte[]{1, 2, 3}));
     }
 
     private static RawExtractedRecipe recipe(boolean isRecipe) {

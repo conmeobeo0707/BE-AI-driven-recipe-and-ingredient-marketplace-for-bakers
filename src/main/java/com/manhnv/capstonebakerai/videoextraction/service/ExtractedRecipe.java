@@ -9,7 +9,7 @@ import java.math.BigDecimal;
 import java.util.List;
 
 public record ExtractedRecipe(
-        boolean isRecipe,
+        boolean isBakingRecipe,
         String categoryName,
         String title,
         String description,

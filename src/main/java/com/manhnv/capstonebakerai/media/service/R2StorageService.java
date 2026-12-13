@@ -4,10 +4,13 @@ import com.manhnv.capstonebakerai.config.R2Properties;
 import com.manhnv.capstonebakerai.media.enums.R2BucketType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.http.ContentStreamProvider;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
@@ -36,6 +39,26 @@ public class R2StorageService {
                 .build();
 
         r2Client.putObject(request, RequestBody.fromBytes(content));
+    }
+
+    /**
+     * Streams the content to R2 without loading it into memory. The SDK asks the provider for a new stream
+     * on every retry, so the provider must reopen the content from the start each time.
+     */
+    public void upload(
+            R2BucketType bucketType,
+            String objectKey,
+            ContentStreamProvider content,
+            long contentLength,
+            String contentType
+    ) {
+        PutObjectRequest request = PutObjectRequest.builder()
+                .bucket(bucketName(bucketType))
+                .key(objectKey)
+                .contentType(contentType)
+                .build();
+
+        r2Client.putObject(request, RequestBody.fromContentProvider(content, contentLength, contentType));
     }
 
     public void delete(R2BucketType bucketType, String objectKey) {
@@ -76,6 +99,17 @@ public class R2StorageService {
                         .key(objectKey)
                         .build())
                 .asByteArray();
+    }
+
+    /**
+     * Opens the object as a stream. The caller must close it, otherwise the HTTP connection is not released.
+     * {@code response().contentLength()} is the object size from R2's metadata.
+     */
+    public ResponseInputStream<GetObjectResponse> openStream(R2BucketType bucketType, String objectKey) {
+        return r2Client.getObject(GetObjectRequest.builder()
+                .bucket(bucketName(bucketType))
+                .key(objectKey)
+                .build());
     }
 
     public Optional<String> publicObjectKey(String url) {

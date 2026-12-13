@@ -1,6 +1,7 @@
 package com.manhnv.capstonebakerai.voucher.service;
 
 import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.common.helper.VnTime;
 import com.manhnv.capstonebakerai.voucher.dto.request.CreateVoucherRequest;
 import com.manhnv.capstonebakerai.voucher.dto.request.UpdateVoucherRequest;
 import com.manhnv.capstonebakerai.voucher.dto.response.VoucherPreviewResponse;
@@ -78,8 +79,8 @@ public class VoucherServiceImpl implements VoucherService {
                 .minOrderValue(orZero(request.minOrderValue()))
                 .totalQuantity(request.totalQuantity())
                 .maxUsagePerCustomer(request.maxUsagePerCustomer())
-                .startDate(request.startDate())
-                .endDate(request.endDate())
+                .startDate(VnTime.toUtc(request.startDate()))
+                .endDate(VnTime.toUtc(request.endDate()))
                 .createdBy(managerUserId)
                 .build();
         return enrich(voucherRepository.save(voucher));
@@ -117,8 +118,8 @@ public class VoucherServiceImpl implements VoucherService {
         voucher.setMinOrderValue(minOrder);
         voucher.setTotalQuantity(request.totalQuantity());
         voucher.setMaxUsagePerCustomer(request.maxUsagePerCustomer());
-        voucher.setStartDate(request.startDate());
-        voucher.setEndDate(request.endDate());
+        voucher.setStartDate(VnTime.toUtc(request.startDate()));
+        voucher.setEndDate(VnTime.toUtc(request.endDate()));
         return enrich(voucherRepository.save(voucher));
     }
 

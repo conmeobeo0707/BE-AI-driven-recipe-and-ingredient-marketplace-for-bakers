@@ -18,7 +18,7 @@ import java.util.UUID;
 public record RecipeVideoExtractionResponse(
         UUID mediaId,
         @JsonProperty("isRecipe")
-        @Schema(description = "false khi video không phải hướng dẫn làm món; khi đó các field khác null và list rỗng")
+        @Schema(description = "false khi video không phải hướng dẫn làm bánh; khi đó các field khác null và list rỗng")
         boolean isRecipe,
         @Schema(nullable = true) String title,
         @Schema(nullable = true) String description,

@@ -23,4 +23,5 @@ public interface SupportRequestService {
     SupportRequestResponse reply(UUID managerId, UUID id, ReplyComplaintRequest request);
     List<ShippingRateResponse> getReplacementRates(UUID id);
     SupportRequestResponse createReplacement(UUID managerId, UUID id, CreateReplacementRequest req);
+    SupportRequestResponse getById(UUID id);
 }
