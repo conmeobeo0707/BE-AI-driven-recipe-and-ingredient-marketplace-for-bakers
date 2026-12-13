@@ -10,7 +10,17 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 import tools.jackson.databind.json.JsonMapper;
 
+import software.amazon.awssdk.core.exception.SdkClientException;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Flow;
+import java.util.concurrent.TimeUnit;
 import java.net.http.HttpClient;
 import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
@@ -32,7 +42,7 @@ import static org.mockito.Mockito.when;
 class GeminiVideoClientUnitTest {
 
     private static final String FILE = "{\"file\":{\"name\":\"files/f1\",\"uri\":\"https://gen/files/f1\",\"mimeType\":\"video/mp4\",\"state\":\"%s\"}}";
-    private static final String RECIPE_TEXT = "{\\\"isRecipe\\\":true,\\\"title\\\":\\\"Bánh flan\\\"}";
+    private static final String RECIPE_TEXT = "{\\\"isBakingRecipe\\\":true,\\\"title\\\":\\\"Bánh flan\\\"}";
 
     private final RecipeVideoExtractionProperties properties = new RecipeVideoExtractionProperties();
     private final HttpClient httpClient = mock(HttpClient.class);
@@ -41,6 +51,10 @@ class GeminiVideoClientUnitTest {
     private String uploadState = "ACTIVE";
     private int uploadStartStatus = 200;
     private final Map<String, List<Object>> generateReplies = new HashMap<>();
+    private boolean readUploadBody = true;
+    private boolean dropUploadCause;
+    private IOException uploadFailure;
+    private byte[] uploadedBody;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -76,6 +90,16 @@ class GeminiVideoClientUnitTest {
             return response(uploadStartStatus, "{}", Map.of("x-goog-upload-url", List.of("https://upload.example/u1")));
         }
         if (uri.equals("https://upload.example/u1")) {
+            if (readUploadBody) {
+                try {
+                    uploadedBody = drain(request.bodyPublisher().orElseThrow());
+                } catch (IOException exception) {
+                    throw dropUploadCause ? new IOException("Broken pipe") : exception;
+                }
+            }
+            if (uploadFailure != null) {
+                throw uploadFailure;
+            }
             return response(200, String.format(FILE, uploadState), Map.of());
         }
         if (request.method().equals("DELETE")) {
@@ -101,8 +125,122 @@ class GeminiVideoClientUnitTest {
         return requests.stream().anyMatch(r -> r.method().equals("DELETE") && r.uri().toString().endsWith("/v1beta/files/f1"));
     }
 
+    // Reads the request body the way HttpClient does; a failing body surfaces as an IOException with the cause inside.
+    private static byte[] drain(HttpRequest.BodyPublisher publisher) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        CompletableFuture<Void> done = new CompletableFuture<>();
+        publisher.subscribe(new Flow.Subscriber<>() {
+            @Override
+            public void onSubscribe(Flow.Subscription subscription) {
+                subscription.request(Long.MAX_VALUE);
+            }
+
+            @Override
+            public void onNext(ByteBuffer item) {
+                byte[] chunk = new byte[item.remaining()];
+                item.get(chunk);
+                out.writeBytes(chunk);
+            }
+
+            @Override
+            public void onError(Throwable throwable) {
+                done.completeExceptionally(throwable);
+            }
+
+            @Override
+            public void onComplete() {
+                done.complete(null);
+            }
+        });
+        try {
+            done.get(5, TimeUnit.SECONDS);
+        } catch (ExecutionException exception) {
+            throw new IOException("Request body failed", exception.getCause());
+        } catch (Exception exception) {
+            throw new IOException(exception);
+        }
+        return out.toByteArray();
+    }
+
+    private static R2SourceStream video(byte[] content) {
+        return new R2SourceStream(new ByteArrayInputStream(content), content.length);
+    }
+
     private RawExtractedRecipe extract() {
-        return client.extractRecipe(new byte[]{1, 2, 3}, "video/mp4", "prompt");
+        return client.extractRecipe(video(new byte[]{1, 2, 3}), "video/mp4", "prompt");
+    }
+
+    private HttpRequest uploadRequest() {
+        return requests.stream().filter(r -> r.uri().toString().equals("https://upload.example/u1")).findFirst().orElseThrow();
+    }
+
+    @Test
+    void ExtractRecipeWithGemini_StreamsVideoWithContentLength() {
+        extract();
+        HttpRequest start = requests.stream().filter(r -> r.uri().toString().endsWith("/upload/v1beta/files")).findFirst().orElseThrow();
+        assertThat(start.headers().firstValue("X-Goog-Upload-Header-Content-Length")).contains("3");
+        assertThat(uploadRequest().bodyPublisher().orElseThrow().contentLength()).isEqualTo(3);
+        assertThat(uploadedBody).containsExactly(1, 2, 3);
+    }
+
+    @Test
+    void ExtractRecipeWithGemini_R2ReadFails_VideoNotReadable() {
+        InputStream broken = new InputStream() {
+            @Override
+            public int read() throws IOException {
+                throw new IOException("Connection reset by R2");
+            }
+        };
+        assertCode(() -> client.extractRecipe(new R2SourceStream(broken, 3), "video/mp4", "prompt"),
+                RecipeVideoExtractionErrorCode.VIDEO_NOT_READABLE);
+        assertThat(deletedUploadedFile()).isFalse();
+    }
+
+    @Test
+    void ExtractRecipeWithGemini_R2ReadFailsAndHttpClientDropsCause_VideoNotReadable() {
+        dropUploadCause = true;
+        InputStream broken = new InputStream() {
+            @Override
+            public int read() throws IOException {
+                throw new IOException("Connection reset by R2");
+            }
+        };
+        assertCode(() -> client.extractRecipe(new R2SourceStream(broken, 3), "video/mp4", "prompt"),
+                RecipeVideoExtractionErrorCode.VIDEO_NOT_READABLE);
+    }
+
+    @Test
+    void ExtractRecipeWithGemini_R2SdkErrorWhileReading_VideoNotReadable() {
+        InputStream broken = new InputStream() {
+            @Override
+            public int read() {
+                throw SdkClientException.create("checksum mismatch");
+            }
+        };
+        assertCode(() -> client.extractRecipe(new R2SourceStream(broken, 3), "video/mp4", "prompt"),
+                RecipeVideoExtractionErrorCode.VIDEO_NOT_READABLE);
+    }
+
+    @Test
+    void ExtractRecipeWithGemini_R2EndsEarlyWithoutError_VideoNotReadable() {
+        R2SourceStream shortStream = new R2SourceStream(new ByteArrayInputStream(new byte[]{1, 2, 3}), 10);
+        assertCode(() -> client.extractRecipe(shortStream, "video/mp4", "prompt"),
+                RecipeVideoExtractionErrorCode.VIDEO_NOT_READABLE);
+    }
+
+    @Test
+    void ExtractRecipeWithGemini_UploadEndsBeforeAllBytesRead_VideoNotReadable() {
+        readUploadBody = false;
+        assertCode(this::extract, RecipeVideoExtractionErrorCode.VIDEO_NOT_READABLE);
+        assertThat(deletedUploadedFile()).isTrue();
+        assertThat(requests).noneMatch(r -> r.uri().toString().contains(":generateContent"));
+    }
+
+    @Test
+    void ExtractRecipeWithGemini_GeminiDropsUpload_AiUnavailable() {
+        readUploadBody = false;
+        uploadFailure = new IOException("Connection reset by Gemini");
+        assertCode(this::extract, RecipeVideoExtractionErrorCode.AI_UNAVAILABLE);
     }
 
     private static void assertCode(ThrowingCallable call, ErrorCode code) {
@@ -117,7 +255,7 @@ class GeminiVideoClientUnitTest {
     @Test
     void ExtractRecipeWithGemini_UTCID01() {
         RawExtractedRecipe result = extract();
-        assertThat(result.isRecipe()).isTrue();
+        assertThat(result.isBakingRecipe()).isTrue();
         assertThat(result.title()).isEqualTo("Bánh flan");
         assertThat(deletedUploadedFile()).isTrue();
     }
@@ -198,7 +336,7 @@ class GeminiVideoClientUnitTest {
 
     @Test
     void ExtractRecipeWithGemini_UTCID10() {
-        generate("m1", generateBody("{\\\"isRecipe\\\":tr", "MAX_TOKENS"));
+        generate("m1", generateBody("{\\\"isBakingRecipe\\\":tr", "MAX_TOKENS"));
         assertCode(this::extract, RecipeVideoExtractionErrorCode.AI_INVALID_RESPONSE);
         assertThat(deletedUploadedFile()).isTrue();
     }

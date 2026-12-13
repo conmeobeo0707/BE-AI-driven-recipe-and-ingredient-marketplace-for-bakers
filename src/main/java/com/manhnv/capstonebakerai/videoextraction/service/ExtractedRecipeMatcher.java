@@ -46,7 +46,7 @@ public class ExtractedRecipeMatcher {
     }
 
     public RecipeVideoExtractionResponse match(UUID mediaId, ExtractedRecipe recipe, boolean createOtherCategory) {
-        if (!recipe.isRecipe()) {
+        if (!recipe.isBakingRecipe()) {
             return new RecipeVideoExtractionResponse(mediaId, false, null, null, null, null, null, null,
                     null, List.of(), List.of(), List.of(), List.of());
         }

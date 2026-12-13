@@ -6,5 +6,6 @@ public enum NotificationRefType {
     RATING,
     REQUEST_QUOTE,
     PRODUCT,
-    RECIPE_VIDEO
+    RECIPE_VIDEO,
+    SUPPORT_REQUEST
 }

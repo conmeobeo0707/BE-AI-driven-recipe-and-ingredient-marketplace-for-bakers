@@ -19,4 +19,5 @@ public record SupportRequestResponse(
         String rejectReason, String proofImageUrl, UserSummaryResponse claimedBy,
         LocalDateTime claimedAt, LocalDateTime createdAt, LocalDateTime resolvedAt,
         String description, String responseText, ReplacementCause cause, UUID replacementOrderId,
-        List<String> evidenceUrls, List<ComplaintItemRequest> items) {}
+        List<String> evidenceUrls, List<ComplaintItemRequest> items,
+        String orderCode, String customerName) {}

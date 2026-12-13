@@ -21,10 +21,13 @@ import com.manhnv.capstonebakerai.support.entity.SupportRequest;
 import com.manhnv.capstonebakerai.support.enums.RequestReason;
 import com.manhnv.capstonebakerai.support.enums.RequestStatus;
 import com.manhnv.capstonebakerai.support.enums.RequestType;
+import com.manhnv.capstonebakerai.support.event.SupportRequestCreatedEvent;
+import com.manhnv.capstonebakerai.support.event.SupportRequestResolvedEvent;
 import com.manhnv.capstonebakerai.support.exception.SupportErrorCode;
 import com.manhnv.capstonebakerai.support.mapper.SupportRequestMapper;
 import com.manhnv.capstonebakerai.support.repository.SupportRequestRepository;
 import com.manhnv.capstonebakerai.user.dto.UserSummaryResponse;
+import com.manhnv.capstonebakerai.user.entity.User;
 import com.manhnv.capstonebakerai.user.service.UserSummaryService;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,6 +40,7 @@ import org.mockito.Captor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -69,6 +73,9 @@ class SupportRequestServiceImplTest {
     @Mock SupportRequestMapper mapper;
     @Mock OrderService orderService;
     @Mock Customer customer;
+    @Mock SupportFileService fileService;
+    @Mock
+    ApplicationEventPublisher eventPublisher;
     @InjectMocks SupportRequestServiceImpl service;
 
     @Captor ArgumentCaptor<SupportRequest> requestCaptor;
@@ -92,10 +99,19 @@ class SupportRequestServiceImplTest {
     private Order order(OrderStatus status) {
         Order order = mock(Order.class);
         lenient().when(order.getId()).thenReturn(orderId);
+        lenient().when(order.getCode()).thenReturn("DH001");
         lenient().when(order.getStatus()).thenReturn(status);
         lenient().when(order.getTotal()).thenReturn(TOTAL);
         lenient().when(order.getCustomer()).thenReturn(customer);
         return order;
+    }
+
+    private void stubOrderForEvent() {
+        User user = mock(User.class);
+        when(user.getUserId()).thenReturn(userId);
+        when(customer.getUser()).thenReturn(user);
+        Order order = order(OrderStatus.CANCELLED);
+        when(orderRepository.findById(orderId)).thenReturn(Optional.of(order));
     }
 
     /** Đơn đã giao, có 1 dòng hàng số lượng 2. */
@@ -282,6 +298,7 @@ class SupportRequestServiceImplTest {
         assertThat(saved.getAccountNumber()).isEqualTo("0123456789");
         assertThat(saved.getAccountHolder()).isEqualTo("NGUYEN VAN A");
         assertThat(saved.getRefundAmount()).isEqualByComparingTo(TOTAL);
+        verify(eventPublisher).publishEvent(new SupportRequestCreatedEvent(null, "DH001"));
     }
 
     // UTCID03
@@ -381,6 +398,7 @@ class SupportRequestServiceImplTest {
         stubFindForUpdate(entity);
         stubSave();
         stubMapper();
+        stubOrderForEvent();
         CompleteRefundRequest req = mock(CompleteRefundRequest.class);
         when(req.proofImageUrl()).thenReturn("proof.jpg");
 
@@ -391,6 +409,9 @@ class SupportRequestServiceImplTest {
         assertThat(entity.getResolvedAt()).isNotNull();
         verify(expenseVoucherService).createByType(
                 eq(managerId), eq(ExpenseCategoryType.REFUND), eq(TOTAL), anyString());
+        verify(fileService).requireOwned(managerId, "proofs", "proof.jpg");
+        verify(eventPublisher).publishEvent(new SupportRequestResolvedEvent(
+                userId, orderId, "DH001", RequestStatus.COMPLETED));
     }
 
     // UTCID02
@@ -400,7 +421,7 @@ class SupportRequestServiceImplTest {
 
         assertError(() -> service.complete(managerId, requestId, mock(CompleteRefundRequest.class)),
                 SupportErrorCode.INVALID_REQUEST_STATE);
-        verifyNoInteractions(expenseVoucherService);
+        verifyNoInteractions(expenseVoucherService, eventPublisher);
     }
 
     // UTCID03
@@ -410,7 +431,7 @@ class SupportRequestServiceImplTest {
 
         assertError(() -> service.complete(managerId, requestId, mock(CompleteRefundRequest.class)),
                 SupportErrorCode.INVALID_REQUEST_STATE);
-        verifyNoInteractions(expenseVoucherService);
+        verifyNoInteractions(expenseVoucherService, eventPublisher);
     }
 
     // UTCID04
@@ -420,7 +441,7 @@ class SupportRequestServiceImplTest {
 
         assertError(() -> service.complete(UUID.randomUUID(), requestId, mock(CompleteRefundRequest.class)),
                 SupportErrorCode.NOT_CLAIMED_BY_YOU);
-        verifyNoInteractions(expenseVoucherService);
+        verifyNoInteractions(expenseVoucherService, eventPublisher);
     }
 
     // ---------- reject / reply ----------
@@ -432,6 +453,7 @@ class SupportRequestServiceImplTest {
         stubFindForUpdate(entity);
         stubSave();
         stubMapper();
+        stubOrderForEvent();
         RejectSupportRequest req = mock(RejectSupportRequest.class);
         when(req.reason()).thenReturn("Sai thông tin");
 
@@ -440,6 +462,8 @@ class SupportRequestServiceImplTest {
         assertThat(entity.getStatus()).isEqualTo(RequestStatus.REJECTED);
         assertThat(entity.getRejectReason()).isEqualTo("Sai thông tin");
         assertThat(entity.getResolvedAt()).isNotNull();
+        verify(eventPublisher).publishEvent(new SupportRequestResolvedEvent(
+                userId, orderId, "DH001", RequestStatus.REJECTED));
     }
 
     // UTCID01
@@ -449,6 +473,7 @@ class SupportRequestServiceImplTest {
         stubFindForUpdate(entity);
         stubSave();
         stubMapper();
+        stubOrderForEvent();
         ReplyComplaintRequest req = mock(ReplyComplaintRequest.class);
         when(req.responseText()).thenReturn("Xin lỗi bạn");
 
@@ -457,6 +482,8 @@ class SupportRequestServiceImplTest {
         assertThat(entity.getResponseText()).isEqualTo("Xin lỗi bạn");
         assertThat(entity.getStatus()).isEqualTo(RequestStatus.COMPLETED);
         assertThat(entity.getResolvedAt()).isNotNull();
+        verify(eventPublisher).publishEvent(new SupportRequestResolvedEvent(
+                userId, orderId, "DH001", RequestStatus.COMPLETED));
     }
 
     // UTCID02
@@ -467,6 +494,7 @@ class SupportRequestServiceImplTest {
         assertError(() -> service.reply(managerId, requestId, mock(ReplyComplaintRequest.class)),
                 SupportErrorCode.INVALID_REQUEST_STATE);
         verify(requestRepository, never()).save(any());
+        verifyNoInteractions(eventPublisher);
     }
 
     // ---------- createComplaint ----------
@@ -487,6 +515,7 @@ class SupportRequestServiceImplTest {
         assertThat(saved.getItems()).hasSize(1);
         assertThat(saved.getItems().get(0).getQuantity()).isEqualTo(2);
         assertThat(saved.getEvidenceUrls()).containsExactly("img.jpg");
+        verify(fileService).requireOwned(userId, "evidences", "img.jpg");
     }
 
     // UTCID02
@@ -608,7 +637,7 @@ class SupportRequestServiceImplTest {
 
     // ---------- Replacement ----------
 
-    // UTCID01
+    // UTCID13
     @Test
     void getReplacementRates_missingItem_shouldReturnRates() {
         SupportRequest entity = request(RequestType.COMPLAINT, RequestReason.MISSING_ITEM, RequestStatus.PENDING);
@@ -619,7 +648,7 @@ class SupportRequestServiceImplTest {
         assertThat(service.getReplacementRates(requestId)).isEqualTo(rates);
     }
 
-    // UTCID02
+    // UTCID14
     @Test
     void getReplacementRates_otherReason_shouldThrow() {
         SupportRequest entity = request(RequestType.COMPLAINT, RequestReason.LATE_DELIVERY, RequestStatus.PENDING);
@@ -629,13 +658,13 @@ class SupportRequestServiceImplTest {
         verifyNoInteractions(orderService);
     }
 
-    // UTCID01
+    // UTCID15
     @Test
     void createReplacement_packingMissing_shouldPassFalse() {
         verifyReplacement(ReplacementCause.PACKING_MISSING, false);
     }
 
-    // UTCID02
+    // UTCID16
     @Test
     void createReplacement_otherCause_shouldPassTrue() {
         ReplacementCause other = Arrays.stream(ReplacementCause.values())
@@ -661,5 +690,60 @@ class SupportRequestServiceImplTest {
         assertThat(entity.getCause()).isEqualTo(cause);
         assertThat(entity.getReplacementOrderId()).isEqualTo(newOrderId);
         assertThat(entity.getStatus()).isEqualTo(RequestStatus.COMPLETED);
+    }
+
+    // UTCID17
+    @Test
+    void complete_invalidProofUrl_shouldThrow() {
+        SupportRequest entity = claimed(RequestType.REFUND, RequestReason.CANCELLED_PAID);
+        stubFindForUpdate(entity);
+        CompleteRefundRequest req = mock(CompleteRefundRequest.class);
+        when(req.proofImageUrl()).thenReturn("proof.jpg");
+        doThrow(new AppException(SupportErrorCode.INVALID_FILE_URL))
+                .when(fileService).requireOwned(managerId, "proofs", "proof.jpg");
+
+        assertError(() -> service.complete(managerId, requestId, req),
+                SupportErrorCode.INVALID_FILE_URL);
+        assertThat(entity.getStatus()).isEqualTo(RequestStatus.IN_PROGRESS);
+        verify(requestRepository, never()).save(any());
+        verifyNoInteractions(expenseVoucherService);
+    }
+
+    // UTCID18
+    @Test
+    void createComplaint_invalidEvidenceUrl_shouldThrow() {
+        stubOrderForUpdate(deliveredOrder());
+        doThrow(new AppException(SupportErrorCode.INVALID_FILE_URL))
+                .when(fileService).requireOwned(userId, "evidences", "img.jpg");
+
+        assertError(() -> service.createComplaint(userId, orderId, missingItem(1)),
+                SupportErrorCode.INVALID_FILE_URL);
+        verify(requestRepository, never()).save(any());
+    }
+
+    // Get by id
+    @Test
+    void getById_found_shouldReturnOrderCode() {
+        when(requestRepository.findById(requestId)).thenReturn(Optional.of(
+                request(RequestType.REFUND, RequestReason.CANCELLED_PAID, RequestStatus.PENDING)));
+        Order order = order(OrderStatus.CANCELLED);
+        when(orderRepository.findById(orderId)).thenReturn(Optional.of(order));
+        stubMapper();
+
+        User user = mock(User.class);
+        when(user.getFullName()).thenReturn("Nguyen Van A");
+        when(customer.getUser()).thenReturn(user);   // dòng đang thiếu
+
+        SupportRequestResponse result = service.getById(requestId);
+
+        assertThat(result.orderCode()).isEqualTo("DH001");
+        assertThat(result.customerName()).isEqualTo("Nguyen Van A");
+    }
+
+    @Test
+    void getById_notFound_shouldThrow() {
+        when(requestRepository.findById(requestId)).thenReturn(Optional.empty());
+
+        assertError(() -> service.getById(requestId), SupportErrorCode.SUPPORT_REQUEST_NOT_FOUND);
     }
 }

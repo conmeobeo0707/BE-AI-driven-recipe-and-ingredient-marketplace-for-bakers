@@ -50,7 +50,9 @@ public class SupportFileServiceImpl implements SupportFileService {
 
     @Override
     public void requireOwned(UUID userId, String folder, String url) {
-        if (!url.startsWith(r2StorageService.publicUrl(prefix(userId, folder)))) {
+        String base = r2StorageService.publicUrl(prefix(userId, folder));
+        if (url == null || !url.startsWith(base)
+                || !url.substring(base.length()).matches("[0-9a-f-]{36}\\.(jpg|png|webp)")) {
             throw new AppException(SupportErrorCode.INVALID_FILE_URL);
         }
     }

@@ -21,6 +21,8 @@ import com.manhnv.capstonebakerai.support.entity.SupportRequest;
 import com.manhnv.capstonebakerai.support.enums.RequestReason;
 import com.manhnv.capstonebakerai.support.enums.RequestStatus;
 import com.manhnv.capstonebakerai.support.enums.RequestType;
+import com.manhnv.capstonebakerai.support.event.SupportRequestCreatedEvent;
+import com.manhnv.capstonebakerai.support.event.SupportRequestResolvedEvent;
 import com.manhnv.capstonebakerai.support.exception.SupportErrorCode;
 import com.manhnv.capstonebakerai.support.mapper.SupportRequestMapper;
 import com.manhnv.capstonebakerai.support.repository.SupportRequestRepository;
@@ -29,6 +31,7 @@ import com.manhnv.capstonebakerai.user.service.UserSummaryService;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import lombok.experimental.FieldDefaults;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -51,6 +54,8 @@ public class SupportRequestServiceImpl implements SupportRequestService{
     UserSummaryService userSummaryService;
     SupportRequestMapper mapper;
     OrderService orderService;
+    SupportFileService supportFileService;
+    ApplicationEventPublisher eventPublisher;
 
     @Override
     @Transactional(readOnly = true)
@@ -84,7 +89,9 @@ public class SupportRequestServiceImpl implements SupportRequestService{
                 .refundAmount(order.getTotal())
                 .build();
 
-        return mapper.toResponse(requestRepository.save(entity));
+        var saved = requestRepository.save(entity);
+        eventPublisher.publishEvent(new SupportRequestCreatedEvent(saved.getId(), order.getCode()));
+        return mapper.toResponse(saved);
     }
 
     @Override
@@ -124,8 +131,10 @@ public class SupportRequestServiceImpl implements SupportRequestService{
     public SupportRequestResponse complete(UUID managerId, UUID id, CompleteRefundRequest request) {
         SupportRequest entity = findClaimed(managerId, id);
         require(entity.getType() == RequestType.REFUND);
+        supportFileService.requireOwned(managerId, "proofs", request.proofImageUrl());
         entity.setProofImageUrl(request.proofImageUrl());
         entity.setStatus(RequestStatus.COMPLETED);
+        publishResolved(entity);
         entity.setResolvedAt(LocalDateTime.now());
         expenseVoucherService.createByType(managerId, ExpenseCategoryType.REFUND, entity.getRefundAmount(),
                 "Hoàn tiền cho yêu cầu " + entity.getId());
@@ -138,6 +147,7 @@ public class SupportRequestServiceImpl implements SupportRequestService{
         SupportRequest entity = findClaimed(managerId, id);
         entity.setRejectReason(request.reason());
         entity.setStatus(RequestStatus.REJECTED);
+        publishResolved(entity);
         entity.setResolvedAt(LocalDateTime.now());
         return enrich(requestRepository.save(entity));
     }
@@ -174,7 +184,11 @@ public class SupportRequestServiceImpl implements SupportRequestService{
             require(false);
         }
 
-        return mapper.toResponse(requestRepository.save(SupportRequest.builder()
+        if (req.evidenceUrls() != null) {
+            req.evidenceUrls().forEach(url -> supportFileService.requireOwned(userId, "evidences", url));
+        }
+
+        var saved = requestRepository.save(SupportRequest.builder()
                 .orderId(orderId).customerId(customer.getId())
                 .type(RequestType.COMPLAINT).reason(req.reason())
                 .status(RequestStatus.PENDING)
@@ -182,7 +196,9 @@ public class SupportRequestServiceImpl implements SupportRequestService{
                 .items(items)
                 .evidenceUrls(req.evidenceUrls() == null
                         ? new ArrayList<>() : new ArrayList<>(req.evidenceUrls()))
-                .build()));
+                .build());
+        eventPublisher.publishEvent(new SupportRequestCreatedEvent(saved.getId(), order.getCode()));
+        return mapper.toResponse(saved);
     }
 
     @Override
@@ -213,6 +229,13 @@ public class SupportRequestServiceImpl implements SupportRequestService{
         entity.setCause(req.cause());
         entity.setReplacementOrderId(newOrderId);
         return finish(entity);
+    }
+
+    @Override
+    public SupportRequestResponse getById(UUID id) {
+        return requestRepository.findById(id)
+                .map(this::enrich)
+                .orElseThrow(() -> new AppException(SupportErrorCode.SUPPORT_REQUEST_NOT_FOUND));
     }
 
     private boolean isRefundable(Order order) {
@@ -251,10 +274,13 @@ public class SupportRequestServiceImpl implements SupportRequestService{
         SupportRequestResponse b = mapper.toResponse(entity);
         UserSummaryResponse claimer = entity.getClaimedBy() == null
                 ? null : userSummaryService.getSummary(entity.getClaimedBy());
+        Order order = orderRepository.findById(entity.getOrderId()).orElse(null);
+        String orderCode = order == null ? null : order.getCode();
+        String customerName = order == null ? null : order.getCustomer().getUser().getFullName();
         return new SupportRequestResponse(b.id(), b.orderId(), b.type(), b.reason(), b.status(),
                 b.bankName(), b.accountNumber(), b.accountHolder(), b.refundAmount(),
                 b.rejectReason(), b.proofImageUrl(), claimer,
-                b.claimedAt(), b.createdAt(), b.resolvedAt(), b.description(), b.responseText(), b.cause(), b.replacementOrderId(), b.evidenceUrls(), b.items());
+                b.claimedAt(), b.createdAt(), b.resolvedAt(), b.description(), b.responseText(), b.cause(), b.replacementOrderId(), b.evidenceUrls(), b.items(), orderCode, customerName);
     }
     private Map<UUID, Integer> missing(SupportRequest entity) {
         return entity.getItems().stream()
@@ -263,11 +289,20 @@ public class SupportRequestServiceImpl implements SupportRequestService{
 
     private SupportRequestResponse finish(SupportRequest entity) {
         entity.setStatus(RequestStatus.COMPLETED);
+        publishResolved(entity);
         entity.setResolvedAt(LocalDateTime.now());
         return enrich(requestRepository.save(entity));
     }
 
     private void require(boolean ok) {
         if (!ok) throw new AppException(SupportErrorCode.INVALID_REQUEST_STATE);
+    }
+
+    private void publishResolved(SupportRequest entity) {
+        orderRepository.findById(entity.getOrderId()).ifPresent(order -> eventPublisher.publishEvent(new SupportRequestResolvedEvent(
+                order.getCustomer().getUser().getUserId(),
+                order.getId(),
+                order.getCode(),
+                entity.getStatus())));
     }
 }
