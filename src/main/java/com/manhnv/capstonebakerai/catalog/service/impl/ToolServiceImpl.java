@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.catalog.service.impl;
 
+import com.manhnv.capstonebakerai.common.helper.VietnameseOrder;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.catalog.dto.request.ApproveCatalogItemRequest;
 import com.manhnv.capstonebakerai.catalog.dto.request.ToolRequest;
@@ -17,7 +18,6 @@ import com.manhnv.capstonebakerai.catalog.service.ToolService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,11 +38,7 @@ public class ToolServiceImpl implements ToolService {
     @Transactional(readOnly = true)
     public PageResponse<ToolResponse> getAll(CatalogStatus requestedStatus, String search, Pageable pageable) {
         CatalogStatus status = CatalogStatusGuard.viewableStatus(requestedStatus);
-        Pageable validatedPageable = PageRequest.of(
-                pageable.getPageNumber(),
-                pageable.getPageSize(),
-                pageable.getSort()
-        );
+        Pageable validatedPageable = VietnameseOrder.sortNameInVietnamese(pageable);
 
         Page<Tool> page = (search != null && !search.isBlank())
                 ? repository.findByStatusAndNameContainingIgnoreCase(status, search.trim(), validatedPageable)
