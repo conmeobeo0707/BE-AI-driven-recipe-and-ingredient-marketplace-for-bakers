@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MultipartFile;
+import software.amazon.awssdk.http.ContentStreamProvider;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -34,6 +35,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
@@ -127,7 +129,7 @@ class MediaServicesUnitTest {
 
     private List<String> uploadedKeys() {
         ArgumentCaptor<String> keys = ArgumentCaptor.forClass(String.class);
-        verify(storage, org.mockito.Mockito.atLeastOnce()).upload(eq(R2BucketType.PUBLIC), keys.capture(), any(), anyString());
+        verify(storage, org.mockito.Mockito.atLeastOnce()).upload(eq(R2BucketType.PUBLIC), keys.capture(), any(ContentStreamProvider.class), anyLong(), anyString());
         return keys.getAllValues();
     }
 
@@ -152,7 +154,7 @@ class MediaServicesUnitTest {
     void UploadImages_UTCID03() {
         List<MediaResponse> result = mediaService.uploadImages(List.of(file("photo.png", "image/png", jpeg(1000))));
         assertThat(result.get(0).getUrl()).endsWith(".jpg");
-        verify(storage).upload(eq(R2BucketType.PUBLIC), anyString(), any(), eq("image/jpeg"));
+        verify(storage).upload(eq(R2BucketType.PUBLIC), anyString(), any(ContentStreamProvider.class), anyLong(), eq("image/jpeg"));
     }
 
     @Test
@@ -224,7 +226,7 @@ class MediaServicesUnitTest {
     @Test
     void UploadImages_UTCID13() {
         RuntimeException r2Down = new RuntimeException("R2 unavailable");
-        org.mockito.Mockito.doNothing().doThrow(r2Down).when(storage).upload(eq(R2BucketType.PUBLIC), anyString(), any(), anyString());
+        org.mockito.Mockito.doNothing().doThrow(r2Down).when(storage).upload(eq(R2BucketType.PUBLIC), anyString(), any(ContentStreamProvider.class), anyLong(), anyString());
         assertThatThrownBy(() -> mediaService.uploadImages(List.of(file("a.jpg", "image/jpeg", jpeg(100)), file("b.jpg", "image/jpeg", jpeg(100)))))
                 .isSameAs(r2Down);
         List<String> keys = uploadedKeys();
@@ -242,7 +244,7 @@ class MediaServicesUnitTest {
     @Test
     void UploadVideo_UTCID02() {
         assertThat(mediaService.uploadVideo(file("clip.mov", "video/quicktime", ftyp(1000))).getUrl()).endsWith(".mov");
-        verify(storage).upload(eq(R2BucketType.PUBLIC), anyString(), any(), eq("video/quicktime"));
+        verify(storage).upload(eq(R2BucketType.PUBLIC), anyString(), any(ContentStreamProvider.class), anyLong(), eq("video/quicktime"));
     }
 
     @Test
@@ -253,7 +255,7 @@ class MediaServicesUnitTest {
     @Test
     void UploadVideo_UTCID04() {
         assertThat(mediaService.uploadVideo(file("clip.mov", "application/octet-stream", ftyp(1000))).getUrl()).endsWith(".mov");
-        verify(storage).upload(eq(R2BucketType.PUBLIC), anyString(), any(), eq("video/quicktime"));
+        verify(storage).upload(eq(R2BucketType.PUBLIC), anyString(), any(ContentStreamProvider.class), anyLong(), eq("video/quicktime"));
     }
 
     @Test
@@ -334,8 +336,8 @@ class MediaServicesUnitTest {
     void DeleteMedia_UTCID05() {
         Media media = stored(MediaStatus.ATTACHED);
         assertThatThrownBy(() -> mediaService.deleteMedia(media.getId()))
-                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
-                .hasMessageContaining("Cannot delete media that is in use");
+                .isInstanceOf(AppException.class)
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_IN_USE);
         verify(mediaRepository, never()).saveAndFlush(any());
         verify(cleanupService, never()).deleteIfTempOrDeleting(any());
     }
@@ -375,8 +377,8 @@ class MediaServicesUnitTest {
         Media media = stored(MediaStatus.ATTACHED);
         TestAuth.login(UUID.randomUUID(), "ROLE_ADMIN");
         assertThatThrownBy(() -> mediaService.deleteMedia(media.getId()))
-                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
-                .hasMessageContaining("Cannot delete media that is in use");
+                .isInstanceOf(AppException.class)
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_IN_USE);
         verify(cleanupService, never()).deleteIfTempOrDeleting(any());
     }
 
@@ -395,8 +397,8 @@ class MediaServicesUnitTest {
         when(mediaRepository.isReferencedByProduct(media.getUrl())).thenReturn(true);
 
         assertThatThrownBy(() -> mediaService.deleteMedia(media.getId()))
-                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
-                .hasMessageContaining("Cannot delete media that is in use");
+                .isInstanceOf(AppException.class)
+                .extracting("errorCode").isEqualTo(MediaErrorCode.MEDIA_IN_USE);
         verify(mediaRepository, never()).saveAndFlush(any());
         verify(cleanupService, never()).deleteIfTempOrDeleting(any());
     }
