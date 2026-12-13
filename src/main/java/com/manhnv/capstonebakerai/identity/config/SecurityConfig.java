@@ -133,6 +133,12 @@ public class SecurityConfig {
                                 "/api/v1/admin/dashboard",
                                 "/api/v1/admin/dashboard/**"
                         ).hasRole("ADMIN")
+                        .requestMatchers("/api/v1/staff/dashboard/**")
+                        .hasAnyRole("STAFF", "MANAGER")
+                        .requestMatchers("/api/v1/staff/reports/top-products", "/api/v1/staff/reports/inventory-health")
+                        .hasRole("MANAGER")
+                        .requestMatchers("/api/v1/recipes/dashboard/**")
+                        .hasAnyRole("ADMIN", "MANAGER", "BAKER_STAFF")
                         .requestMatchers(HttpMethod.POST, "/api/products/low-stock/alerts")
                         .hasAnyRole("MANAGER", "STAFF")
                         .requestMatchers(HttpMethod.POST, "/api/products", "/api/product-categories")

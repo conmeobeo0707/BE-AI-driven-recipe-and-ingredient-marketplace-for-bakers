@@ -1,10 +1,12 @@
 package com.manhnv.capstonebakerai.identity.config;
 
+import com.manhnv.capstonebakerai.identity.security.ActiveUserJwtValidator;
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.*;
 
@@ -33,14 +35,17 @@ public class JwtConfig {
     @Bean
     JwtDecoder jwtDecoder(
             SecretKey jwtSecretKey,
-            @Value("${app.jwt.issuer}") String issuer
+            @Value("${app.jwt.issuer}") String issuer,
+            ActiveUserJwtValidator activeUserValidator
     ) {
         NimbusJwtDecoder decoder = NimbusJwtDecoder
                 .withSecretKey(jwtSecretKey)
                 .macAlgorithm(MacAlgorithm.HS256)
                 .build();
 
-        decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer(issuer));
+        // Every decoder user (REST filter chain, STOMP CONNECT) gets both checks.
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
+                JwtValidators.createDefaultWithIssuer(issuer), activeUserValidator));
         return decoder;
     }
 }
