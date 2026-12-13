@@ -73,6 +73,9 @@ public class CustomerRecipeVideoExtractionController {
                     Trừ điểm loyalty theo app.loyalty.recipe-video-price (mặc định 5) khi tạo job mới.
                     Job FAILED vì AI lỗi (quá tải, timeout, kết quả không đọc được) hoặc lưu thất bại thì hoàn điểm.
                     Job FAILED với AI_REFUSED hoặc NOT_A_RECIPE thì không hoàn điểm.
+                    Khi SUCCEEDED, result.sourceStats cho biết tỉ lệ thông tin do video nói, hiện chữ hoặc cho thấy (stated), AI ước lượng
+                    (estimated), hệ thống tự tính (derived) hoặc thiếu (missing), dạng cây recipe → recipeInfo/ingredients/tools/steps;
+                    được tính và lưu cùng lúc job SUCCEEDED, job cũ trả null.
                     Job thường mất 30 giây đến vài phút tuỳ độ dài video.
                     """
     )
@@ -87,7 +90,8 @@ public class CustomerRecipeVideoExtractionController {
             description = """
                     Role CUSTOMER, chỉ người tạo job (job của người khác trả 404 JOB_NOT_FOUND).
                     Job không tồn tại cũng trả 404 JOB_NOT_FOUND. Field reused luôn là false ở API này.
-                    PENDING/PROCESSING: tiếp tục polling. SUCCEEDED: result có recipe + discrepancies
+                    PENDING/PROCESSING: tiếp tục polling. SUCCEEDED: result có recipe + discrepancies + sourceStats
+                    (sourceStats null với job tạo trước khi có tính năng này)
                     (result null nếu recipe đã bị xoá). Dừng polling khi SUCCEEDED hoặc FAILED.
                     FAILED: errorCode/errorMessage; điểm đã được hoàn trừ khi lỗi là AI_REFUSED hoặc NOT_A_RECIPE.
                     """

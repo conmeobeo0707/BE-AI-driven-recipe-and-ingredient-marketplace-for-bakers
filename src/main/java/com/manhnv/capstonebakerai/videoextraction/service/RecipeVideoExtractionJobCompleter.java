@@ -14,11 +14,14 @@ public class RecipeVideoExtractionJobCompleter {
 
     private final ExtractedRecipePersister persister;
     private final RecipeVideoExtractionJobRepository jobRepository;
+    private final SourceStatsCalculator sourceStatsCalculator;
+    private final SourceStatsJson sourceStatsJson;
 
     @Transactional
     public UUID complete(UUID jobId, UUID mediaId, UUID userId, ExtractedRecipe extracted) {
         UUID recipeId = persister.save(mediaId, userId, extracted);
-        if (jobRepository.markSucceeded(jobId, recipeId, LocalDateTime.now()) == 0) {
+        String sourceStats = sourceStatsJson.write(sourceStatsCalculator.calculate(extracted.sourceTally()));
+        if (jobRepository.markSucceeded(jobId, recipeId, sourceStats, LocalDateTime.now()) == 0) {
             throw new JobNoLongerActiveException(jobId);
         }
         return recipeId;
