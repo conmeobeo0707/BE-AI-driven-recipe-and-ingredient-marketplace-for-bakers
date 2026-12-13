@@ -8,7 +8,7 @@ import java.util.List;
 
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record RawExtractedRecipe(
-        @JsonProperty("isRecipe") Boolean isRecipe,
+        @JsonProperty("isBakingRecipe") Boolean isBakingRecipe,
         String categoryName,
         String title,
         String description,

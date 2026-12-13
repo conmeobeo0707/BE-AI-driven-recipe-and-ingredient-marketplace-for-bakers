@@ -18,6 +18,7 @@ import com.manhnv.capstonebakerai.recipe.exception.RecipeErrorCode;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeRepository;
 import com.manhnv.capstonebakerai.recipe.service.RecipeService;
 import com.manhnv.capstonebakerai.videoextraction.client.GeminiVideoClient;
+import com.manhnv.capstonebakerai.videoextraction.client.R2SourceStream;
 import com.manhnv.capstonebakerai.videoextraction.client.RawExtractedRecipe;
 import com.manhnv.capstonebakerai.videoextraction.client.RecipeExtractionPrompt;
 import com.manhnv.capstonebakerai.videoextraction.config.RecipeVideoExtractionProperties;
@@ -35,8 +36,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.core.exception.SdkException;
+import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 
+import java.io.IOException;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
@@ -138,7 +142,7 @@ public class RecipeVideoExtractionServiceImpl implements RecipeVideoExtractionSe
         }
         try {
             ExtractedRecipe extracted = extract(source);
-            if (!extracted.isRecipe()) {
+            if (!extracted.isBakingRecipe()) {
                 throw new AppException(RecipeVideoExtractionErrorCode.NOT_A_RECIPE);
             }
             jobCompleter.complete(jobId, source.mediaId(), userId, extracted);
@@ -264,18 +268,35 @@ public class RecipeVideoExtractionServiceImpl implements RecipeVideoExtractionSe
     }
 
     private ExtractedRecipe extract(VideoSource source) {
-        byte[] video;
-        try {
-            video = storageService.download(R2BucketType.PUBLIC, source.objectKey());
+        String prompt = RecipeExtractionPrompt.build(matcher.categoryNameHints());
+        RawExtractedRecipe raw = null;
+        // The video is streamed from R2 to Gemini instead of being loaded into memory. Once the upload has read
+        // it to the end, the R2 connection is released; closing the stream also releases it after a failure.
+        try (ResponseInputStream<GetObjectResponse> object =
+                     storageService.openStream(R2BucketType.PUBLIC, source.objectKey())) {
+            Long contentLength = object.response().contentLength();
+            if (contentLength == null || contentLength <= 0) {
+                log.warn("Video {} in R2 has no content length", source.objectKey());
+                throw new AppException(RecipeVideoExtractionErrorCode.VIDEO_NOT_READABLE);
+            }
+            if (contentLength > properties.getMaxVideoBytes()) {
+                throw new AppException(RecipeVideoExtractionErrorCode.VIDEO_TOO_LARGE);
+            }
+            raw = geminiClient.extractRecipe(
+                    new R2SourceStream(object, contentLength), source.mimeType(), prompt);
         } catch (SdkException exception) {
             log.warn("Could not read video {} from R2: {}", source.objectKey(), exception.getMessage());
             throw new AppException(RecipeVideoExtractionErrorCode.VIDEO_NOT_READABLE);
+        } catch (IOException exception) {
+            // Only close() throws IOException here; a result that is already in hand is still valid.
+            log.warn("Could not close the R2 stream of video {}: {}", source.objectKey(), exception.getMessage());
+            if (raw == null) {
+                throw new AppException(RecipeVideoExtractionErrorCode.VIDEO_NOT_READABLE);
+            }
         }
 
-        String prompt = RecipeExtractionPrompt.build(matcher.categoryNameHints());
-        RawExtractedRecipe raw = geminiClient.extractRecipe(video, source.mimeType(), prompt);
-        if (raw == null || raw.isRecipe() == null) {
-            log.warn("Gemini recipe extraction returned no isRecipe flag for media {}", source.mediaId());
+        if (raw == null || raw.isBakingRecipe() == null) {
+            log.warn("Gemini recipe extraction returned no isBakingRecipe flag for media {}", source.mediaId());
             throw new AppException(RecipeVideoExtractionErrorCode.AI_INVALID_RESPONSE);
         }
         return sanitizer.sanitize(raw);

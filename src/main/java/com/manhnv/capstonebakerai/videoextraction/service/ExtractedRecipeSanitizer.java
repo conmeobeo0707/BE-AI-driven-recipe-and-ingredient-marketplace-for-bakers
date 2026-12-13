@@ -36,7 +36,7 @@ public class ExtractedRecipeSanitizer {
     private static final String AI_CAUSE_TEXT = " Có con số do AI ước lượng hoặc quy đổi nên có thể AI sai.";
 
     public ExtractedRecipe sanitize(RawExtractedRecipe raw) {
-        if (raw == null || !Boolean.TRUE.equals(raw.isRecipe())) {
+        if (raw == null || !Boolean.TRUE.equals(raw.isBakingRecipe())) {
             return ExtractedRecipe.notRecipe();
         }
 
