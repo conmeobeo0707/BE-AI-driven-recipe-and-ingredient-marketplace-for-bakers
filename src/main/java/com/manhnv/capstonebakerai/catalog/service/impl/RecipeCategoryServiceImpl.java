@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.catalog.service.impl;
 
+import com.manhnv.capstonebakerai.common.helper.VietnameseOrder;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.catalog.dto.request.RecipeCategoryRequest;
 import com.manhnv.capstonebakerai.common.response.PageResponse;
@@ -65,11 +66,7 @@ public class RecipeCategoryServiceImpl implements RecipeCategoryService {
 
     @Override
     public PageResponse<RecipeCategoryResponse> getAll(String search, Pageable pageable) {
-        Pageable validatedPageable = PageRequest.of(
-                pageable.getPageNumber(),
-                pageable.getPageSize(),
-                pageable.getSort()
-        );
+        Pageable validatedPageable = VietnameseOrder.sortNameInVietnamese(pageable);
 
         Page<RecipeCategory> page = (search != null && !search.isBlank())
                 ? repository.findByNameContainingIgnoreCase(search.trim(), validatedPageable)
