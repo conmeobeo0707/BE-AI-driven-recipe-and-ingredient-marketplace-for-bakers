@@ -74,4 +74,8 @@ public class RecipeVideoExtractionJob {
 
     @Column(name = "finished_at")
     private LocalDateTime finishedAt;
+
+    /** Source stats of the saved recipe as JSON, written with SUCCEEDED; null for older jobs. */
+    @Column(name = "source_stats", columnDefinition = "TEXT")
+    private String sourceStats;
 }

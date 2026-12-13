@@ -354,4 +354,94 @@ class GeminiVideoClientUnitTest {
         assertCode(this::extract, RecipeVideoExtractionErrorCode.AI_INVALID_RESPONSE);
         assertThat(deletedUploadedFile()).isTrue();
     }
+
+    private HttpRequest firstGenerateRequest() {
+        return requests.stream().filter(r -> r.uri().toString().contains(":generateContent")).findFirst().orElseThrow();
+    }
+
+    @Test
+    void ExtractRecipeWithGemini_AsksForConfiguredMaxOutputTokens() throws IOException {
+        extract();
+        String payload = new String(drain(firstGenerateRequest().bodyPublisher().orElseThrow()),
+                java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(properties.getMaxOutputTokens()).isEqualTo(65536);
+        assertThat(payload).contains("\"maxOutputTokens\":65536");
+    }
+
+    @Test
+    void ExtractRecipeWithGemini_Http400SwitchesToFallbackModel() {
+        generate("m1", 400);
+        RawExtractedRecipe result = extract();
+        assertThat(result.title()).isEqualTo("Bánh flan");
+        // 400 is not retried on the same model.
+        assertThat(requests.stream().filter(r -> r.uri().toString().contains("/models/m1:generateContent")).count())
+                .isEqualTo(1);
+        assertThat(requests).anyMatch(r -> r.uri().toString().contains("/models/m2:generateContent"));
+    }
+
+    @Test
+    void ExtractRecipeWithGemini_Http400OnEveryModel_AiUnavailable() {
+        generate("m1", 400);
+        generate("m2", 400);
+        assertCode(this::extract, RecipeVideoExtractionErrorCode.AI_UNAVAILABLE);
+        assertThat(requests.stream().filter(r -> r.uri().toString().contains(":generateContent")).count()).isEqualTo(2);
+        assertThat(deletedUploadedFile()).isTrue();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> objectAt(Map<String, Object> schema, String... path) {
+        Map<String, Object> current = schema;
+        for (String name : path) {
+            Map<String, Object> property = (Map<String, Object>) ((Map<String, Object>) current.get("properties")).get(name);
+            current = "ARRAY".equals(property.get("type")) ? (Map<String, Object>) property.get("items") : property;
+        }
+        return current;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void assertHasRequired(Map<String, Object> object, String... fields) {
+        Map<String, Object> properties = (Map<String, Object>) object.get("properties");
+        assertThat(properties).containsKeys(fields);
+        assertThat((List<String>) object.get("required")).containsExactlyElementsOf(properties.keySet());
+        for (String field : fields) {
+            if (field.endsWith("Source")) {
+                assertThat((List<String>) ((Map<String, Object>) properties.get(field)).get("enum"))
+                        .containsExactly("STATED", "ESTIMATED");
+            }
+        }
+    }
+
+    @Test
+    void ResponseSchemaHasEverySourceAndEvidenceField() {
+        Map<String, Object> schema = RecipeExtractionPrompt.responseSchema();
+        assertHasRequired(schema, "isBakingRecipe", "titleSource", "titleEvidence", "categorySource",
+                "categoryEvidence", "difficultySource", "difficultyEvidence", "servingsSource", "servingsEvidence");
+        assertHasRequired(objectAt(schema, "ingredients"), "quantitySource", "evidence", "noteSource", "noteEvidence");
+        assertHasRequired(objectAt(schema, "tools"), "quantitySource", "quantityEvidence", "noteSource", "noteEvidence");
+        assertHasRequired(objectAt(schema, "steps"), "instructionSource", "instructionEvidence", "durationSource",
+                "durationEvidence", "notesSource", "notesEvidence");
+        assertHasRequired(objectAt(schema, "steps", "tools"), "quantitySource", "evidence");
+        assertHasRequired(objectAt(schema, "steps", "ingredients"), "quantitySource", "evidence");
+        assertThat(((Map<?, ?>) schema.get("properties")).keySet())
+                .noneMatch(name -> name.equals("descriptionSource"));
+        assertThat(((Map<?, ?>) objectAt(schema, "steps").get("properties")).keySet())
+                .noneMatch(name -> name.equals("recipeStepTypeSource"));
+    }
+
+    @Test
+    void ParsesTheNewSourceFields() {
+        String json = "{\\\"isBakingRecipe\\\":true,\\\"title\\\":\\\"Bánh flan\\\",\\\"titleSource\\\":\\\"STATED\\\","
+                + "\\\"titleEvidence\\\":\\\"00:01 - bánh flan\\\",\\\"servingsSource\\\":\\\"ESTIMATED\\\","
+                + "\\\"steps\\\":[{\\\"instruction\\\":\\\"Hấp\\\",\\\"instructionSource\\\":\\\"STATED\\\","
+                + "\\\"tools\\\":[{\\\"key\\\":\\\"t1\\\",\\\"quantitySource\\\":\\\"ESTIMATED\\\"}]}]}";
+        generate("m1", generateBody(json, "STOP"));
+
+        RawExtractedRecipe result = extract();
+
+        assertThat(result.titleSource()).isEqualTo("STATED");
+        assertThat(result.titleEvidence()).isEqualTo("00:01 - bánh flan");
+        assertThat(result.servingsSource()).isEqualTo("ESTIMATED");
+        assertThat(result.steps().getFirst().instructionSource()).isEqualTo("STATED");
+        assertThat(result.steps().getFirst().tools().getFirst().quantitySource()).isEqualTo("ESTIMATED");
+    }
 }

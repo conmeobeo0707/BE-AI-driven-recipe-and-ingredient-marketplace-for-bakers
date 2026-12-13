@@ -48,7 +48,7 @@ public class ExtractedRecipeMatcher {
     public RecipeVideoExtractionResponse match(UUID mediaId, ExtractedRecipe recipe, boolean createOtherCategory) {
         if (!recipe.isBakingRecipe()) {
             return new RecipeVideoExtractionResponse(mediaId, false, null, null, null, null, null, null,
-                    null, List.of(), List.of(), List.of(), List.of());
+                    null, List.of(), List.of(), List.of(), List.of(), null);
         }
         return new RecipeVideoExtractionResponse(
                 mediaId,
@@ -63,7 +63,8 @@ public class ExtractedRecipeMatcher {
                 matchIngredients(recipe.ingredients()),
                 matchTools(recipe.tools()),
                 recipe.steps().stream().map(ExtractedRecipeMatcher::toStep).toList(),
-                recipe.discrepancies().stream().map(ExtractedRecipeMatcher::toDiscrepancy).toList());
+                recipe.discrepancies().stream().map(ExtractedRecipeMatcher::toDiscrepancy).toList(),
+                null);
     }
 
     private static RecipeExtractionDiscrepancyResponse toDiscrepancy(ExtractedRecipe.Discrepancy discrepancy) {

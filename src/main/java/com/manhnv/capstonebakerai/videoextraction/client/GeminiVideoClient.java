@@ -180,7 +180,8 @@ public class GeminiVideoClient {
                     log.warn("Gemini model {} attempt {}/{} failed with HTTP {}",
                             model, attempt, attemptsPerModel, exception.status);
                     boolean moreAttempts = attempt < attemptsPerModel;
-                    if (moreAttempts && exception.status != 429 && exception.status != 404) {
+                    if (moreAttempts && exception.status != 429 && exception.status != 404
+                            && exception.status != 400) {
                         Thread.sleep(properties.getRetryBackoff().multipliedBy(attempt).toMillis());
                     } else {
                         break;
@@ -207,7 +208,7 @@ public class GeminiVideoClient {
                         "responseMimeType", "application/json",
                         "responseSchema", RecipeExtractionPrompt.responseSchema(),
                         "mediaResolution", "MEDIA_RESOLUTION_LOW",
-                        "maxOutputTokens", 32768));
+                        "maxOutputTokens", properties.getMaxOutputTokens()));
 
         HttpRequest request = baseRequest(
                 URI.create(BASE_URL + "/v1beta/models/" + model + ":generateContent"),
@@ -219,6 +220,11 @@ public class GeminiVideoClient {
         if (response.statusCode() == 404) {
             log.warn("Gemini model {} is not available: {}", model, truncate(response.body()));
             throw new RetryableStatusException(404);
+        }
+        if (response.statusCode() == 400) {
+            // For example a model that does not accept this maxOutputTokens; another model may.
+            log.warn("Gemini model {} rejected the request: {}", model, truncate(response.body()));
+            throw new RetryableStatusException(400);
         }
         ensureSuccess(response, "generateContent");
 

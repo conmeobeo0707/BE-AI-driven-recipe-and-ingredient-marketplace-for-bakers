@@ -69,6 +69,8 @@ public class RecipeVideoExtractionServiceImpl implements RecipeVideoExtractionSe
     private final RecipeVideoExtractionJobRepository jobRepository;
     private final RecipeVideoExtractionJobCompleter jobCompleter;
     private final RecipeVideoExtractionJobDispatcher jobDispatcher;
+    private final SourceStatsCalculator sourceStatsCalculator;
+    private final SourceStatsJson sourceStatsJson;
 
     @Override
     public RecipeVideoExtractionJobResponse submit(UUID mediaId) {
@@ -193,7 +195,7 @@ public class RecipeVideoExtractionServiceImpl implements RecipeVideoExtractionSe
         if (job.getStatus() == RecipeVideoExtractionJobStatus.SUCCEEDED && job.getRecipeId() != null
                 && recipeRepository.existsById(job.getRecipeId())) {
             result = new RecipeVideoExtractionSaveResponse(recipeService.getDetail(job.getRecipeId()),
-                    toResponses(job.getRecipeId()));
+                    toResponses(job.getRecipeId()), sourceStatsJson.read(job.getSourceStats()));
         }
         return new RecipeVideoExtractionJobResponse(
                 job.getId(),
@@ -210,7 +212,11 @@ public class RecipeVideoExtractionServiceImpl implements RecipeVideoExtractionSe
 
     @Override
     public RecipeVideoExtractionResponse preview(UUID mediaId) {
-        return matcher.match(mediaId, extract(prepare(mediaId)), false);
+        ExtractedRecipe extracted = extract(prepare(mediaId));
+        RecipeVideoExtractionResponse response = matcher.match(mediaId, extracted, false);
+        return extracted.isBakingRecipe()
+                ? response.withSourceStats(sourceStatsCalculator.calculate(extracted.sourceTally()))
+                : response;
     }
 
     @Override

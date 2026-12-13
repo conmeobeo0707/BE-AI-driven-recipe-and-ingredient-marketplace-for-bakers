@@ -115,6 +115,6 @@ class ExtractedRecipeMatcherTest {
                         new ExtractedRecipe.Ingredient("i4", "Bánh  OREO", null, null, null)),
                 List.of(new ExtractedRecipe.Step(1, "Đập bánh", null, null, RecipeStepType.PREPARATION,
                         List.of(), List.of(new ExtractedRecipe.ItemRef("i1", BigDecimal.ONE)))),
-                List.of());
+                List.of(), SourceTally.empty());
     }
 }

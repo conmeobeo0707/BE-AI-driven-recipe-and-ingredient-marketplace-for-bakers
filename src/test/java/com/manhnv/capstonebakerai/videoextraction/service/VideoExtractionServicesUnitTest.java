@@ -58,6 +58,9 @@ import com.manhnv.capstonebakerai.videoextraction.client.RawExtractedRecipe;
 import com.manhnv.capstonebakerai.videoextraction.repository.RecipeExtractionDiscrepancyRepository;
 import com.manhnv.capstonebakerai.videoextraction.config.RecipeVideoExtractionProperties;
 import com.manhnv.capstonebakerai.videoextraction.dto.RecipeVideoExtractionResponse;
+import com.manhnv.capstonebakerai.videoextraction.dto.RecipeSourceStatsResponse;
+import com.manhnv.capstonebakerai.videoextraction.dto.RecipeVideoExtractionSaveResponse;
+import com.manhnv.capstonebakerai.videoextraction.entity.RecipeVideoExtractionJob;
 import com.manhnv.capstonebakerai.videoextraction.exception.RecipeVideoExtractionErrorCode;
 import jakarta.persistence.EntityManager;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
@@ -117,7 +120,8 @@ class VideoExtractionServicesUnitTest {
     private final RecipeRepository extractionRecipes = mock(RecipeRepository.class);
     private final RecipeVideoExtractionServiceImpl service = new RecipeVideoExtractionServiceImpl(properties, mediaRepository,
             storage, gemini, sanitizer, matcher, recipeService, customerRepository, loyaltyService,
-            extractionRecipes, discrepancyRepository, jobs.repository, jobs.completer(mockPersister), jobs.dispatcher);
+            extractionRecipes, discrepancyRepository, jobs.repository, jobs.completer(mockPersister), jobs.dispatcher,
+            jobs.sourceStatsCalculator, jobs.sourceStatsJson);
 
     private final UUID userId = UUID.randomUUID();
     private final UUID customerId = UUID.randomUUID();
@@ -162,10 +166,10 @@ class VideoExtractionServicesUnitTest {
 
     private static RawExtractedRecipe raw(Boolean isRecipe) {
         return new RawExtractedRecipe(isRecipe, "Bánh ngọt", "Bánh bông lan", "Mềm xốp", "easy", null, null, null, null, null, null, 4,
-                List.of(new RawExtractedRecipe.Tool("t1", "Tô trộn", BigDecimal.ONE, null)),
-                List.of(new RawExtractedRecipe.Ingredient("i1", "Bột mì", "g", new BigDecimal("200"), null, null, null)),
+                List.of(new RawExtractedRecipe.Tool("t1", "Tô trộn", BigDecimal.ONE, null, null, null, null, null)),
+                List.of(new RawExtractedRecipe.Ingredient("i1", "Bột mì", "g", new BigDecimal("200"), null, null, null, null, null)),
                 List.of(new RawExtractedRecipe.Step(1, "Trộn bột", 10, null, null, null, "PREPARATION",
-                        List.of(new RawExtractedRecipe.ToolRef("t1", null)), List.of(new RawExtractedRecipe.IngredientRef("i1", new BigDecimal("200"), null, null)))));
+                        List.of(new RawExtractedRecipe.ToolRef("t1", null, null, null)), List.of(new RawExtractedRecipe.IngredientRef("i1", new BigDecimal("200"), null, null)), null, null, null, null)), null, null, null, null, null, null, null, null);
     }
 
     private void geminiReturns(RawExtractedRecipe raw) {
@@ -310,7 +314,54 @@ class VideoExtractionServicesUnitTest {
         assertThat(response.ingredients()).isEmpty();
         assertThat(response.tools()).isEmpty();
         assertThat(response.steps()).isEmpty();
+        assertThat(response.sourceStats()).isNull();
         assertPreviewHasNoSideEffects();
+    }
+
+    @Test
+    void PreviewRecipeFromVideo_ReturnsSourceStats() {
+        geminiReturns(raw(true));
+
+        RecipeSourceStatsResponse stats = service.preview(video.getId()).sourceStats();
+
+        assertThat(stats).isNotNull();
+        assertThat(stats.formulaVersion()).isEqualTo(1);
+        assertThat(stats.key()).isEqualTo("recipe");
+        assertThat(stats.slots()).isPositive();
+        assertThat(stats.children()).extracting(RecipeSourceStatsResponse::key)
+                .containsExactly("recipeInfo", "ingredients", "tools", "steps");
+        // raw(true) has no source for any value: everything known is ESTIMATED or DERIVED, nothing STATED.
+        assertThat(stats.stated()).isEqualByComparingTo("0");
+        assertThat(stats.stated().add(stats.estimated()).add(stats.derived()).add(stats.missing()))
+                .isEqualByComparingTo("100");
+        assertPreviewHasNoSideEffects();
+    }
+
+    @Test
+    void ExtractAndSaveRecipeFromVideo_StoresAndReturnsSourceStats() {
+        geminiReturns(raw(true));
+
+        RecipeVideoExtractionSaveResponse saved = RecipeVideoExtractionJobFixture.extractAndSave(service, video.getId());
+
+        assertThat(saved.sourceStats()).isNotNull();
+        assertThat(saved.sourceStats().formulaVersion()).isEqualTo(1);
+        // Stored with the job, and the GET job reads it back unchanged.
+        RecipeVideoExtractionJob job = jobs.only();
+        assertThat(job.getSourceStats()).startsWith("{\"formulaVersion\":1");
+        assertThat(service.getJob(job.getId()).result().sourceStats()).isEqualTo(saved.sourceStats());
+    }
+
+    @Test
+    void GetJob_OldJobWithoutSourceStatsReturnsNull() {
+        geminiReturns(raw(true));
+        RecipeVideoExtractionJobFixture.extractAndSave(service, video.getId());
+        RecipeVideoExtractionJob job = jobs.only();
+        job.setSourceStats(null);
+
+        RecipeVideoExtractionSaveResponse result = service.getJob(job.getId()).result();
+
+        assertThat(result.recipe()).isNotNull();
+        assertThat(result.sourceStats()).isNull();
     }
 
     @Test
@@ -400,16 +451,16 @@ class VideoExtractionServicesUnitTest {
 
     private static RawExtractedRecipe.Step rawStep(Integer number, String instruction, Integer duration, String type,
                                                    List<RawExtractedRecipe.IngredientRef> ingredients) {
-        return new RawExtractedRecipe.Step(number, instruction, duration, null, null, null, type, null, ingredients);
+        return new RawExtractedRecipe.Step(number, instruction, duration, null, null, null, type, null, ingredients, null, null, null, null);
     }
 
     private static RawExtractedRecipe recipeWith(String title, String difficulty, Integer prep, Integer servings,
                                                  List<RawExtractedRecipe.Ingredient> ingredients, List<RawExtractedRecipe.Step> steps) {
-        return new RawExtractedRecipe(true, " Bánh ngọt ", title, " Mô tả ", difficulty, prep, null, null, null, null, null, servings, null, ingredients, steps);
+        return new RawExtractedRecipe(true, " Bánh ngọt ", title, " Mô tả ", difficulty, prep, null, null, null, null, null, servings, null, ingredients, steps, null, null, null, null, null, null, null, null);
     }
 
     private static RawExtractedRecipe.Ingredient rawIngredient(String key, String name, String qty) {
-        return new RawExtractedRecipe.Ingredient(key, name, "g", qty == null ? null : new BigDecimal(qty), null, null, null);
+        return new RawExtractedRecipe.Ingredient(key, name, "g", qty == null ? null : new BigDecimal(qty), null, null, null, null, null);
     }
 
     @Test
@@ -507,7 +558,7 @@ class VideoExtractionServicesUnitTest {
     private static ExtractedRecipe extracted(String category, List<ExtractedRecipe.Ingredient> ingredients, List<ExtractedRecipe.Tool> tools) {
         return new ExtractedRecipe(true, category, "Bánh", null, null, null, null, null, tools, ingredients,
                 List.of(new ExtractedRecipe.Step(1, "Trộn", 5, null, RecipeStepType.PREPARATION, List.of(), List.of())),
-                List.of());
+                List.of(), SourceTally.empty());
     }
 
     private static ExtractedRecipe.Ingredient ing(String key, String name) {
@@ -667,7 +718,7 @@ class VideoExtractionServicesUnitTest {
                 List.of(new ExtractedRecipe.Ingredient("i1", ingredientName, "g", new BigDecimal("200"), null)),
                 List.of(new ExtractedRecipe.Step(1, "Trộn", 10, null, RecipeStepType.PREPARATION,
                         List.of(new ExtractedRecipe.ItemRef("t1", null)), List.of(new ExtractedRecipe.ItemRef("i1", stepQty)))),
-                List.of());
+                List.of(), SourceTally.empty());
     }
 
     private Recipe savedRecipe() {
@@ -733,7 +784,7 @@ class VideoExtractionServicesUnitTest {
                                 List.of(new ExtractedRecipe.ItemRef("i1", new BigDecimal("150")))),
                         new ExtractedRecipe.Step(2, "Nhồi", 5, null, RecipeStepType.PREPARATION, List.of(),
                                 List.of(new ExtractedRecipe.ItemRef("i1", null)))),
-                List.of());
+                List.of(), SourceTally.empty());
         persister().save(video.getId(), userId, extracted);
         ArgumentCaptor<Iterable<RecipeStepIngredient>> links = ArgumentCaptor.forClass(Iterable.class);
         verify(stepIngredientRepository).saveAll(links.capture());
@@ -753,7 +804,7 @@ class VideoExtractionServicesUnitTest {
                                 new BigDecimal("200"), "Tổng: 00:30 - 150g", "Bột mì lệch"),
                         new ExtractedRecipe.Discrepancy(ExtractionDiscrepancyType.PREP_TIME,
                                 ExtractionDiscrepancyCause.AI_ESTIMATE, null, new BigDecimal("5"),
-                                new BigDecimal("10"), null, "Thời gian lệch")));
+                                new BigDecimal("10"), null, "Thời gian lệch")), SourceTally.empty());
         persister().save(video.getId(), userId, extracted);
 
         ArgumentCaptor<Iterable<RecipeExtractionDiscrepancy>> captor = ArgumentCaptor.forClass(Iterable.class);
@@ -782,7 +833,8 @@ class VideoExtractionServicesUnitTest {
                         .type(ExtractionDiscrepancyType.INGREDIENT_QUANTITY).targetKey("i1").message("lệch").build()));
         RecipeVideoExtractionServiceImpl owned = new RecipeVideoExtractionServiceImpl(properties, mediaRepository,
                 storage, gemini, sanitizer, matcher, recipeService, customerRepository,
-                loyaltyService, recipes, discrepancyRepository, jobs.repository, jobs.completer(mockPersister), jobs.dispatcher);
+                loyaltyService, recipes, discrepancyRepository, jobs.repository, jobs.completer(mockPersister), jobs.dispatcher,
+            jobs.sourceStatsCalculator, jobs.sourceStatsJson);
 
         assertThat(owned.discrepancies(recipeId)).singleElement().satisfies(d -> {
             assertThat(d.recipeIngredientId()).isEqualTo(link.getId());

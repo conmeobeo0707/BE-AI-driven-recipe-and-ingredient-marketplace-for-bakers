@@ -5,6 +5,8 @@ import com.manhnv.capstonebakerai.recipe.enums.RecipeStepType;
 import com.manhnv.capstonebakerai.videoextraction.client.RawExtractedRecipe;
 import com.manhnv.capstonebakerai.videoextraction.enums.ExtractionDiscrepancyCause;
 import com.manhnv.capstonebakerai.videoextraction.enums.ExtractionDiscrepancyType;
+import com.manhnv.capstonebakerai.videoextraction.enums.InfoSource;
+import com.manhnv.capstonebakerai.videoextraction.enums.SourceStatsLeaf;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -40,6 +42,8 @@ public class ExtractedRecipeSanitizer {
             return ExtractedRecipe.notRecipe();
         }
 
+        SourceTally.Builder tally = new SourceTally.Builder();
+
         Map<String, String> toolKeys = new HashMap<>();
         List<ExtractedRecipe.Tool> tools = new ArrayList<>();
         Set<String> usedToolKeys = new HashSet<>();
@@ -49,7 +53,14 @@ public class ExtractedRecipeSanitizer {
                 continue;
             }
             String key = assignKey(tool.key(), "t", usedToolKeys, toolKeys);
-            tools.add(new ExtractedRecipe.Tool(key, name, positiveOrNull(tool.quantity()), clean(tool.note(), MAX_NOTE)));
+            BigDecimal quantity = positiveOrNull(tool.quantity());
+            String note = clean(tool.note(), MAX_NOTE);
+            tools.add(new ExtractedRecipe.Tool(key, name, quantity, note));
+            tally.add(SourceStatsLeaf.TOOL_QUANTITY,
+                    classify(quantity != null, tool.quantitySource(), tool.quantityEvidence()));
+            if (note != null) {
+                tally.add(SourceStatsLeaf.TOOL_NOTE, classify(true, tool.noteSource(), tool.noteEvidence()));
+            }
         }
 
         Map<String, String> ingredientKeys = new HashMap<>();
@@ -62,11 +73,15 @@ public class ExtractedRecipeSanitizer {
             }
             String key = assignKey(ingredient.key(), "i", usedIngredientKeys, ingredientKeys);
             BigDecimal quantity = positiveOrNull(ingredient.quantity());
+            String note = clean(ingredient.note(), MAX_NOTE);
             ingredients.add(new IngredientDraft(
-                    new ExtractedRecipe.Ingredient(key, name, clean(ingredient.unit(), MAX_UNIT), quantity,
-                            clean(ingredient.note(), MAX_NOTE)),
+                    new ExtractedRecipe.Ingredient(key, name, clean(ingredient.unit(), MAX_UNIT), quantity, note),
                     quantity != null && isStated(ingredient.quantitySource()),
                     quantity == null ? null : clean(ingredient.evidence(), MAX_EVIDENCE)));
+            if (note != null) {
+                tally.add(SourceStatsLeaf.INGREDIENT_NOTE,
+                        classify(true, ingredient.noteSource(), ingredient.noteEvidence()));
+            }
         }
 
         List<RawExtractedRecipe.Step> rawSteps = nullToEmpty(raw.steps()).stream()
@@ -80,26 +95,48 @@ public class ExtractedRecipeSanitizer {
         for (RawExtractedRecipe.Step step : rawSteps) {
             Integer duration = nonNegativeOrNull(step.durationMinutes());
             Map<String, UseInfo> uses = ingredientUses(step.ingredients(), ingredientKeys);
+            Map<String, RawExtractedRecipe.ToolRef> toolUses = toolUses(step.tools(), toolKeys);
+            String notes = clean(step.notes(), Integer.MAX_VALUE);
             steps.add(new StepDraft(
                     new ExtractedRecipe.Step(
                             steps.size() + 1,
                             clean(step.instruction(), Integer.MAX_VALUE),
                             duration,
-                            clean(step.notes(), Integer.MAX_VALUE),
+                            notes,
                             parseEnum(RecipeStepType.class, step.recipeStepType(), RecipeStepType.COOKING),
-                            toolRefs(step.tools(), toolKeys),
+                            toolUses.entrySet().stream()
+                                    .map(entry -> new ExtractedRecipe.ItemRef(entry.getKey(),
+                                            positiveOrNull(entry.getValue().quantity())))
+                                    .toList(),
                             uses.entrySet().stream()
                                     .map(entry -> new ExtractedRecipe.ItemRef(entry.getKey(), entry.getValue().quantity()))
                                     .toList()),
                     duration != null && isStated(step.durationSource()),
                     duration == null ? null : clean(step.durationEvidence(), MAX_EVIDENCE),
                     uses));
+
+            tally.add(SourceStatsLeaf.STEP_INSTRUCTION,
+                    classify(true, step.instructionSource(), step.instructionEvidence()));
+            tally.add(SourceStatsLeaf.STEP_DURATION,
+                    classify(duration != null, step.durationSource(), step.durationEvidence()));
+            if (notes != null) {
+                tally.add(SourceStatsLeaf.STEP_NOTES, classify(true, step.notesSource(), step.notesEvidence()));
+            }
+            for (RawExtractedRecipe.ToolRef ref : toolUses.values()) {
+                tally.add(SourceStatsLeaf.STEP_TOOL_QUANTITY,
+                        classify(positiveOrNull(ref.quantity()) != null, ref.quantitySource(), ref.evidence()));
+            }
         }
+        tallyStepIngredients(steps, tally);
 
         List<ExtractedRecipe.Discrepancy> discrepancies = new ArrayList<>();
         List<ExtractedRecipe.Ingredient> finalIngredients = ingredients.stream()
                 .map(ingredient -> reconcileIngredient(ingredient, steps, discrepancies))
                 .toList();
+        for (int i = 0; i < ingredients.size(); i++) {
+            tally.add(SourceStatsLeaf.INGREDIENT_QUANTITY,
+                    ingredientTotalSource(ingredients.get(i), finalIngredients.get(i).quantity()));
+        }
 
         Integer prepTime;
         Integer cookTime;
@@ -111,20 +148,34 @@ public class ExtractedRecipeSanitizer {
             cookTime = sumDurations(steps, step -> step.recipeStepType() == RecipeStepType.COOKING);
             reconcileTimes(raw, steps, discrepancies);
         }
+        tallyRecipeTimes(raw, steps, tally);
+
+        String categoryName = clean(raw.categoryName(), MAX_TITLE);
+        String title = clean(raw.title(), MAX_TITLE);
+        DifficultyEnum difficulty = parseEnum(DifficultyEnum.class, raw.difficulty(), null);
+        Integer servings = raw.servings() != null && raw.servings() >= 1 ? raw.servings() : null;
+        tally.add(SourceStatsLeaf.TITLE, classify(title != null, raw.titleSource(), raw.titleEvidence()));
+        tally.add(SourceStatsLeaf.CATEGORY_NAME,
+                classify(categoryName != null, raw.categorySource(), raw.categoryEvidence()));
+        tally.add(SourceStatsLeaf.DIFFICULTY,
+                classify(difficulty != null, raw.difficultySource(), raw.difficultyEvidence()));
+        tally.add(SourceStatsLeaf.SERVINGS,
+                classify(servings != null, raw.servingsSource(), raw.servingsEvidence()));
 
         return new ExtractedRecipe(
                 true,
-                clean(raw.categoryName(), MAX_TITLE),
-                clean(raw.title(), MAX_TITLE),
+                categoryName,
+                title,
                 clean(raw.description(), MAX_DESCRIPTION),
-                parseEnum(DifficultyEnum.class, raw.difficulty(), null),
+                difficulty,
                 prepTime,
                 cookTime,
-                raw.servings() != null && raw.servings() >= 1 ? raw.servings() : null,
+                servings,
                 List.copyOf(tools),
                 finalIngredients,
                 steps.stream().map(StepDraft::step).toList(),
-                List.copyOf(discrepancies));
+                List.copyOf(discrepancies),
+                tally.build());
     }
 
     private static ExtractedRecipe.Ingredient reconcileIngredient(IngredientDraft draft, List<StepDraft> steps,
@@ -267,16 +318,94 @@ public class ExtractedRecipeSanitizer {
         return uses;
     }
 
-    private static List<ExtractedRecipe.ItemRef> toolRefs(List<RawExtractedRecipe.ToolRef> rawRefs,
-                                                          Map<String, String> keyMap) {
-        Map<String, ExtractedRecipe.ItemRef> refs = new LinkedHashMap<>();
+    // The first reference to a tool in a step wins, keyed by the tool's final key.
+    private static Map<String, RawExtractedRecipe.ToolRef> toolUses(List<RawExtractedRecipe.ToolRef> rawRefs,
+                                                                    Map<String, String> keyMap) {
+        Map<String, RawExtractedRecipe.ToolRef> refs = new LinkedHashMap<>();
         for (RawExtractedRecipe.ToolRef ref : nullToEmpty(rawRefs)) {
             String key = ref == null ? null : keyMap.get(clean(ref.key(), 20));
             if (key != null) {
-                refs.putIfAbsent(key, new ExtractedRecipe.ItemRef(key, positiveOrNull(ref.quantity())));
+                refs.putIfAbsent(key, ref);
             }
         }
-        return List.copyOf(refs.values());
+        return refs;
+    }
+
+    /** A value is STATED only when the source says so and there is evidence; otherwise it is ESTIMATED. */
+    private static InfoSource classify(boolean hasValue, String source, String evidence) {
+        if (!hasValue) {
+            return InfoSource.MISSING;
+        }
+        return sourceOf(isStated(source), clean(evidence, MAX_EVIDENCE));
+    }
+
+    private static InfoSource sourceOf(boolean stated, String cleanedEvidence) {
+        return stated && cleanedEvidence != null ? InfoSource.STATED : InfoSource.ESTIMATED;
+    }
+
+    // The saved total: as the video gave it, raised to cover the steps, taken from the steps, or unknown.
+    private static InfoSource ingredientTotalSource(IngredientDraft draft, BigDecimal savedQuantity) {
+        BigDecimal given = draft.ingredient().quantity();
+        if (given != null) {
+            return savedQuantity != null && savedQuantity.compareTo(given) == 0
+                    ? sourceOf(draft.stated(), draft.evidence())
+                    : InfoSource.DERIVED;
+        }
+        return savedQuantity != null ? InfoSource.DERIVED : InfoSource.MISSING;
+    }
+
+    // A null quantity for an ingredient used in a single step means the whole amount.
+    private static void tallyStepIngredients(List<StepDraft> steps, SourceTally.Builder tally) {
+        Map<String, Long> stepsUsing = steps.stream()
+                .flatMap(step -> step.uses().keySet().stream())
+                .collect(Collectors.groupingBy(key -> key, Collectors.counting()));
+        for (StepDraft step : steps) {
+            for (Map.Entry<String, UseInfo> use : step.uses().entrySet()) {
+                UseInfo info = use.getValue();
+                InfoSource source;
+                if (info.quantity() != null) {
+                    source = sourceOf(info.stated(), info.evidence());
+                } else {
+                    source = stepsUsing.get(use.getKey()) == 1 ? InfoSource.DERIVED : InfoSource.MISSING;
+                }
+                tally.add(SourceStatsLeaf.STEP_INGREDIENT_QUANTITY, source);
+            }
+        }
+    }
+
+    // Prep, cook and total time: one slot each.
+    private static void tallyRecipeTimes(RawExtractedRecipe raw, List<StepDraft> steps, SourceTally.Builder tally) {
+        tally.add(SourceStatsLeaf.RECIPE_TIMES, timeSource(raw.statedPrepTimeMinutes(), raw.statedPrepTimeEvidence(),
+                steps, step -> step.recipeStepType() == RecipeStepType.PREPARATION));
+        tally.add(SourceStatsLeaf.RECIPE_TIMES, timeSource(raw.statedCookTimeMinutes(), raw.statedCookTimeEvidence(),
+                steps, step -> step.recipeStepType() == RecipeStepType.COOKING));
+        tally.add(SourceStatsLeaf.RECIPE_TIMES, timeSource(raw.statedTotalTimeMinutes(), raw.statedTotalTimeEvidence(),
+                steps, step -> true));
+    }
+
+    /**
+     * With steps the saved time is the sum of the steps: STATED when the video gives the same figure,
+     * DERIVED otherwise, MISSING when no step of that kind has a duration.
+     * Without steps the video's figure is used as it is.
+     */
+    private static InfoSource timeSource(Integer statedRaw, String evidence, List<StepDraft> allSteps,
+                                         Predicate<ExtractedRecipe.Step> filter) {
+        Integer stated = nonNegativeOrNull(statedRaw);
+        if (allSteps.isEmpty()) {
+            return stated == null ? InfoSource.MISSING : sourceOf(true, clean(evidence, MAX_EVIDENCE));
+        }
+        Integer sum = sumDurations(allSteps, filter);
+        if (sum == null) {
+            return InfoSource.MISSING;
+        }
+        boolean complete = allSteps.stream()
+                .map(StepDraft::step)
+                .filter(filter)
+                .allMatch(step -> step.durationMinutes() != null);
+        if (stated != null && complete && sum.equals(stated)) {
+            return sourceOf(true, clean(evidence, MAX_EVIDENCE));
+        }
+        return InfoSource.DERIVED;
     }
 
     private static ExtractedRecipe.Ingredient withQuantity(ExtractedRecipe.Ingredient ingredient, BigDecimal quantity) {
