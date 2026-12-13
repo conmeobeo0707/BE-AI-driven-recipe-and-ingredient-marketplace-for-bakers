@@ -32,6 +32,10 @@ public class Product {
     private String imgUrl;
     @Column(name = "discount_percent", precision = 5, scale = 2)
     private BigDecimal discountPercent = BigDecimal.ZERO;
+    @Column(name = "expiry_discount_within_days")
+    private Integer expiryDiscountWithinDays;
+    @Column(name = "expiry_discount_percent", precision = 5, scale = 2)
+    private BigDecimal expiryDiscountPercent;
     @Column(name = "storage_guide", columnDefinition = "text")
     private String storageGuide;
     @Column(name = "min_stock", precision = 10, scale = 2)
@@ -54,4 +58,9 @@ public class Product {
     private LocalDateTime createdAt = LocalDateTime.now();
 
     @PreUpdate void onUpdate() { updatedAt = LocalDateTime.now(); }
+
+    public boolean hasExpiryDiscount() {
+        return !combo && expiryDiscountWithinDays != null && expiryDiscountPercent != null
+                && expiryDiscountPercent.signum() > 0;
+    }
 }

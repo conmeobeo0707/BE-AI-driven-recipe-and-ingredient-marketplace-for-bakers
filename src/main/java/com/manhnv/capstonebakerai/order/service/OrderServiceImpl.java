@@ -171,7 +171,7 @@ public class OrderServiceImpl implements OrderService {
     @Override
     @Transactional(readOnly = true)
     public List<ShippingRateResponse> previewShippingRates(ShippingRatesRequest request) {
-        List<ResolvedLine> lines = resolveLines(request.items());
+        List<ResolvedLine> lines = resolveLines(request.items(), request.paymentMethod());
 
         int totalWeightGram = lines.stream()
                 .mapToInt(l -> l.weightGram() * l.quantity())
@@ -198,7 +198,7 @@ public class OrderServiceImpl implements OrderService {
     @Transactional(readOnly = true)
     public VoucherPreviewResponse previewVoucher(UUID userId, ValidateVoucherRequest request) {
         Customer customer = findCustomerByUserId(userId);
-        BigDecimal productPrices = resolveLines(request.items()).stream().map(ResolvedLine::lineTotal)
+        BigDecimal productPrices = resolveLines(request.items(), PaymentMethod.PAYOS).stream().map(ResolvedLine::lineTotal)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         return voucherService.calculate(request.voucherCode(), customer.getId(), productPrices);
     }
@@ -215,7 +215,7 @@ public class OrderServiceImpl implements OrderService {
     public ExpectedPointsResponse previewExpectedPoints(UUID userId, PreviewPointsRequest request) {
         Customer customer = findCustomerByUserId(userId);
 
-        BigDecimal productsPrice = resolveLines(request.items()).stream().map(ResolvedLine::lineTotal)
+        BigDecimal productsPrice = resolveLines(request.items(), PaymentMethod.PAYOS).stream().map(ResolvedLine::lineTotal)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         BigDecimal voucherDiscount = BigDecimal.ZERO;
@@ -373,9 +373,11 @@ public class OrderServiceImpl implements OrderService {
     }
 
     private record ResolvedLine(Product product, ProductUnit unit, int quantity,
-                                int weightGram, BigDecimal unitPrice, BigDecimal lineTotal) {}
+                                int weightGram, BigDecimal unitPrice, BigDecimal lineTotal,
+                                int expiryDiscountQuantity, BigDecimal expiryDiscountUnitPrice,
+                                LocalDate expiryDiscountUntil) {}
 
-    private List<ResolvedLine> resolveLines(List<OrderItemRequest> lines) {
+    private List<ResolvedLine> resolveLines(List<OrderItemRequest> lines, PaymentMethod paymentMethod) {
         List<UUID> unitIds = lines.stream().map(OrderItemRequest::productUnitId).distinct().toList();
         Map<UUID, ProductUnit> units = productUnitRepository.findAllById(unitIds).stream()
                 .collect(Collectors.toMap(ProductUnit::getUnitId, Function.identity()));
@@ -384,6 +386,10 @@ public class OrderServiceImpl implements OrderService {
         Map<UUID, Product> products = productRepository.findAllById(productIds).stream()
                 .collect(Collectors.toMap(Product::getProductId, Function.identity()));
 
+        LocalDateTime now = LocalDateTime.now();
+        LocalDate saleThrough = paymentMethod == PaymentMethod.PAYOS
+                ? InventoryService.orderReservationDeadline(now).toLocalDate() : now.toLocalDate();
+        Map<UUID, BigDecimal> expiryRemaining = new HashMap<>();
         List<ResolvedLine> result = new ArrayList<>();
         for (OrderItemRequest line : lines) {
             ProductUnit unit = units.get(line.productUnitId());
@@ -400,20 +406,29 @@ public class OrderServiceImpl implements OrderService {
                 throw new AppException(OrderErrorCode.PRODUCT_WEIGHT_MISSING);
             }
 
-            BigDecimal unitPrice = resolveUnitPrice(product, unit);
-            BigDecimal lineTotal = unitPrice.multiply(BigDecimal.valueOf(line.quantity()));
-            result.add(new ResolvedLine(product, unit, line.quantity(), weight, unitPrice, lineTotal));
+            BigDecimal unitPrice = ProductPricing.discountedUnitPrice(unit.getSellingPrice(), product.getDiscountPercent());
+            BigDecimal quantity = BigDecimal.valueOf(line.quantity());
+            BigDecimal expiryPrice = ProductPricing.expiryDiscountUnitPrice(product, unit);
+            LocalDate expiryUntil = null;
+            BigDecimal expiryQuantity = BigDecimal.ZERO;
+            if (expiryPrice != null) {
+                LocalDate until = now.toLocalDate().plusDays(product.getExpiryDiscountWithinDays());
+                expiryRemaining.computeIfAbsent(product.getProductId(), id ->
+                        inventoryService.expiryDiscountQuantity(id, saleThrough, now, until));
+                expiryQuantity = ProductPricing.takeDiscountedQuantity(expiryRemaining, product.getProductId(),
+                        unit.getConversionFactor(), quantity);
+                if (expiryQuantity.signum() > 0) expiryUntil = until;
+            }
+            BigDecimal lineTotal = ProductPricing.lineTotal(unitPrice, expiryPrice, quantity, expiryQuantity);
+            result.add(new ResolvedLine(product, unit, line.quantity(), weight, unitPrice, lineTotal,
+                    expiryQuantity.intValueExact(), expiryUntil == null ? null : expiryPrice, expiryUntil));
         }
         return result;
     }
 
-    private BigDecimal resolveUnitPrice(Product product, ProductUnit unit) {
-        return ProductPricing.discountedUnitPrice(unit.getSellingPrice(), product.getDiscountPercent());
-    }
-
     private void addItems(Order order, List<OrderItemRequest> lines) {
         BigDecimal productsPrice = BigDecimal.ZERO;
-        for (ResolvedLine l : resolveLines(lines)) {
+        for (ResolvedLine l : resolveLines(lines, order.getPaymentMethod())) {
             order.addItem(OrderItem.builder()
                     .productId(l.product().getProductId())
                     .productUnitId(l.unit().getUnitId())
@@ -424,6 +439,11 @@ public class OrderServiceImpl implements OrderService {
                     .weightGram(l.weightGram())
                     .unitPrice(l.unitPrice())
                     .lineTotal(l.lineTotal())
+                    .expiryDiscountQuantity(l.expiryDiscountQuantity() == 0 ? null : l.expiryDiscountQuantity())
+                    .expiryDiscountUnitPrice(l.expiryDiscountUnitPrice())
+                    .expiryDiscountBaseQuantity(l.expiryDiscountUntil() == null ? null
+                            : l.unit().getConversionFactor().multiply(BigDecimal.valueOf(l.expiryDiscountQuantity())))
+                    .expiryDiscountUntil(l.expiryDiscountUntil())
                     .build());
             productsPrice = productsPrice.add(l.lineTotal());
         }
@@ -584,7 +604,7 @@ public class OrderServiceImpl implements OrderService {
 
     private List<StockLine> stockLines(Order order) {
         return order.getItems().stream()
-                .map(i -> new StockLine(i.getProductId(), i.getProductUnitId(), i.getQuantity())).toList();
+                .map(OrderItem::toStockLine).toList();
     }
 
 }

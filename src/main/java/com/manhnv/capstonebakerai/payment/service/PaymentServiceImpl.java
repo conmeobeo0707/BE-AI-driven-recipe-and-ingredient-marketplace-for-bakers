@@ -4,6 +4,7 @@ import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.customer.entity.Customer;
 import com.manhnv.capstonebakerai.customer.repository.CustomerRepository;
 import com.manhnv.capstonebakerai.order.entity.Order;
+import com.manhnv.capstonebakerai.order.entity.OrderItem;
 import com.manhnv.capstonebakerai.order.enums.OrderStatus;
 import com.manhnv.capstonebakerai.order.enums.PaymentMethod;
 import com.manhnv.capstonebakerai.order.exception.OrderErrorCode;
@@ -16,7 +17,6 @@ import com.manhnv.capstonebakerai.payment.exception.PaymentErrorCode;
 import com.manhnv.capstonebakerai.payment.repository.PaymentRepository;
 import com.manhnv.capstonebakerai.receipt.enums.ReceiptCategoryType;
 import com.manhnv.capstonebakerai.receipt.service.ReceiptVoucherService;
-import com.manhnv.capstonebakerai.warehouse.dto.StockLine;
 import com.manhnv.capstonebakerai.warehouse.service.InventoryService;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -117,7 +117,7 @@ public class PaymentServiceImpl implements PaymentService {
         }
 
         LocalDateTime expiresAt = inventoryService.prepareOrderReservation(orderId, order.getItems().stream()
-                .map(item -> new StockLine(item.getProductId(), item.getProductUnitId(), item.getQuantity()))
+                .map(OrderItem::toStockLine)
                 .toList());
         long orderCode = System.currentTimeMillis() * 1000 + ThreadLocalRandom.current().nextInt(1000);
         try {

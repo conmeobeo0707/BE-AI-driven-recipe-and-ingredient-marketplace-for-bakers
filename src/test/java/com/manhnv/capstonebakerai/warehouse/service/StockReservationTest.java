@@ -21,6 +21,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -150,6 +151,47 @@ class StockReservationTest {
             StockReservationItem allocation = allocations.iterator().next();
             return allocation.getReservation() == reservation && allocation.getLotId().equals(lot.getLotId());
         }));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void prepareOrderReservation_revalidatesDiscountedStockAfterExpiration(boolean hasEligibleLot) {
+        var lots = mock(StockLotRepository.class);
+        var products = mock(ProductService.class);
+        var reservations = mock(StockReservationRepository.class);
+        var reservationItems = mock(StockReservationItemRepository.class);
+        var service = new StockOutServiceImpl(mock(StockOutNoteRepository.class), mock(StockOutItemRepository.class),
+                lots, mock(WarehouseSupport.class), products, mock(StockTransactionService.class),
+                mock(StocktakeNoteRepository.class), mock(StocktakeItemRepository.class), mock(UserRepository.class),
+                reservations, reservationItems);
+
+        UUID orderId = UUID.randomUUID();
+        UUID productId = UUID.randomUUID();
+        UUID unitId = UUID.randomUUID();
+        LocalDate cutoff = LocalDate.now().plusDays(7);
+        var reservation = new StockReservation();
+        reservation.setReservationId(UUID.randomUUID());
+        reservation.setExpiresAt(LocalDateTime.now().minusMinutes(1));
+        when(reservations.lockByOrderId(orderId)).thenReturn(Optional.of(reservation));
+        var unit = new InventoryUnit(unitId, productId, BigDecimal.ONE, true);
+        when(products.getSaleRequirements(productId)).thenReturn(Map.of(productId, BigDecimal.ONE));
+        when(products.getActiveInventoryUnit(productId, unitId)).thenReturn(unit);
+        when(products.getActiveBaseInventoryUnit(productId)).thenReturn(unit);
+        var lot = new StockLot();
+        lot.setLotId(UUID.randomUUID());
+        lot.setProductId(productId);
+        lot.setCurrentQuantity(BigDecimal.TEN);
+        lot.setExpiryDate(hasEligibleLot ? cutoff : cutoff.plusDays(1));
+        when(lots.findSaleableLots(eq(productId), eq(LotStatus.STORAGE), any())).thenReturn(List.of(lot));
+
+        var lines = List.of(new StockLine(productId, unitId, 2, BigDecimal.ONE, cutoff));
+        if (hasEligibleLot) {
+            assertDoesNotThrow(() -> service.prepareOrderReservation(orderId, lines));
+            verify(reservationItems).saveAll(anyList());
+        } else {
+            assertThrows(AppException.class, () -> service.prepareOrderReservation(orderId, lines));
+            verify(reservationItems, never()).saveAll(anyList());
+        }
     }
 
     @ParameterizedTest

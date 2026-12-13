@@ -328,6 +328,36 @@ class OrderServiceImplTest {
         assertThat(saved.getTotal()).isEqualByComparingTo("210000");   // 180000 + 30000
     }
 
+    @Test
+    void createForCustomer_pricesOnlyTheAvailableExpiryDiscountQuantity() {
+        Product product = product();
+        product.setDiscountPercent(new BigDecimal("10"));
+        product.setExpiryDiscountWithinDays(7);
+        product.setExpiryDiscountPercent(new BigDecimal("20"));
+        ProductUnit unit = unit();
+        unit.setConversionFactor(new BigDecimal("4"));
+        stubCustomer();
+        stubUnit(unit, product);
+        when(inventoryService.expiryDiscountQuantity(eq(PRODUCT_ID), any(), any(), any()))
+                .thenReturn(new BigDecimal("6"));
+        stubRate(1000, BigDecimal.ZERO, new BigDecimal("170000"), null);
+        stubSaveAssignsId();
+        stubEnrich();
+
+        service.createForCustomer(USER_ID, createRequest(PaymentMethod.PAYOS, null));
+
+        Order saved = captureSavedOrder();
+        var item = saved.getItems().getFirst();
+        assertThat(item.getExpiryDiscountQuantity()).isEqualTo(1);
+        assertThat(item.getExpiryDiscountUnitPrice()).isEqualByComparingTo("80000");
+        assertThat(item.getUnitPrice()).isEqualByComparingTo("90000");
+        assertThat(item.getLineTotal()).isEqualByComparingTo("170000");
+        assertThat(saved.getTotal()).isEqualByComparingTo("195000");
+        assertThat(item.toStockLine().expiryDiscountBaseQuantity()).isEqualByComparingTo("4");
+        verify(inventoryService).prepareOrderReservation(ORDER_ID, List.of(item.toStockLine()));
+        verify(paymentService).createPending(ORDER_ID, PaymentMethod.PAYOS, saved.getTotal());
+    }
+
     // UTCID05
     @Test
     void createForCustomer_nullCodFee_shouldUseTotalFeeOnly() {

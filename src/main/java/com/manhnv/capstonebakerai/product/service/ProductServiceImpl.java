@@ -158,7 +158,7 @@ public class ProductServiceImpl implements ProductService {
             spec = spec.and((root, query, cb) -> cb.equal(root.get("status"), status));
 
         LocalDateTime now = LocalDateTime.now();
-        return products.findAll(spec, stablePage).map(product -> toResponse(product, saleableQuantity(product, now)));
+        return products.findAll(spec, stablePage).map(product -> toResponse(product, now));
     }
 
     /** Soft delete: the schema has status values but no deleted_at column. */
@@ -493,26 +493,38 @@ public class ProductServiceImpl implements ProductService {
     }
 
     private ProductResponse toResponse(Product product) {
-        return toResponse(product, saleableQuantity(product, LocalDateTime.now()));
+        return toResponse(product, LocalDateTime.now());
     }
 
-    private ProductResponse toResponse(Product product, BigDecimal saleable) {
+    private ProductResponse toResponse(Product product, LocalDateTime now) {
         BigDecimal stock = calculateStock(product, item -> nz(item.getStockQuantity()), false);
+        BigDecimal saleable = saleableQuantity(product, now);
         List<ProductUnit> productUnits = units.findByProductId(product.getProductId());
         ProductStatus responseStatus = product.getStatus();
         BigDecimal saleableInUnits = product.isCombo() && responseStatus != ProductStatus.ACTIVE ? BigDecimal.ZERO : saleable;
+        boolean expiryEnabled = product.hasExpiryDiscount();
+        var expiryStock = expiryEnabled && responseStatus == ProductStatus.ACTIVE
+                ? stockLots.expiryDiscountAvailability(product.getProductId(), now.toLocalDate(), now,
+                        now.toLocalDate().plusDays(product.getExpiryDiscountWithinDays())) : null;
+        BigDecimal discountQuantity = expiryStock == null ? BigDecimal.ZERO : nz(expiryStock.getDiscountQuantity());
         return new ProductResponse(product.getProductId(), product.getSku(), product.getName(), product.getDescription(),
                 product.getCategoryId(), product.getImgUrl(), product.getDiscountPercent(), product.getStorageGuide(),
                 product.getMinStock(), product.getMaxStock(), stock, saleableInUnits, responseStatus, product.getBrand(),
                 product.isCombo(), product.getCreatedAt(), product.getUpdatedAt(), productUnits.stream()
-                        .map(unit -> toUnitResponse(unit, saleableInUnits)).toList());
+                        .map(unit -> toUnitResponse(product, unit, saleableInUnits, discountQuantity)).toList(),
+                new ExpiryDiscountConfig(expiryEnabled, product.getExpiryDiscountWithinDays(), product.getExpiryDiscountPercent()),
+                expiryStock == null ? null : expiryStock.getNearestExpiryDate(), discountQuantity);
     }
 
-    private ProductUnitResponse toUnitResponse(ProductUnit unit, BigDecimal saleable) {
+    private ProductUnitResponse toUnitResponse(Product product, ProductUnit unit, BigDecimal saleable, BigDecimal discountQuantity) {
         BigDecimal available = canSellUnit(unit, saleable)
                 ? saleable.divide(unit.getConversionFactor(), 0, RoundingMode.DOWN) : BigDecimal.ZERO;
+        BigDecimal expiryPrice = ProductPricing.expiryDiscountUnitPrice(product, unit);
+        BigDecimal discountedUnits = expiryPrice != null && available.signum() > 0
+                ? discountQuantity.divide(unit.getConversionFactor(), 0, RoundingMode.DOWN).min(available) : BigDecimal.ZERO;
         return new ProductUnitResponse(unit.getUnitId(), unit.getUnitName(), unit.getConversionFactor(),
-                unit.isBase(), unit.isSale(), unit.getSellingPrice(), unit.getStatus(), unit.getWeightGram(), available);
+                unit.isBase(), unit.isSale(), unit.getSellingPrice(), unit.getStatus(), unit.getWeightGram(), available,
+                discountedUnits, discountedUnits.signum() > 0 ? expiryPrice : null);
     }
 
     private Product getEntity(UUID id) {
@@ -552,6 +564,14 @@ public class ProductServiceImpl implements ProductService {
         // Only discontinuation is persisted. In-stock and out-of-stock are derived from availability.
         if (request.status() == ProductStatus.DISCONTINUE) product.setStatus(ProductStatus.DISCONTINUE);
         if (request.combo() != null) product.setCombo(request.combo()); else if (creating) product.setCombo(false);
+        ExpiryDiscountConfig expiry = request.expiryDiscount();
+        if (expiry != null && expiry.enabled() && product.isCombo()) {
+            throw invalid("Expiry discounts require a product with its own stock lots");
+        }
+        if (expiry != null || product.isCombo()) {
+            product.setExpiryDiscountWithinDays(expiry != null && expiry.enabled() ? expiry.withinDays() : null);
+            product.setExpiryDiscountPercent(expiry != null && expiry.enabled() ? expiry.percent() : null);
+        }
         if (clearingCombo) children.deleteByParentProductId(product.getProductId());
     }
     private void validateProductRequest(ProductUpsertRequest request) {
@@ -567,6 +587,13 @@ public class ProductServiceImpl implements ProductService {
         if (request.maxStock() != null && request.maxStock().signum() < 0) throw invalid("maxStock cannot be negative");
         if (request.minStock() != null && request.maxStock() != null && request.maxStock().compareTo(request.minStock()) < 0)
             throw invalid("maxStock cannot be lower than minStock");
+        ExpiryDiscountConfig expiry = request.expiryDiscount();
+        if (expiry != null && expiry.enabled()
+                && (expiry.withinDays() == null || expiry.withinDays() < 0 || expiry.withinDays() > 3650
+                || expiry.percent() == null || expiry.percent().signum() <= 0
+                || expiry.percent().compareTo(new BigDecimal("100")) >= 0 || !fits(expiry.percent(), 5, 2))) {
+            throw invalid("Expiry discount requires 0 to 3650 days and a percentage greater than 0 and less than 100");
+        }
     }
     private void validateUnit(ProductUnitRequest unitRequest) {
         if (unitRequest == null || unitRequest.unitName() == null || unitRequest.unitName().isBlank() || unitRequest.conversionFactor() == null

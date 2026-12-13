@@ -7,6 +7,7 @@ import com.manhnv.capstonebakerai.warehouse.repository.StockLotRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -20,6 +21,12 @@ public class InventoryServiceImpl implements InventoryService {
     public InventoryServiceImpl(StockOutService stockOutService, StockLotRepository stockLots) {
         this.stockOutService = stockOutService;
         this.stockLots = stockLots;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public BigDecimal expiryDiscountQuantity(UUID productId, LocalDate saleThrough, LocalDateTime now, LocalDate until) {
+        return stockLots.expiryDiscountAvailability(productId, saleThrough, now, until).getDiscountQuantity();
     }
 
     @Override
