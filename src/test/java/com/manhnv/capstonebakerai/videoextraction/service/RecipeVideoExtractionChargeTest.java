@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.videoextraction.service;
 
+import com.manhnv.capstonebakerai.videoextraction.service.impl.RecipeVideoExtractionServiceImpl;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.common.exception.RetryLaterException;
 import com.manhnv.capstonebakerai.common.security.SecurityUtils;

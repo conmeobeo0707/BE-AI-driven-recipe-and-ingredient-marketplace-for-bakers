@@ -83,11 +83,11 @@ class RecipeCatalogApprovalUnitTest {
     private final CatalogUsageCounter usageCounter = new RecipeCatalogUsageCounter(recipeIngredientRepository, recipeToolRepository);
 
     private final IngredientServiceImpl ingredientService = new IngredientServiceImpl(ingredientRepository, usageCounter,
-            new IngredientAliasService(ingredientAliasRepository, ingredientRepository, normalizer), normalizer,
+            new IngredientAliasServiceImpl(ingredientAliasRepository, ingredientRepository, normalizer), normalizer,
             ingredientAllergenService, eventPublisher);
     private final ToolServiceImpl toolService = new ToolServiceImpl(toolRepository, usageCounter, normalizer);
-    private final MeasurementUnitAliasService unitAliasService = new MeasurementUnitAliasService(unitAliasRepository, unitRepository, normalizer);
-    private final MeasurementUnitService unitService = new MeasurementUnitService(unitRepository, unitAliasService,
+    private final MeasurementUnitAliasService unitAliasService = new MeasurementUnitAliasServiceImpl(unitAliasRepository, unitRepository, normalizer);
+    private final MeasurementUnitService unitService = new MeasurementUnitServiceImpl(unitRepository, unitAliasService,
             usageCounter, normalizer);
     private final CatalogItemResolver resolver = new CatalogItemResolver(ingredientRepository, toolRepository, unitRepository,
             unitAliasRepository, normalizer);
