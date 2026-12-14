@@ -36,6 +36,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -287,6 +288,12 @@ public class LoyaltyServiceImplTest {
     // ---------- helpers for order points ----------
 
     private final UUID orderId = UUID.randomUUID();
+    private final LocalDateTime placedAt = LocalDateTime.now().minusHours(2);
+
+    /** Orders that keep the first-order bonus: everything except CANCELLED and RETURNED. */
+    private static final Set<OrderStatus> GOING_OR_DELIVERED = Set.of(OrderStatus.AWAITING_PAYMENT,
+            OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.READY_TO_SHIP, OrderStatus.SHIPPING,
+            OrderStatus.DELIVERED);
 
     private Order order(OrderStatus status, String revenue) {
         Order order = new Order();
@@ -295,7 +302,7 @@ public class LoyaltyServiceImplTest {
         order.setCustomer(customer);
         order.setStatus(status);
         order.setRevenue(revenue == null ? null : new BigDecimal(revenue));
-        order.setCreatedAt(LocalDateTime.now().minusHours(2));
+        order.setCreatedAt(placedAt);
         return order;
     }
 
@@ -303,15 +310,14 @@ public class LoyaltyServiceImplTest {
         when(orderRepository.findById(orderId)).thenReturn(Optional.of(order));
     }
 
-    /** firstOrder = no ORDER_EARN transaction exists for the customer yet. */
-    /** Preview before ordering: first order = the customer has no delivered order yet. */
-    private void givenNoDeliveredOrderYet(boolean firstOrder) {
-        when(orderRepository.existsByCustomer_IdAndStatus(customerId, OrderStatus.DELIVERED)).thenReturn(!firstOrder);
+    /** Preview before ordering: first order = the customer has no other order going or delivered. */
+    private void givenNoOrderGoingOrDelivered(boolean firstOrder) {
+        when(orderRepository.existsByCustomer_IdAndStatusIn(customerId, GOING_OR_DELIVERED)).thenReturn(!firstOrder);
     }
 
-    /** First order = the customer has no other delivered order. */
+    /** First order = no order going or delivered was placed before this one. */
     private void givenFirstOrder(boolean firstOrder) {
-        when(orderRepository.existsByCustomer_IdAndStatusAndIdNot(customerId, OrderStatus.DELIVERED, orderId))
+        when(orderRepository.existsOrderPlacedBefore(customerId, orderId, placedAt, GOING_OR_DELIVERED))
                 .thenReturn(!firstOrder);
     }
 
@@ -471,6 +477,56 @@ public class LoyaltyServiceImplTest {
             loyaltyService.handleOrderDelivered(orderId);
 
             assertEarned(9);
+        }
+
+        // UTCID20-22 continue after RefundAiOnPurchase (UTCID12-19): two orders on their way at the same time.
+
+        // UTCID20
+        @Test
+        void handleOrderDelivered_deliveredBeforeAnEarlierOrderStillShipping_shouldEarnNormalPoints() {
+            // Customer placed order A (still SHIPPING), then this order B, which is delivered first:
+            // the bonus stays with A, so B is not doubled although no other order is delivered yet.
+            givenOrder(order(OrderStatus.DELIVERED, "300000"));
+            givenFirstOrder(false);
+            givenCreditRecorded();
+
+            loyaltyService.handleOrderDelivered(orderId);
+
+            assertEarned(30);
+            assertThat(savedTransaction().getNote()).isEqualTo("Tích điểm đơn ORD-001");
+        }
+
+        // UTCID21
+        @Test
+        void handleOrderDelivered_earliestOrderDeliveredAfterALaterOne_shouldStillBeDoubled() {
+            // This order A was placed first; a later order B is already delivered (with normal points).
+            // B was placed after A, so it does not take the bonus: A earns double.
+            givenOrder(order(OrderStatus.DELIVERED, "500000"));
+            givenFirstOrder(true);
+            givenCreditRecorded();
+
+            loyaltyService.handleOrderDelivered(orderId);
+
+            assertEarned(100);
+            assertThat(savedTransaction().getNote()).isEqualTo("Tích điểm đơn ORD-001 (nhân đôi đơn đầu tiên)");
+        }
+
+        // UTCID22
+        @Test
+        void handleOrderDelivered_orderWithoutCreationTime_shouldCompareFromNow() {
+            Order order = order(OrderStatus.DELIVERED, "90000");
+            order.setCreatedAt(null);
+            givenOrder(order);
+            ArgumentCaptor<LocalDateTime> compared = ArgumentCaptor.forClass(LocalDateTime.class);
+            when(orderRepository.existsOrderPlacedBefore(eq(customerId), eq(orderId), compared.capture(),
+                    eq(GOING_OR_DELIVERED))).thenReturn(false);
+            givenCreditRecorded();
+            LocalDateTime before = LocalDateTime.now();
+
+            loyaltyService.handleOrderDelivered(orderId);
+
+            assertThat(compared.getValue()).isBetween(before, LocalDateTime.now());
+            assertEarned(18);
         }
     }
 
@@ -743,7 +799,7 @@ public class LoyaltyServiceImplTest {
         // UTCID01
         @Test
         void expectedOrderPoints_regularCustomer_shouldReturnRevenueDividedBy10000() {
-            givenNoDeliveredOrderYet(false);
+            givenNoOrderGoingOrDelivered(false);
 
             assertThat(loyaltyService.expectedOrderPoints(customerId, new BigDecimal("150000"))).isEqualTo(15);
         }
@@ -751,7 +807,7 @@ public class LoyaltyServiceImplTest {
         // UTCID02
         @Test
         void expectedOrderPoints_firstOrder_shouldReturnDoublePoints() {
-            givenNoDeliveredOrderYet(true);
+            givenNoOrderGoingOrDelivered(true);
 
             assertThat(loyaltyService.expectedOrderPoints(customerId, new BigDecimal("150000"))).isEqualTo(30);
         }
@@ -759,7 +815,7 @@ public class LoyaltyServiceImplTest {
         // UTCID03
         @Test
         void expectedOrderPoints_zeroRevenue_shouldReturnZero() {
-            givenNoDeliveredOrderYet(false);
+            givenNoOrderGoingOrDelivered(false);
 
             assertThat(loyaltyService.expectedOrderPoints(customerId, BigDecimal.ZERO)).isZero();
         }
@@ -767,7 +823,7 @@ public class LoyaltyServiceImplTest {
         // UTCID04
         @Test
         void expectedOrderPoints_negativeRevenue_shouldReturnZero() {
-            givenNoDeliveredOrderYet(false);
+            givenNoOrderGoingOrDelivered(false);
 
             assertThat(loyaltyService.expectedOrderPoints(customerId, new BigDecimal("-50000"))).isZero();
         }
@@ -776,9 +832,30 @@ public class LoyaltyServiceImplTest {
         @Test
         void expectedOrderPoints_vndPerPointConfiguredAsZero_shouldReturnZero() {
             properties.setVndPerPoint(BigDecimal.ZERO);
-            givenNoDeliveredOrderYet(false);
+            givenNoOrderGoingOrDelivered(false);
 
             assertThat(loyaltyService.expectedOrderPoints(customerId, new BigDecimal("150000"))).isZero();
+        }
+
+        // UTCID06
+        @Test
+        void expectedOrderPoints_earlierOrderStillPending_shouldShowNormalPoints() {
+            // Order A (shown as 50 x 2 = 100 points) is still waiting for delivery and nothing is delivered yet:
+            // the bonus is A's, so the next order of 300,000 VND is shown with 30 points, not 60.
+            givenNoOrderGoingOrDelivered(false);
+
+            assertThat(loyaltyService.expectedOrderPoints(customerId, new BigDecimal("300000"))).isEqualTo(30);
+        }
+
+        // UTCID07
+        @Test
+        void expectedOrderPoints_onlyCancelledOrReturnedOrders_shouldShowDoublePoints() {
+            // Earlier orders were cancelled or returned: they are not in the statuses asked for, so none counts
+            // and the next order still gets the first-order bonus.
+            givenNoOrderGoingOrDelivered(true);
+
+            assertThat(loyaltyService.expectedOrderPoints(customerId, new BigDecimal("300000"))).isEqualTo(60);
+            assertThat(GOING_OR_DELIVERED).doesNotContain(OrderStatus.CANCELLED, OrderStatus.RETURNED);
         }
     }
 }

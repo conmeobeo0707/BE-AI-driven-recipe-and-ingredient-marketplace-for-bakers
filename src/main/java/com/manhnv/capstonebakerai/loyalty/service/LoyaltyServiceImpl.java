@@ -27,13 +27,21 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.EnumSet;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
 public class LoyaltyServiceImpl implements LoyaltyService {
+
+    // The first-order bonus belongs to the customer's earliest order that is still going or delivered;
+    // a cancelled or returned order gives it up to the next one.
+    private static final Set<OrderStatus> HOLDS_FIRST_ORDER_BONUS =
+            EnumSet.complementOf(EnumSet.of(OrderStatus.CANCELLED, OrderStatus.RETURNED));
 
     private final LoyaltyWalletRepository walletRepository;
     private final LoyaltyTransactionRepository transactionRepository;
@@ -65,8 +73,9 @@ public class LoyaltyServiceImpl implements LoyaltyService {
     @Override
     @Transactional(readOnly = true)
     public int expectedOrderPoints(UUID customerId, BigDecimal revenue) {
-        // preview before the order exists: first order = no delivered order yet
-        boolean firstOrder = !orderRepository.existsByCustomer_IdAndStatus(customerId, OrderStatus.DELIVERED);
+        // Preview before the order exists: first order = no other order going or delivered. With an earlier
+        // order still on its way the bonus is that order's, so this one is shown with normal points.
+        boolean firstOrder = !orderRepository.existsByCustomer_IdAndStatusIn(customerId, HOLDS_FIRST_ORDER_BONUS);
         return orderPoints(revenue, firstOrder);
     }
 
@@ -97,7 +106,7 @@ public class LoyaltyServiceImpl implements LoyaltyService {
                 : order.getCreatedAt().atZone(ZoneId.systemDefault()).toInstant();
 
         if (!transactionRepository.existsByOrder_IdAndType(orderId, LoyaltyTransactionType.ORDER_EARN)) {
-            boolean firstOrder = isFirstOrder(customerId, orderId);
+            boolean firstOrder = isFirstOrder(order);
             int points = orderPoints(revenue, firstOrder);
             if (points > 0) {
                 String note = "Tích điểm đơn " + code + (firstOrder ? " (nhân đôi đơn đầu tiên)" : "");
@@ -166,10 +175,15 @@ public class LoyaltyServiceImpl implements LoyaltyService {
         return true;
     }
 
-    // First order = no other delivered order. Not "no ORDER_EARN yet": an order worth 0 points records no
+    // First order = no order going or delivered was placed before this one, whichever is delivered first: an
+    // order delivered while an earlier one is still on its way earns normal points and the earlier one is
+    // doubled later, so two orders never both get the bonus (also when both are delivered at the same time).
+    // Cancelled and returned orders do not count. Not "no ORDER_EARN yet": an order worth 0 points records no
     // ORDER_EARN, which used to make the next order count as the first one again (DF-LOY-01).
-    private boolean isFirstOrder(UUID customerId, UUID orderId) {
-        return !orderRepository.existsByCustomer_IdAndStatusAndIdNot(customerId, OrderStatus.DELIVERED, orderId);
+    private boolean isFirstOrder(Order order) {
+        LocalDateTime placedAt = order.getCreatedAt() == null ? LocalDateTime.now() : order.getCreatedAt();
+        return !orderRepository.existsOrderPlacedBefore(order.getCustomer().getId(), order.getId(), placedAt,
+                HOLDS_FIRST_ORDER_BONUS);
     }
 
     private int orderPoints(BigDecimal revenue, boolean firstOrder) {
