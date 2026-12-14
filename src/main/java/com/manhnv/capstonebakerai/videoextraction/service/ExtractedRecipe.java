@@ -20,12 +20,13 @@ public record ExtractedRecipe(
         List<Tool> tools,
         List<Ingredient> ingredients,
         List<Step> steps,
-        List<Discrepancy> discrepancies
+        List<Discrepancy> discrepancies,
+        SourceTally sourceTally
 ) {
 
     public static ExtractedRecipe notRecipe() {
         return new ExtractedRecipe(false, null, null, null, null, null, null, null,
-                List.of(), List.of(), List.of(), List.of());
+                List.of(), List.of(), List.of(), List.of(), SourceTally.empty());
     }
 
     public record Tool(String key, String name, BigDecimal quantity, String note) {

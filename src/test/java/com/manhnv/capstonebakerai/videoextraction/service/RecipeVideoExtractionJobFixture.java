@@ -31,6 +31,9 @@ final class RecipeVideoExtractionJobFixture {
     final List<Runnable> queued = new ArrayList<>();
     final RecipeVideoExtractionJobRepository repository = mock(RecipeVideoExtractionJobRepository.class);
     final RecipeVideoExtractionJobDispatcher dispatcher = mock(RecipeVideoExtractionJobDispatcher.class);
+    final SourceStatsCalculator sourceStatsCalculator =
+            new SourceStatsCalculator(new com.manhnv.capstonebakerai.videoextraction.config.RecipeVideoExtractionProperties());
+    final SourceStatsJson sourceStatsJson = new SourceStatsJson(tools.jackson.databind.json.JsonMapper.builder().build());
     boolean runImmediately = true;
 
     RecipeVideoExtractionJobFixture() {
@@ -71,14 +74,15 @@ final class RecipeVideoExtractionJobFixture {
             job.setStatus(RecipeVideoExtractionJobStatus.PROCESSING);
             return true;
         }));
-        when(repository.markSucceeded(any(UUID.class), any(UUID.class), any(LocalDateTime.class))).thenAnswer(inv ->
+        when(repository.markSucceeded(any(UUID.class), any(UUID.class), nullable(String.class), any(LocalDateTime.class))).thenAnswer(inv ->
                 update(inv.getArgument(0), job -> {
                     if (job.getStatus() != RecipeVideoExtractionJobStatus.PROCESSING) {
                         return false;
                     }
                     job.setStatus(RecipeVideoExtractionJobStatus.SUCCEEDED);
                     job.setRecipeId(inv.getArgument(1));
-                    job.setFinishedAt(inv.getArgument(2));
+                    job.setSourceStats(inv.getArgument(2));
+                    job.setFinishedAt(inv.getArgument(3));
                     return true;
                 }));
         when(repository.markFailed(any(UUID.class), anyString(), nullable(String.class), any(LocalDateTime.class))).thenAnswer(inv ->
@@ -112,7 +116,7 @@ final class RecipeVideoExtractionJobFixture {
     }
 
     RecipeVideoExtractionJobCompleter completer(ExtractedRecipePersister persister) {
-        return new RecipeVideoExtractionJobCompleter(persister, repository);
+        return new RecipeVideoExtractionJobCompleter(persister, repository, sourceStatsCalculator, sourceStatsJson);
     }
 
     RecipeVideoExtractionJob only() {

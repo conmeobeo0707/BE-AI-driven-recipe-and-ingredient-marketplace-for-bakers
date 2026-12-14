@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.videoextraction.service;
 
+import com.manhnv.capstonebakerai.videoextraction.service.impl.RecipeVideoExtractionServiceImpl;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.common.exception.RetryLaterException;
 import com.manhnv.capstonebakerai.common.security.SecurityUtils;
@@ -69,7 +70,8 @@ class RecipeVideoExtractionChargeTest {
     private final RecipeVideoExtractionServiceImpl service = new RecipeVideoExtractionServiceImpl(
             properties, mediaRepository, storageService, geminiClient, new ExtractedRecipeSanitizer(),
             matcher, recipeService, customerRepository, loyaltyService,
-            recipeRepository, discrepancyRepository, jobs.repository, jobs.completer(persister), jobs.dispatcher);
+            recipeRepository, discrepancyRepository, jobs.repository, jobs.completer(persister), jobs.dispatcher,
+            jobs.sourceStatsCalculator, jobs.sourceStatsJson);
 
     private final UUID userId = UUID.randomUUID();
     private final UUID customerId = UUID.randomUUID();
@@ -329,6 +331,6 @@ class RecipeVideoExtractionChargeTest {
 
     private static RawExtractedRecipe recipe(boolean isRecipe) {
         return new RawExtractedRecipe(isRecipe, null, "Bánh", null, null, null, null, null, null, null, null, null,
-                List.of(), List.of(), List.of());
+                List.of(), List.of(), List.of(), null, null, null, null, null, null, null, null);
     }
 }

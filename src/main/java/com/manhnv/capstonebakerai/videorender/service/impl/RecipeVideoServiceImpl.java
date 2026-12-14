@@ -19,6 +19,7 @@ import com.manhnv.capstonebakerai.recipe.entity.RecipeIngredient;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeStep;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeTool;
 import com.manhnv.capstonebakerai.videorender.entity.RecipeVideoRender;
+import com.manhnv.capstonebakerai.videorender.mapper.RecipeVideoRenderMapper;
 import com.manhnv.capstonebakerai.recipe.enums.DifficultyEnum;
 import com.manhnv.capstonebakerai.recipe.enums.RecipeStepType;
 import com.manhnv.capstonebakerai.recipe.helper.RecipeMediaHelper;
@@ -106,7 +107,7 @@ public class RecipeVideoServiceImpl implements RecipeVideoService {
         String renderId = shotstackService.createRender(buildEdit(buildScenes(recipe, design)));
         RecipeVideoRender saved = renderRepository.save(RecipeVideoRender.builder()
                 .recipeId(recipeId).userId(SecurityUtils.getCurrentUserId()).renderId(renderId).status(PROCESSING).build());
-        return toResponse(saved);
+        return RecipeVideoRenderMapper.toDTO(saved);
     }
 
     @Override
@@ -125,7 +126,7 @@ public class RecipeVideoServiceImpl implements RecipeVideoService {
         renderRepository.save(render);
         // If Shotstack's webhook for this render still arrives later, handleRenderResult's own
         // `if (!PROCESSING.equals(render.getStatus())) return;` guard makes it a no-op.
-        return toResponse(render);
+        return RecipeVideoRenderMapper.toDTO(render);
     }
 
     @Override
@@ -471,11 +472,6 @@ public class RecipeVideoServiceImpl implements RecipeVideoService {
 
     private static <T> List<T> nullToEmpty(List<T> list) {
         return list == null ? List.of() : list;
-    }
-
-    private RecipeVideoRenderResponse toResponse(RecipeVideoRender render) {
-        return RecipeVideoRenderResponse.builder().id(render.getId()).recipeId(render.getRecipeId())
-                .renderId(render.getRenderId()).status(render.getStatus()).videoUrl(render.getVideoUrl()).build();
     }
 
     private record RecipeSnapshot(String title, String category, String description, Integer prep, Integer cook,

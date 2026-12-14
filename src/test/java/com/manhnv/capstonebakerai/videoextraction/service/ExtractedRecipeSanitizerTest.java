@@ -38,18 +38,18 @@ class ExtractedRecipeSanitizerTest {
     void stepsReferenceOnlyKnownKeysAndAreRenumbered() {
         RawExtractedRecipe raw = new RawExtractedRecipe(true, " Bánh mì ", "  Bánh mì chảo ", "Ngon", "medium",
                 null, null, null, null, null, null, 0,
-                List.of(new Tool("t1", "Chảo", BigDecimal.ONE, " chống dính "), new Tool("t1", "Tô", null, null),
-                        new Tool("t3", " ", null, null)),
-                List.of(new Ingredient("i1", "Hành tím", "g", new BigDecimal("20"), "STATED", null, "băm nhỏ"),
-                        new Ingredient(null, "Trứng", "quả", new BigDecimal("-2"), null, null, "  ")),
+                List.of(new Tool("t1", "Chảo", BigDecimal.ONE, " chống dính ", null, null, null, null), new Tool("t1", "Tô", null, null, null, null, null, null),
+                        new Tool("t3", " ", null, null, null, null, null, null)),
+                List.of(new Ingredient("i1", "Hành tím", "g", new BigDecimal("20"), "STATED", null, "băm nhỏ", null, null),
+                        new Ingredient(null, "Trứng", "quả", new BigDecimal("-2"), null, null, "  ", null, null)),
                 List.of(
                         new Step(5, "Chiên trứng", 10, "STATED", null, null, "COOKING",
-                                List.of(new ToolRef("t1", null), new ToolRef("t9", null)),
+                                List.of(new ToolRef("t1", null, null, null), new ToolRef("t9", null, null, null)),
                                 List.of(stated("i1", "20"), new IngredientRef("i1", null, null, null),
-                                        new IngredientRef("missing", null, null, null))),
-                        new Step(2, "Băm hành", 5, "STATED", null, "Băm nhỏ", "PREPARATION", List.of(), null),
-                        new Step(3, "  ", 7, null, null, null, "COOKING", null, null),
-                        new Step(4, "Trộn", null, null, null, null, "unknown", null, null)));
+                                        new IngredientRef("missing", null, null, null)), null, null, null, null),
+                        new Step(2, "Băm hành", 5, "STATED", null, "Băm nhỏ", "PREPARATION", List.of(), null, null, null, null, null),
+                        new Step(3, "  ", 7, null, null, null, "COOKING", null, null, null, null, null, null),
+                        new Step(4, "Trộn", null, null, null, null, "unknown", null, null, null, null, null, null)), null, null, null, null, null, null, null, null);
 
         ExtractedRecipe result = sanitizer.sanitize(raw);
 
@@ -95,7 +95,7 @@ class ExtractedRecipeSanitizerTest {
     @Test
     void stepsAboveTotalRaiseTotalAndBlameVideoWhenEverythingIsStated() {
         RawExtractedRecipe raw = recipe(true, null, null, null,
-                List.of(new Ingredient("i1", "Bột mì", "g", new BigDecimal("200"), "STATED", "00:30 - 200g bột", null)),
+                List.of(new Ingredient("i1", "Bột mì", "g", new BigDecimal("200"), "STATED", "00:30 - 200g bột", null, null, null)),
                 List.of(step(1, 10, "STATED", "PREPARATION",
                                 new IngredientRef("i1", new BigDecimal("150"), "STATED", "01:00 - 150g")),
                         step(2, 5, "STATED", "PREPARATION",
@@ -179,7 +179,7 @@ class ExtractedRecipeSanitizerTest {
                 List.of(), List.of(),
                 List.of(step(1, 10, "STATED", "PREPARATION"),
                         step(2, 60, "STATED", "PREPARATION"),
-                        step(3, 30, "ESTIMATED", "COOKING")));
+                        step(3, 30, "ESTIMATED", "COOKING")), null, null, null, null, null, null, null, null);
 
         ExtractedRecipe result = sanitizer.sanitize(raw);
 
@@ -240,11 +240,11 @@ class ExtractedRecipeSanitizerTest {
     private static RawExtractedRecipe recipe(boolean isRecipe, Integer prep, Integer cook, Integer total,
                                              List<Ingredient> ingredients, List<Step> steps) {
         return new RawExtractedRecipe(isRecipe, null, "Món", null, null, prep, null, cook, null, total, null, 2,
-                List.of(), ingredients, steps);
+                List.of(), ingredients, steps, null, null, null, null, null, null, null, null);
     }
 
     private static Ingredient ingredient(String key, String quantity, String source) {
-        return new Ingredient(key, "Bột mì", "g", quantity == null ? null : new BigDecimal(quantity), source, null, null);
+        return new Ingredient(key, "Bột mì", "g", quantity == null ? null : new BigDecimal(quantity), source, null, null, null, null);
     }
 
     private static IngredientRef stated(String key, String quantity) {
@@ -252,6 +252,6 @@ class ExtractedRecipeSanitizerTest {
     }
 
     private static Step step(int number, Integer duration, String source, String type, IngredientRef... refs) {
-        return new Step(number, "Bước " + number, duration, source, null, null, type, List.of(), List.of(refs));
+        return new Step(number, "Bước " + number, duration, source, null, null, type, List.of(), List.of(refs), null, null, null, null);
     }
 }

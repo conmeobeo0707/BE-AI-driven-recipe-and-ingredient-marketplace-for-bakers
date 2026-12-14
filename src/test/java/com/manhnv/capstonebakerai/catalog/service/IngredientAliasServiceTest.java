@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.catalog.service;
 
+import com.manhnv.capstonebakerai.catalog.service.impl.IngredientAliasServiceImpl;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.catalog.entity.Ingredient;
 import com.manhnv.capstonebakerai.catalog.dto.response.IngredientAliasResponse;
@@ -42,7 +43,7 @@ public class IngredientAliasServiceTest {
     @Mock IngredientRepository ingredientRepository;
     @Spy IngredientNormalizer normalizer = new IngredientNormalizer();
 
-    @InjectMocks IngredientAliasService service;
+    @InjectMocks IngredientAliasServiceImpl service;
 
     private final Ingredient flour = Ingredient.builder().id(UUID.randomUUID()).name("Bột mì").build();
     private final Ingredient sugar = Ingredient.builder().id(UUID.randomUUID()).name("Đường").build();

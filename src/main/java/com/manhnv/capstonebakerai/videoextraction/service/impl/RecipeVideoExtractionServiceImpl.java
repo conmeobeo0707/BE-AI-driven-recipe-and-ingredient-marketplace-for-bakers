@@ -1,4 +1,4 @@
-package com.manhnv.capstonebakerai.videoextraction.service;
+package com.manhnv.capstonebakerai.videoextraction.service.impl;
 
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.common.exception.ErrorCode;
@@ -31,6 +31,15 @@ import com.manhnv.capstonebakerai.videoextraction.enums.RecipeVideoExtractionJob
 import com.manhnv.capstonebakerai.videoextraction.exception.RecipeVideoExtractionErrorCode;
 import com.manhnv.capstonebakerai.videoextraction.repository.RecipeExtractionDiscrepancyRepository;
 import com.manhnv.capstonebakerai.videoextraction.repository.RecipeVideoExtractionJobRepository;
+import com.manhnv.capstonebakerai.videoextraction.mapper.RecipeVideoExtractionMapper;
+import com.manhnv.capstonebakerai.videoextraction.service.ExtractedRecipe;
+import com.manhnv.capstonebakerai.videoextraction.service.ExtractedRecipeMatcher;
+import com.manhnv.capstonebakerai.videoextraction.service.ExtractedRecipeSanitizer;
+import com.manhnv.capstonebakerai.videoextraction.service.RecipeVideoExtractionJobCompleter;
+import com.manhnv.capstonebakerai.videoextraction.service.RecipeVideoExtractionJobDispatcher;
+import com.manhnv.capstonebakerai.videoextraction.service.RecipeVideoExtractionService;
+import com.manhnv.capstonebakerai.videoextraction.service.SourceStatsCalculator;
+import com.manhnv.capstonebakerai.videoextraction.service.SourceStatsJson;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -69,6 +78,8 @@ public class RecipeVideoExtractionServiceImpl implements RecipeVideoExtractionSe
     private final RecipeVideoExtractionJobRepository jobRepository;
     private final RecipeVideoExtractionJobCompleter jobCompleter;
     private final RecipeVideoExtractionJobDispatcher jobDispatcher;
+    private final SourceStatsCalculator sourceStatsCalculator;
+    private final SourceStatsJson sourceStatsJson;
 
     @Override
     public RecipeVideoExtractionJobResponse submit(UUID mediaId) {
@@ -193,24 +204,18 @@ public class RecipeVideoExtractionServiceImpl implements RecipeVideoExtractionSe
         if (job.getStatus() == RecipeVideoExtractionJobStatus.SUCCEEDED && job.getRecipeId() != null
                 && recipeRepository.existsById(job.getRecipeId())) {
             result = new RecipeVideoExtractionSaveResponse(recipeService.getDetail(job.getRecipeId()),
-                    toResponses(job.getRecipeId()));
+                    toResponses(job.getRecipeId()), sourceStatsJson.read(job.getSourceStats()));
         }
-        return new RecipeVideoExtractionJobResponse(
-                job.getId(),
-                job.getMediaId(),
-                job.getStatus(),
-                reused,
-                job.getRecipeId(),
-                job.getErrorCode(),
-                job.getErrorMessage(),
-                job.getCreatedAt(),
-                job.getFinishedAt(),
-                result);
+        return RecipeVideoExtractionMapper.toJobDTO(job, reused, result);
     }
 
     @Override
     public RecipeVideoExtractionResponse preview(UUID mediaId) {
-        return matcher.match(mediaId, extract(prepare(mediaId)), false);
+        ExtractedRecipe extracted = extract(prepare(mediaId));
+        RecipeVideoExtractionResponse response = matcher.match(mediaId, extracted, false);
+        return extracted.isBakingRecipe()
+                ? response.withSourceStats(sourceStatsCalculator.calculate(extracted.sourceTally()))
+                : response;
     }
 
     @Override
@@ -226,16 +231,7 @@ public class RecipeVideoExtractionServiceImpl implements RecipeVideoExtractionSe
 
     private List<RecipeExtractionDiscrepancyResponse> toResponses(UUID recipeId) {
         return discrepancyRepository.findByRecipe_IdOrderByCreatedAtAscIdAsc(recipeId).stream()
-                .map(item -> new RecipeExtractionDiscrepancyResponse(
-                        item.getId(),
-                        item.getType(),
-                        item.getCause(),
-                        item.getTargetKey(),
-                        item.getRecipeIngredient() == null ? null : item.getRecipeIngredient().getId(),
-                        item.getStatedValue(),
-                        item.getComputedValue(),
-                        item.getEvidence(),
-                        item.getMessage()))
+                .map(RecipeVideoExtractionMapper::toDiscrepancyDTO)
                 .toList();
     }
 

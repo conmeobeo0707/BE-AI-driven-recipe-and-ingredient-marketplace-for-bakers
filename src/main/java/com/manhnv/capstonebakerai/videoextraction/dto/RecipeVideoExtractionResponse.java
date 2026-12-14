@@ -14,7 +14,7 @@ import java.util.UUID;
 @JsonInclude(JsonInclude.Include.ALWAYS)
 @JsonPropertyOrder({"mediaId", "isRecipe", "title", "description", "difficulty",
         "prepTimeMinutes", "cookTimeMinutes", "servings", "category", "ingredients", "tools", "steps",
-        "discrepancies"})
+        "discrepancies", "sourceStats"})
 public record RecipeVideoExtractionResponse(
         UUID mediaId,
         @JsonProperty("isRecipe")
@@ -31,8 +31,15 @@ public record RecipeVideoExtractionResponse(
         List<Tool> tools,
         List<Step> steps,
         @Schema(description = "Sai lệch giữa tổng (nguyên liệu, thời gian) và các bước; rỗng khi khớp")
-        List<RecipeExtractionDiscrepancyResponse> discrepancies
+        List<RecipeExtractionDiscrepancyResponse> discrepancies,
+        @Schema(nullable = true, description = "Tỉ lệ nguồn thông tin; null khi isRecipe=false")
+        RecipeSourceStatsResponse sourceStats
 ) {
+
+    public RecipeVideoExtractionResponse withSourceStats(RecipeSourceStatsResponse stats) {
+        return new RecipeVideoExtractionResponse(mediaId, isRecipe, title, description, difficulty, prepTimeMinutes,
+                cookTimeMinutes, servings, category, ingredients, tools, steps, discrepancies, stats);
+    }
 
     @JsonInclude(JsonInclude.Include.ALWAYS)
     @JsonPropertyOrder({"rawName", "categoryId", "matched", "matchedName"})
