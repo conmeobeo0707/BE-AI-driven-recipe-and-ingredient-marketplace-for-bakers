@@ -2,6 +2,7 @@ package com.manhnv.capstonebakerai.order.repository;
 
 import com.manhnv.capstonebakerai.order.entity.Order;
 import com.manhnv.capstonebakerai.order.enums.OrderStatus;
+import com.manhnv.capstonebakerai.order.enums.OrderType;
 import com.manhnv.capstonebakerai.report.dto.response.RevenueMonthRow;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.EntityGraph;
@@ -23,10 +24,21 @@ public interface OrderRepository extends JpaRepository<Order, UUID>, JpaSpecific
 
     boolean existsByCode(String code);
 
-    /** Whether the customer has another order in this status (used to find a customer's first delivered order). */
-    boolean existsByCustomer_IdAndStatusAndIdNot(UUID customerId, OrderStatus status, UUID excludedOrderId);
+    /** Whether the customer has an order in one of these statuses (preview of the first-order bonus). */
+    boolean existsByCustomer_IdAndStatusIn(UUID customerId, Collection<OrderStatus> statuses);
 
-    boolean existsByCustomer_IdAndStatus(UUID customerId, OrderStatus status);
+    /**
+     * Whether the customer has another order in one of these statuses placed before the given one (same
+     * creation time: the smaller id counts as earlier). Decides which order gets the first-order bonus.
+     */
+    @Query("""
+            select count(o) > 0 from Order o
+            where o.customer.id = :customerId and o.id <> :orderId and o.status in :statuses
+              and (o.createdAt < :placedAt or (o.createdAt = :placedAt and o.id < :orderId))
+            """)
+    boolean existsOrderPlacedBefore(@Param("customerId") UUID customerId, @Param("orderId") UUID orderId,
+                                    @Param("placedAt") LocalDateTime placedAt,
+                                    @Param("statuses") Collection<OrderStatus> statuses);
 
     @EntityGraph(attributePaths = {"items", "customer"})
     Optional<Order> findWithItemsById(UUID id);
@@ -35,7 +47,8 @@ public interface OrderRepository extends JpaRepository<Order, UUID>, JpaSpecific
     @Query("select o from Order o where o.id = :id")
     Optional<Order> findByIdForUpdate(@Param("id") UUID id);
 
-    List<Order> findByStatusAndDeliveredAtGreaterThanEqualAndDeliveredAtLessThan(OrderStatus status, LocalDateTime from, LocalDateTime to);
+    List<Order> findByStatusAndTypeAndDeliveredAtGreaterThanEqualAndDeliveredAtLessThan(
+            OrderStatus status, OrderType type, LocalDateTime from, LocalDateTime to);
 
     long countByStatusIn(Collection<OrderStatus> statuses);
 
@@ -49,10 +62,12 @@ public interface OrderRepository extends JpaRepository<Order, UUID>, JpaSpecific
         sum(o.revenue))
     from Order o
     where o.status = :status
+        and o.type = :type
       and o.deliveredAt >= :from and o.deliveredAt < :to
     group by extract(year from o.deliveredAt), extract(month from o.deliveredAt)
     """)
     List<RevenueMonthRow> revenueByMonth(@Param("status") OrderStatus status,
+                                         @Param("type") OrderType type,
                                          @Param("from") LocalDateTime from,
                                          @Param("to") LocalDateTime to);
 }

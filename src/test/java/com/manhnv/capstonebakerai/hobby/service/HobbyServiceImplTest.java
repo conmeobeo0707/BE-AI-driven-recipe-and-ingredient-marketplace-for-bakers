@@ -78,6 +78,18 @@ public class HobbyServiceImplTest {
 
             assertThat(hobbyService.getAll()).isEmpty();
         }
+
+        // UTCID03
+        @Test
+        void getAll_vietnameseNames_shouldFollowVietnameseAlphabet() {
+            // The database (C.UTF-8) returns them in code-point order: Ă, Â, Đ after Z, lower case after upper.
+            when(hobbyRepository.findAllByOrderByNameAsc()).thenReturn(List.of(
+                    hobby("An toàn", true), hobby("Bánh ngọt", true), hobby("Bóng đá", true), hobby("bơi lội", true),
+                    hobby("yoga", true), hobby("Âm nhạc", true), hobby("Ăn chay", true), hobby("Đọc sách", true)));
+
+            assertThat(names(hobbyService.getAll())).containsExactly(
+                    "An toàn", "Ăn chay", "Âm nhạc", "Bánh ngọt", "Bóng đá", "bơi lội", "Đọc sách", "yoga");
+        }
     }
 
     // ================= getActiveHobbies =================

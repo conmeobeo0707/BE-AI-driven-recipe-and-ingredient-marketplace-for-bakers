@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.recommendation.repository;
 
+import com.manhnv.capstonebakerai.catalog.enums.VegetarianStatus;
+import com.manhnv.capstonebakerai.customer.enums.DietPreference;
 import com.manhnv.capstonebakerai.customer.enums.SkillLevel;
 import com.manhnv.capstonebakerai.recipe.enums.DifficultyEnum;
 import com.manhnv.capstonebakerai.recipe.enums.RecipeInteractionType;
@@ -39,12 +41,22 @@ public class RecommendationDataLoader {
         signals.addAll(views(null, null, Integer.MAX_VALUE));
 
         Map<UUID, SkillLevel> skillLevels = new HashMap<>();
-        for (Object[] row : entityManager.createQuery("select c.id, c.skillLevel from Customer c", Object[].class)
+        Set<UUID> vegetarians = new HashSet<>();
+        for (Object[] row : entityManager.createQuery(
+                        "select c.id, c.skillLevel, c.dietPreference from Customer c", Object[].class)
                 .getResultList()) {
             skillLevels.put((UUID) row[0], (SkillLevel) row[1]);
+            if (row[2] == DietPreference.LACTO_OVO_VEGETARIAN) {
+                vegetarians.add((UUID) row[0]);
+            }
         }
-        return Snapshot.of(publishedRecipes(), signals, skillLevels, activeHobbies(null),
-                skillFit(), hobbyNames(), Instant.now());
+        return Snapshot.of(publishedRecipes(), signals, skillLevels, activeHobbies(null), allergens(null),
+                vegetarians, skillFit(), hobbyNames(), Instant.now());
+    }
+
+    // Only the published recipes (with ingredient names, allergens, vegetarian flag): the part staff edits.
+    public List<RecipeItem> loadCatalog() {
+        return List.copyOf(publishedRecipes());
     }
 
     // One customer, freshly read, so a bookmark made a second ago already counts.
@@ -55,13 +67,15 @@ public class RecommendationDataLoader {
         signals.addAll(views(customerId, Instant.now().minus(CUSTOMER_HISTORY), MAX_CUSTOMER_VIEWS));
         signals.sort(Comparator.comparing(Signal::at));
         // A customer may not have declared a skill level; findFirst() would throw on that null.
-        List<SkillLevel> skillLevels = entityManager.createQuery(
-                        "select c.skillLevel from Customer c where c.id = :id", SkillLevel.class)
+        List<Object[]> rows = entityManager.createQuery(
+                        "select c.skillLevel, c.dietPreference from Customer c where c.id = :id", Object[].class)
                 .setParameter("id", customerId)
                 .getResultList();
-        SkillLevel skillLevel = skillLevels.isEmpty() ? null : skillLevels.get(0);
+        SkillLevel skillLevel = rows.isEmpty() ? null : (SkillLevel) rows.get(0)[0];
+        boolean vegetarian = !rows.isEmpty() && rows.get(0)[1] == DietPreference.LACTO_OVO_VEGETARIAN;
         return new CustomerData(customerId, skillLevel,
-                activeHobbies(customerId).getOrDefault(customerId, Set.of()), signals);
+                activeHobbies(customerId).getOrDefault(customerId, Set.of()), signals,
+                allergens(customerId).getOrDefault(customerId, Set.of()), vegetarian);
     }
 
     public Map<SkillLevel, Map<DifficultyEnum, Double>> skillFit() {
@@ -85,14 +99,26 @@ public class RecommendationDataLoader {
 
     private List<RecipeItem> publishedRecipes() {
         Map<UUID, Map<UUID, String>> ingredients = new HashMap<>();
+        Map<UUID, List<VegetarianStatus>> vegetarianStatuses = new HashMap<>();
         for (Object[] row : entityManager.createQuery("""
-                select ri.recipe.id, i.id, i.name
+                select ri.recipe.id, i.id, i.name, i.vegetarianStatus
                 from RecipeIngredient ri join ri.ingredient i
                 where ri.recipe.recipeStatus = :status
                 """, Object[].class)
                 .setParameter("status", RecipeStatus.PUBLISHED)
                 .getResultList()) {
             ingredients.computeIfAbsent((UUID) row[0], id -> new LinkedHashMap<>()).put((UUID) row[1], (String) row[2]);
+            vegetarianStatuses.computeIfAbsent((UUID) row[0], id -> new ArrayList<>()).add((VegetarianStatus) row[3]);
+        }
+        Map<UUID, Set<UUID>> allergens = new HashMap<>();
+        for (Object[] row : entityManager.createQuery("""
+                select distinct ri.recipe.id, ia.allergenId
+                from RecipeIngredient ri, IngredientAllergen ia
+                where ia.ingredientId = ri.ingredient.id and ri.recipe.recipeStatus = :status
+                """, Object[].class)
+                .setParameter("status", RecipeStatus.PUBLISHED)
+                .getResultList()) {
+            allergens.computeIfAbsent((UUID) row[0], id -> new HashSet<>()).add((UUID) row[1]);
         }
         List<RecipeItem> recipes = new ArrayList<>();
         for (Object[] row : entityManager.createQuery("""
@@ -104,7 +130,10 @@ public class RecommendationDataLoader {
                 .getResultList()) {
             recipes.add(new RecipeItem((UUID) row[0], (String) row[1], (UUID) row[2], (String) row[3],
                     (DifficultyEnum) row[4], toInstant((LocalDateTime) row[5], null),
-                    Map.copyOf(ingredients.getOrDefault((UUID) row[0], Map.of()))));
+                    Map.copyOf(ingredients.getOrDefault((UUID) row[0], Map.of())),
+                    Set.copyOf(allergens.getOrDefault((UUID) row[0], Set.of())),
+                    VegetarianStatus.ofRecipe(vegetarianStatuses.getOrDefault((UUID) row[0], List.of()))
+                            == VegetarianStatus.VEGETARIAN));
         }
         return recipes;
     }
@@ -166,6 +195,16 @@ public class RecommendationDataLoader {
         for (Object[] row : query("select ch.customerId, ch.hobbyId from CustomerHobby ch, Hobby h"
                 + " where h.id = ch.hobbyId and h.active = true"
                 + (customerId == null ? "" : " and ch.customerId = :customerId"), customerId).getResultList()) {
+            result.computeIfAbsent((UUID) row[0], id -> new HashSet<>()).add((UUID) row[1]);
+        }
+        return result;
+    }
+
+    // customer -> allergens they declared. Allergens an Admin turned off still count: the customer still has them.
+    private Map<UUID, Set<UUID>> allergens(UUID customerId) {
+        Map<UUID, Set<UUID>> result = new HashMap<>();
+        for (Object[] row : query("select ca.customerId, ca.allergenId from CustomerAllergen ca"
+                + (customerId == null ? "" : " where ca.customerId = :customerId"), customerId).getResultList()) {
             result.computeIfAbsent((UUID) row[0], id -> new HashSet<>()).add((UUID) row[1]);
         }
         return result;

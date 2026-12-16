@@ -31,8 +31,9 @@ public class AdminRecipeVideoExtractionController {
                     Không lưu gì vào DB.
                     Kết quả có thông tin khớp category/ingredient/tool theo cùng cách API customer so khớp khi lưu
                     (categoryId là category "Khác" nếu không khớp và category đó đã tồn tại).
-                    isRecipe=false khi video không phải hướng dẫn làm món: các field khác null, list rỗng.
+                    isRecipe=false khi video không phải hướng dẫn làm bánh: các field khác null, list rỗng.
                     discrepancies liệt kê sai lệch giữa tổng và các bước giống API customer (id và recipeIngredientId null vì chưa lưu).
+                    sourceStats: tỉ lệ nguồn thông tin, cùng công thức với API customer, tính trực tiếp và không lưu; null khi isRecipe=false.
                     """
     )
     public ApiResponse<RecipeVideoExtractionResponse> preview(@Valid @RequestBody RecipeVideoExtractionRequest request) {

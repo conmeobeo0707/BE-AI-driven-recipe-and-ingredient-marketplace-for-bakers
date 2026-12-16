@@ -47,7 +47,7 @@ public class PasswordResetMailListenerTest {
 
         verify(emailTemplateService).send(
                 "an@example.com",
-                "Mã đặt lại mật khẩu CrumbTrail",
+                "Mã đặt lại mật khẩu BakeAI",
                 "password-reset.html",
                 "Mã đặt lại mật khẩu của bạn là 482913. Mã có hiệu lực trong 10 phút.",
                 Map.of("code", "482913", "expirationMinutes", "10"));

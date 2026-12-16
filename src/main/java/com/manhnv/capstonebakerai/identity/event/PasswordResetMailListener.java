@@ -29,7 +29,7 @@ public class PasswordResetMailListener {
         try {
             emailTemplateService.send(
                     event.email(),
-                    "Mã đặt lại mật khẩu CrumbTrail",
+                    "Mã đặt lại mật khẩu BakeAI",
                     "password-reset.html",
                     "Mã đặt lại mật khẩu của bạn là " + event.code() + ". Mã có hiệu lực trong "
                             + codeExpiration.toMinutes() + " phút.",

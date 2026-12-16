@@ -1,10 +1,12 @@
 package com.manhnv.capstonebakerai.recommendation.service;
 
+import com.manhnv.capstonebakerai.recommendation.event.RecommendationDataChangedEvent;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.customer.entity.Customer;
 import com.manhnv.capstonebakerai.customer.exception.CustomerErrorCode;
 import com.manhnv.capstonebakerai.customer.repository.CustomerRepository;
 import com.manhnv.capstonebakerai.recipe.entity.Recipe;
+import com.manhnv.capstonebakerai.recipe.enums.DifficultyEnum;
 import com.manhnv.capstonebakerai.recipe.enums.RecipeInteractionType;
 import com.manhnv.capstonebakerai.recipe.enums.RecipeStatus;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeRepository;
@@ -26,6 +28,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -80,7 +83,11 @@ public class RecommendationServiceTest {
 
     // Snapshot, customer and ranking used by most tests: r1 > r2 > r3.
     private void rankingReady(Weights weights) {
-        when(dataLoader.loadSnapshot()).thenReturn(snapshot(List.of(), List.of()));
+        rankingReady(weights, snapshot(List.of(), List.of()));
+    }
+
+    private void rankingReady(Weights weights, Snapshot loaded) {
+        when(dataLoader.loadSnapshot()).thenReturn(loaded);
         when(dataLoader.loadCustomer(any())).thenAnswer(inv -> new CustomerData(inv.getArgument(0), null, Set.of(), List.of()));
         when(scorer.rank(any(), eq(weights), eq(RecommendationService.MAX_COUNT), eq(true))).thenReturn(List.of(
                 scored(r1, 0.91, "Phù hợp trình độ người mới"),
@@ -296,6 +303,144 @@ public class RecommendationServiceTest {
 
             assertThat(service.recommend(userId, 3).recommId()).isEqualTo(before);
             verify(dataLoader, times(1)).loadCustomer(customerId);
+        }
+    }
+
+    /** Sheet "OnRecommendationDataChanged": onDataChanged. */
+    @Nested
+    class OnRecommendationDataChanged {
+
+        // UTCID01
+        @Test
+        void listsCached_shouldReloadOnlyTheCatalogAndRerankEveryCustomer() {
+            listReady();
+            UUID otherUser = UUID.randomUUID();
+            customerExists(otherUser, id(2));
+            String mine = service.recommend(userId, 3).recommId();
+            String theirs = service.recommend(otherUser, 3).recommId();
+
+            service.onDataChanged(new RecommendationDataChangedEvent());
+
+            assertThat(service.recommend(userId, 3).recommId()).isNotEqualTo(mine);
+            assertThat(service.recommend(otherUser, 3).recommId()).isNotEqualTo(theirs);
+            // The heavy community load (everyone's signals) is not read again; only the catalog is.
+            verify(dataLoader, times(1)).loadSnapshot();
+            verify(dataLoader, times(1)).loadCatalog();
+        }
+
+        // UTCID02
+        @Test
+        void nothingCached_shouldLoadOnceOnTheNextRequest() {
+            listReady();
+
+            service.onDataChanged(new RecommendationDataChangedEvent());
+            service.recommend(userId, 3);
+
+            // The full load brings a fresh catalog with it: no second read.
+            verify(dataLoader, times(1)).loadSnapshot();
+            verify(dataLoader, never()).loadCatalog();
+        }
+
+        // UTCID03
+        @Test
+        void catalogEdited_shouldServeTheNewRecipesAndKeepTheCommunityStats() {
+            Snapshot loaded = snapshot(List.of(recipe(r1, CAKE)), List.of(rating(id(2), r1, 5, daysAgo(1))));
+            when(dataLoader.loadSnapshot()).thenReturn(loaded);
+            var stats = service.currentStats();
+            List<RecipeItem> edited = List.of(recipe(r1, CAKE), recipe(r2, CAKE));
+            when(dataLoader.loadCatalog()).thenReturn(edited);
+
+            service.onDataChanged(new RecommendationDataChangedEvent());
+
+            Snapshot current = service.currentSnapshot();
+            assertThat(current.recipes()).isEqualTo(edited);
+            assertThat(current.recipesById()).containsOnlyKeys(r1, r2);
+            assertThat(current.signals()).isEqualTo(loaded.signals());
+            assertThat(current.customers()).isEqualTo(loaded.customers());
+            assertThat(service.currentStats()).isSameAs(stats);
+            verify(dataLoader, times(1)).loadSnapshot();
+            verify(dataLoader, times(1)).loadCatalog();
+        }
+
+        // UTCID04
+        @Test
+        void listsCached_shouldRerankAgainstTheNewCatalog() {
+            listReady();
+            service.recommend(userId, 3);
+            List<RecipeItem> edited = List.of(recipe(r1, CAKE), recipe(r2, CAKE));
+            when(dataLoader.loadCatalog()).thenReturn(edited);
+
+            service.onDataChanged(new RecommendationDataChangedEvent());
+            service.recommend(userId, 3);
+
+            var snapshots = org.mockito.ArgumentCaptor.forClass(Snapshot.class);
+            verify(scorer, times(2)).prepare(snapshots.capture(), any(), any(), any());
+            assertThat(snapshots.getAllValues().get(0).recipes()).isEmpty();
+            assertThat(snapshots.getAllValues().get(1).recipes()).isEqualTo(edited);
+        }
+
+        // An ingredient-level event: flour is in the cached catalog (recipe r1), matcha is in no published recipe.
+        private final UUID flour = id(100);
+        private final UUID matcha = id(101);
+
+        private void listReadyWithFlourRecipe() {
+            customerExists(userId, customerId);
+            when(modelRepository.findFirstByActiveTrue()).thenReturn(Optional.empty());
+            rankingReady(defaults, snapshot(List.of(recipe(r1, CAKE, DifficultyEnum.EASY, Map.of(flour, "Bột mì"))), List.of()));
+            allPublished();
+        }
+
+        // UTCID05
+        @Test
+        void ingredientInAPublishedRecipe_shouldReloadTheCatalogAndRerank() {
+            listReadyWithFlourRecipe();
+            String before = service.recommend(userId, 3).recommId();
+            when(dataLoader.loadCatalog()).thenReturn(List.of(recipe(r1, CAKE)));
+
+            service.onDataChanged(new RecommendationDataChangedEvent(flour));
+
+            assertThat(service.recommend(userId, 3).recommId()).isNotEqualTo(before);
+            verify(dataLoader, times(1)).loadCatalog();
+        }
+
+        // UTCID06
+        @Test
+        void ingredientInNoPublishedRecipe_shouldKeepEveryCache() {
+            listReadyWithFlourRecipe();
+            String before = service.recommend(userId, 3).recommId();
+
+            service.onDataChanged(new RecommendationDataChangedEvent(matcha));
+
+            // Checked against the cached catalog: no database read, the same list is served.
+            assertThat(service.recommend(userId, 3).recommId()).isEqualTo(before);
+            verify(dataLoader, times(1)).loadSnapshot();
+            verify(dataLoader, never()).loadCatalog();
+        }
+
+        // UTCID07
+        @Test
+        void ingredientEventWithNothingCached_shouldLoadOnceOnTheNextRequest() {
+            listReadyWithFlourRecipe();
+
+            service.onDataChanged(new RecommendationDataChangedEvent(matcha));
+            service.recommend(userId, 3);
+
+            verify(dataLoader, times(1)).loadSnapshot();
+            verify(dataLoader, never()).loadCatalog();
+        }
+
+        // UTCID08
+        @Test
+        void clearAllAfterAnEdit_shouldReloadEverything() {
+            when(dataLoader.loadSnapshot()).thenReturn(snapshot(List.of(recipe(r1, CAKE)), List.of()));
+            service.currentSnapshot();
+            service.onDataChanged(new RecommendationDataChangedEvent());
+
+            service.clearAll();
+            service.currentSnapshot();
+
+            verify(dataLoader, times(2)).loadSnapshot();
+            verify(dataLoader, never()).loadCatalog();
         }
     }
 

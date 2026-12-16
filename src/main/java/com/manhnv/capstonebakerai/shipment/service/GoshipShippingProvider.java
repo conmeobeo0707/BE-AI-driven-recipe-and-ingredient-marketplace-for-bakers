@@ -48,7 +48,7 @@ public class GoshipShippingProvider implements ShippingProvider {
     private GoshipCreateResponse send(Order order, String rateId, BigDecimal cod, int weightGram) {
         return client.createShipment(rateId, order.getReceiverName(), order.getReceiverPhone(),
                 order.getAddressDetail(), order.getProvinceCode(), order.getDistrictCode(), order.getWardCode(),
-                weightGram, cod, order.getProductsPrice(), order.getNote());
+                weightGram, cod, order.isReplacement() ? order.getDeclaredValue() : order.getProductsPrice(), order.getNote());
     }
 
     @Override

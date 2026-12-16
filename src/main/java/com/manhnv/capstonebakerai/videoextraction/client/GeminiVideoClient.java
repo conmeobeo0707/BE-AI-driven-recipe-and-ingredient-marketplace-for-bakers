@@ -11,6 +11,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -40,7 +41,10 @@ public class GeminiVideoClient {
             .followRedirects(HttpClient.Redirect.NORMAL)
             .build();
 
-    public RawExtractedRecipe extractRecipe(byte[] video, String mimeType, String prompt) {
+    /**
+     * Streams the video to Gemini and extracts the recipe. The caller owns the stream and must close it.
+     */
+    public RawExtractedRecipe extractRecipe(R2SourceStream video, String mimeType, String prompt) {
         GeminiFile file = null;
         try {
             file = upload(video, mimeType);
@@ -57,7 +61,12 @@ public class GeminiVideoClient {
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             throw new AppException(RecipeVideoExtractionErrorCode.AI_UNAVAILABLE);
-        } catch (IOException exception) {
+        } catch (IOException | UncheckedIOException exception) {
+            if (video.failed() || readingSourceFailed(exception)) {
+                log.warn("Could not read the video from storage while uploading to Gemini ({} of {} bytes): {}",
+                        video.bytesRead(), video.contentLength(), exception.getMessage());
+                throw new AppException(RecipeVideoExtractionErrorCode.VIDEO_NOT_READABLE);
+            }
             log.warn("Gemini recipe extraction connection failed: {}", exception.getMessage());
             throw new AppException(RecipeVideoExtractionErrorCode.AI_UNAVAILABLE);
         } catch (JacksonException exception) {
@@ -70,11 +79,22 @@ public class GeminiVideoClient {
         }
     }
 
-    private GeminiFile upload(byte[] video, String mimeType) throws IOException, InterruptedException {
+    // HttpClient may wrap the stream's exception in other exceptions, so the whole cause chain is checked.
+    private static boolean readingSourceFailed(Throwable exception) {
+        for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+            if (cause instanceof SourceReadException) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private GeminiFile upload(R2SourceStream video, String mimeType) throws IOException, InterruptedException {
+        long contentLength = video.contentLength();
         HttpRequest start = baseRequest(URI.create(BASE_URL + "/upload/v1beta/files"), Duration.ofSeconds(30))
                 .header("X-Goog-Upload-Protocol", "resumable")
                 .header("X-Goog-Upload-Command", "start")
-                .header("X-Goog-Upload-Header-Content-Length", String.valueOf(video.length))
+                .header("X-Goog-Upload-Header-Content-Length", String.valueOf(contentLength))
                 .header("X-Goog-Upload-Header-Content-Type", mimeType)
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(
@@ -88,14 +108,23 @@ public class GeminiVideoClient {
                     return new AppException(RecipeVideoExtractionErrorCode.AI_UNAVAILABLE);
                 });
 
-        HttpRequest upload = baseRequest(URI.create(uploadUrl), Duration.ofMinutes(3))
+        HttpRequest upload = baseRequest(URI.create(uploadUrl), Duration.ofMinutes(5))
                 .header("X-Goog-Upload-Offset", "0")
                 .header("X-Goog-Upload-Command", "upload, finalize")
-                .POST(HttpRequest.BodyPublishers.ofByteArray(video))
+                // fromPublisher with a length sends Content-Length, which the resumable upload needs.
+                .POST(HttpRequest.BodyPublishers.fromPublisher(
+                        HttpRequest.BodyPublishers.ofInputStream(() -> video), contentLength))
                 .build();
         HttpResponse<String> uploadResponse = httpClient.send(upload, HttpResponse.BodyHandlers.ofString());
         ensureSuccess(uploadResponse, "upload");
         FileEnvelope envelope = objectMapper.readValue(uploadResponse.body(), FileEnvelope.class);
+        if (video.bytesRead() < contentLength) {
+            if (envelope != null && envelope.file() != null && envelope.file().name() != null) {
+                deleteQuietly(envelope.file().name());
+            }
+            throw new SourceReadException("Upload finished after reading only "
+                    + video.bytesRead() + " of " + contentLength + " bytes from storage");
+        }
         if (envelope == null || envelope.file() == null || envelope.file().name() == null) {
             log.warn("Gemini upload returned no file");
             throw new AppException(RecipeVideoExtractionErrorCode.AI_UNAVAILABLE);
@@ -151,7 +180,8 @@ public class GeminiVideoClient {
                     log.warn("Gemini model {} attempt {}/{} failed with HTTP {}",
                             model, attempt, attemptsPerModel, exception.status);
                     boolean moreAttempts = attempt < attemptsPerModel;
-                    if (moreAttempts && exception.status != 429 && exception.status != 404) {
+                    if (moreAttempts && exception.status != 429 && exception.status != 404
+                            && exception.status != 400) {
                         Thread.sleep(properties.getRetryBackoff().multipliedBy(attempt).toMillis());
                     } else {
                         break;
@@ -178,7 +208,7 @@ public class GeminiVideoClient {
                         "responseMimeType", "application/json",
                         "responseSchema", RecipeExtractionPrompt.responseSchema(),
                         "mediaResolution", "MEDIA_RESOLUTION_LOW",
-                        "maxOutputTokens", 32768));
+                        "maxOutputTokens", properties.getMaxOutputTokens()));
 
         HttpRequest request = baseRequest(
                 URI.create(BASE_URL + "/v1beta/models/" + model + ":generateContent"),
@@ -190,6 +220,11 @@ public class GeminiVideoClient {
         if (response.statusCode() == 404) {
             log.warn("Gemini model {} is not available: {}", model, truncate(response.body()));
             throw new RetryableStatusException(404);
+        }
+        if (response.statusCode() == 400) {
+            // For example a model that does not accept this maxOutputTokens; another model may.
+            log.warn("Gemini model {} rejected the request: {}", model, truncate(response.body()));
+            throw new RetryableStatusException(400);
         }
         ensureSuccess(response, "generateContent");
 

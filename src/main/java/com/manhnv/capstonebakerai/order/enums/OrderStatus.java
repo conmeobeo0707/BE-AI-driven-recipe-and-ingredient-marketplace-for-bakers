@@ -11,6 +11,7 @@ public enum OrderStatus {
     READY_TO_SHIP,
     SHIPPING,
     DELIVERED,
+    RETURNED,
     CANCELLED;
 
     private static final Map<OrderStatus, Set<OrderStatus>> TRANSITIONS = new EnumMap<>(OrderStatus.class);
@@ -20,8 +21,10 @@ public enum OrderStatus {
         TRANSITIONS.put(PENDING, Set.of(CONFIRMED, CANCELLED));
         TRANSITIONS.put(CONFIRMED, Set.of(READY_TO_SHIP, CANCELLED));
         TRANSITIONS.put(READY_TO_SHIP, Set.of(SHIPPING, CANCELLED));
-        TRANSITIONS.put(SHIPPING, Set.of(DELIVERED));
+        TRANSITIONS.put(SHIPPING, Set.of(DELIVERED, RETURNED));
         TRANSITIONS.put(DELIVERED, Set.of());
+        TRANSITIONS.put(RETURNED, Set.of());
+
         TRANSITIONS.put(CANCELLED, Set.of());
     }
 

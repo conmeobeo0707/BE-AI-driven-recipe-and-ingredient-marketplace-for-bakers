@@ -1,7 +1,7 @@
 package com.manhnv.capstonebakerai.recipe.dto.response;
 
 import io.swagger.v3.oas.annotations.media.Schema;
-import com.manhnv.capstonebakerai.recipe.enums.CatalogStatus;
+import com.manhnv.capstonebakerai.catalog.enums.CatalogStatus;
 import lombok.*;
 
 import java.math.BigDecimal;

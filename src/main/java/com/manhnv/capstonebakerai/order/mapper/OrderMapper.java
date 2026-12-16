@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.order.mapper;
 
+import com.manhnv.capstonebakerai.common.helper.VnTime;
 import com.manhnv.capstonebakerai.order.dto.response.*;
 import com.manhnv.capstonebakerai.order.entity.Order;
 import com.manhnv.capstonebakerai.order.entity.OrderHistory;
@@ -7,7 +8,7 @@ import com.manhnv.capstonebakerai.order.entity.OrderItem;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
-@Mapper(componentModel = "spring")
+@Mapper(componentModel = "spring", uses = VnTime.class)
 public interface OrderMapper {
 
     OrderItemResponse toItemResponse(OrderItem item);

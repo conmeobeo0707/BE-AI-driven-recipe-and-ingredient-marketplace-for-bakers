@@ -102,7 +102,8 @@ public class SecurityConfig {
                                 "/api/v1/notifications/**"
                         ).permitAll()
                         .requestMatchers(
-                                "/api/v1/payos/webhook"
+                                "/api/v1/payos/webhook",
+                                "/api/v1/webhooks/goship"
                         ).permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/media/videos/webhook").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/recipe-comments", "/api/v1/recipe-comments/**").permitAll()
@@ -132,6 +133,12 @@ public class SecurityConfig {
                                 "/api/v1/admin/dashboard",
                                 "/api/v1/admin/dashboard/**"
                         ).hasRole("ADMIN")
+                        .requestMatchers("/api/v1/staff/dashboard/**")
+                        .hasAnyRole("STAFF", "MANAGER")
+                        .requestMatchers("/api/v1/staff/reports/top-products", "/api/v1/staff/reports/inventory-health")
+                        .hasRole("MANAGER")
+                        .requestMatchers("/api/v1/recipes/dashboard/**")
+                        .hasAnyRole("ADMIN", "MANAGER", "BAKER_STAFF")
                         .requestMatchers(HttpMethod.POST, "/api/products/low-stock/alerts")
                         .hasAnyRole("MANAGER", "STAFF")
                         .requestMatchers("/api/v1/staff/request-quotes", "/api/v1/staff/request-quotes/**")
@@ -197,6 +204,14 @@ public class SecurityConfig {
                                 HttpMethod.GET, "/api/v1/hobbies"
                         )
                         .hasAnyRole("CUSTOMER", "ADMIN")
+                        .requestMatchers(
+                                "/api/v1/admin/allergens",
+                                "/api/v1/admin/allergens/**"
+                        ).hasRole("ADMIN")
+                        .requestMatchers(
+                                HttpMethod.GET, "/api/v1/allergens"
+                        )
+                        .authenticated()
                         .requestMatchers(
                                 "/api/v1/admin/recipes/video-extractions",
                                 "/api/v1/admin/recipes/video-extractions/**"

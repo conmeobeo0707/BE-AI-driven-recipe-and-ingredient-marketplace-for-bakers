@@ -2,9 +2,9 @@ package com.manhnv.capstonebakerai.recipe.mapper;
 
 import com.manhnv.capstonebakerai.recipe.dto.request.RecipeIngredientRequest;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeIngredientResponse;
-import com.manhnv.capstonebakerai.recipe.entity.Ingredient;
+import com.manhnv.capstonebakerai.catalog.entity.Ingredient;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeIngredient;
-import com.manhnv.capstonebakerai.recipe.unit.entity.MeasurementUnit;
+import com.manhnv.capstonebakerai.catalog.entity.MeasurementUnit;
 
 public class RecipeIngredientMapper {
 

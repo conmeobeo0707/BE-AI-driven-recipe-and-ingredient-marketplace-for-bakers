@@ -54,7 +54,7 @@ public class AdminAccountController {
     }
 
     @PutMapping("/{id}")
-    @Operation(summary = "Cập nhật thông tin nhân viên", description = "Thay fullName, role, phone, address, dateOfBirth và gender. fullName và role bắt buộc; các field còn lại có thể null hoặc bỏ khỏi body để xóa. Chỉ hỗ trợ STAFF, MANAGER, BAKER_STAFF. Đổi role sẽ thu hồi các phiên refresh token đang hoạt động.")
+    @Operation(summary = "Cập nhật thông tin nhân viên", description = "Thay fullName, role và phone. fullName và role bắt buộc; phone null hoặc bỏ khỏi body thì bị xóa. address, dateOfBirth, gender do nhân viên tự cập nhật trong hồ sơ nên API này không thay đổi chúng (nếu gửi lên cũng bị bỏ qua). Chỉ hỗ trợ STAFF, MANAGER, BAKER_STAFF. Đổi role sẽ thu hồi các phiên refresh token đang hoạt động.")
     public ApiResponse<StaffAccountResponse> update(@Parameter(description = "UUID tài khoản", required = true) @PathVariable("id") UUID id, @Valid @RequestBody UpdateStaffAccountRequest request) {
         return ApiResponse.success(adminAccountService.update(id, request));
     }

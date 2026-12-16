@@ -5,7 +5,7 @@ import com.manhnv.capstonebakerai.common.exception.CommonErrorCode;
 import com.manhnv.capstonebakerai.common.exception.ErrorCode;
 import com.manhnv.capstonebakerai.customer.entity.Customer;
 import com.manhnv.capstonebakerai.customer.repository.CustomerRepository;
-import com.manhnv.capstonebakerai.recipe.dto.response.PageResponse;
+import com.manhnv.capstonebakerai.common.response.PageResponse;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeInteractionResponse;
 import com.manhnv.capstonebakerai.recipe.entity.Recipe;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeInteraction;

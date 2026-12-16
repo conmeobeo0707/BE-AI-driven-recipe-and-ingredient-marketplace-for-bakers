@@ -2,11 +2,13 @@ package com.manhnv.capstonebakerai.recipe.helper;
 
 import com.manhnv.capstonebakerai.media.entity.Media;
 import com.manhnv.capstonebakerai.recipe.entity.Recipe;
+import com.manhnv.capstonebakerai.recipe.event.RecipeDeletingEvent;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeImageRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeStepImageRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -26,7 +28,6 @@ public class RecipeDeletionHelper {
             "delete from RecipeStepTool x where x.recipeStep.id in " + STEP_IDS,
             "delete from RecipeStepImage x where x.recipeStep.id in " + STEP_IDS,
             "delete from RecipeStep x where x.recipe.id = :recipeId",
-            "delete from RecipeExtractionDiscrepancy x where x.recipe.id = :recipeId",
             "delete from RecipeIngredient x where x.recipe.id = :recipeId",
             "delete from RecipeTool x where x.recipe.id = :recipeId",
             "delete from RecipeImage x where x.recipe.id = :recipeId",
@@ -35,13 +36,13 @@ public class RecipeDeletionHelper {
             "delete from RecipeRating x where x.recipe.id = :recipeId",
             "delete from RecipeBookmark x where x.recipe.id = :recipeId",
             "delete from RecipeInteraction x where x.recipe.id = :recipeId",
-            "delete from RecipeVideoRender x where x.recipeId = :recipeId",
             "delete from Recipe x where x.id = :recipeId"
     );
 
     private final RecipeImageRepository recipeImageRepository;
     private final RecipeStepImageRepository recipeStepImageRepository;
     private final RecipeMediaHelper mediaHelper;
+    private final ApplicationEventPublisher eventPublisher;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -58,6 +59,8 @@ public class RecipeDeletionHelper {
         mediaHelper.detachMedia(medias);
         entityManager.flush();
 
+        // Other modules delete their rows that reference this recipe (synchronous, same transaction).
+        eventPublisher.publishEvent(new RecipeDeletingEvent(recipeId));
         for (String statement : DELETE_STATEMENTS) {
             entityManager.createQuery(statement)
                     .setParameter("recipeId", recipeId)

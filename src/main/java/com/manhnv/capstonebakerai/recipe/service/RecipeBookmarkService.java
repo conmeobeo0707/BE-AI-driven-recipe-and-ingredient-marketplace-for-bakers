@@ -1,7 +1,7 @@
 package com.manhnv.capstonebakerai.recipe.service;
 
 import com.manhnv.capstonebakerai.recipe.dto.request.RecipeBookmarkRequest;
-import com.manhnv.capstonebakerai.recipe.dto.response.PageResponse;
+import com.manhnv.capstonebakerai.common.response.PageResponse;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeBookmarkResponse;
 import org.springframework.data.domain.Pageable;
 

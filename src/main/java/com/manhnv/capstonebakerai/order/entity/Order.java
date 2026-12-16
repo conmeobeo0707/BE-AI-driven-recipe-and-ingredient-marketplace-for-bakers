@@ -2,6 +2,7 @@ package com.manhnv.capstonebakerai.order.entity;
 
 import com.manhnv.capstonebakerai.customer.entity.Customer;
 import com.manhnv.capstonebakerai.order.enums.OrderStatus;
+import com.manhnv.capstonebakerai.order.enums.OrderType;
 import com.manhnv.capstonebakerai.order.enums.PaymentMethod;
 import jakarta.persistence.*;
 import lombok.*;
@@ -130,6 +131,16 @@ public class Order {
     @Column(name = "shipping_service", length = 100)
     private String shippingService;
 
+    @Builder.Default @Enumerated(EnumType.STRING)
+    @Column(name = "order_type", nullable = false, columnDefinition = "varchar(20) default 'NORMAL'")
+    private OrderType type = OrderType.NORMAL;
+    @Builder.Default
+    @Column(nullable = false, columnDefinition = "boolean default true")
+    private boolean stockDeducted = true;
+    private UUID originalOrderId;
+    private BigDecimal shopShippingCost;
+    private BigDecimal declaredValue;
+
     @Column(name = "cancelled_at")
     private LocalDateTime cancelledAt;
 
@@ -147,6 +158,8 @@ public class Order {
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
 
+
+    public boolean isReplacement() { return type == OrderType.REPLACEMENT; }
 
     /** Tính lại các khoản tiền từ productsPrice, discountPercent, shippingFee. */
     public void recalculateTotals() {

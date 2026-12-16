@@ -35,7 +35,7 @@ public class RecipeStepIngredient {
     @EqualsAndHashCode.Exclude
     private RecipeIngredient recipeIngredient;
 
-    @Column(name = "quantity", precision = 10, scale = 2)
+    @Column(name = "quantity", precision = 12, scale = 3)
     private BigDecimal quantity;
 
     @Column(name = "note", columnDefinition = "TEXT")

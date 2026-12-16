@@ -42,11 +42,13 @@ public interface RecipeVideoExtractionJobRepository extends JpaRepository<Recipe
             update RecipeVideoExtractionJob j
             set j.status = com.manhnv.capstonebakerai.videoextraction.enums.RecipeVideoExtractionJobStatus.SUCCEEDED,
                 j.recipeId = :recipeId,
+                j.sourceStats = :sourceStats,
                 j.finishedAt = :now
             where j.id = :id
               and j.status = com.manhnv.capstonebakerai.videoextraction.enums.RecipeVideoExtractionJobStatus.PROCESSING
             """)
-    int markSucceeded(@Param("id") UUID id, @Param("recipeId") UUID recipeId, @Param("now") LocalDateTime now);
+    int markSucceeded(@Param("id") UUID id, @Param("recipeId") UUID recipeId,
+                      @Param("sourceStats") String sourceStats, @Param("now") LocalDateTime now);
 
     @Transactional
     @Modifying(flushAutomatically = true, clearAutomatically = true)

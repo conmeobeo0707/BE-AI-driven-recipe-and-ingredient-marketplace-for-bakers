@@ -1,6 +1,7 @@
 package com.manhnv.capstonebakerai.recipe.entity;
 
-import com.manhnv.capstonebakerai.recipe.unit.entity.MeasurementUnit;
+import com.manhnv.capstonebakerai.catalog.entity.Ingredient;
+import com.manhnv.capstonebakerai.catalog.entity.MeasurementUnit;
 import jakarta.persistence.*;
 import lombok.*;
 import java.math.BigDecimal;
@@ -26,7 +27,7 @@ public class RecipeIngredient {
     @JoinColumn(name = "ingredient_id", nullable = false)
     private Ingredient ingredient;
 
-    @Column(name = "quantity", precision = 10, scale = 2)
+    @Column(name = "quantity", precision = 12, scale = 3)
     private BigDecimal quantity;
 
     @ManyToOne(fetch = FetchType.LAZY)

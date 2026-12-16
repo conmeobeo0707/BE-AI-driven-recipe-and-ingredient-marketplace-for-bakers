@@ -11,17 +11,17 @@ import com.manhnv.capstonebakerai.recipe.dto.request.RecipeStepRequest;
 import com.manhnv.capstonebakerai.recipe.dto.request.RecipeStepUpdateRequest;
 import com.manhnv.capstonebakerai.recipe.dto.request.StepIngredientEmbeddedRequest;
 import com.manhnv.capstonebakerai.recipe.dto.request.StepToolEmbeddedRequest;
-import com.manhnv.capstonebakerai.recipe.dto.response.PageResponse;
+import com.manhnv.capstonebakerai.common.response.PageResponse;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeStepResponse;
-import com.manhnv.capstonebakerai.recipe.entity.Ingredient;
+import com.manhnv.capstonebakerai.catalog.entity.Ingredient;
 import com.manhnv.capstonebakerai.recipe.entity.Recipe;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeIngredient;
-import com.manhnv.capstonebakerai.recipe.unit.entity.MeasurementUnit;
+import com.manhnv.capstonebakerai.catalog.entity.MeasurementUnit;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeStep;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeStepImage;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeStepIngredient;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeTool;
-import com.manhnv.capstonebakerai.recipe.entity.Tool;
+import com.manhnv.capstonebakerai.catalog.entity.Tool;
 import com.manhnv.capstonebakerai.recipe.enums.RecipeStepType;
 import com.manhnv.capstonebakerai.recipe.exception.RecipeErrorCode;
 import com.manhnv.capstonebakerai.recipe.helper.RecipeMediaHelper;
@@ -123,6 +123,7 @@ class RecipeStepServiceImplUnitTest {
             return found;
         });
         TestAuth.beginTx();
+        TestAuth.login(UUID.randomUUID(), "ROLE_BAKER_STAFF");
     }
 
     @AfterEach
@@ -181,6 +182,48 @@ class RecipeStepServiceImplUnitTest {
         List<RecipeStep> content = new ArrayList<>();
         for (int i = 1; i <= count; i++) content.add(step(i, RecipeStepType.COOKING, 5));
         return new PageImpl<>(content, pageable, count);
+    }
+
+    @Test
+    void Steps_PersonalRecipe_AreLocked() {
+        threeSteps();
+        recipe.setRecipeStatus(com.manhnv.capstonebakerai.recipe.enums.RecipeStatus.PERSONAL);
+        assertCode(() -> service.createRecipeStep(create(4, RecipeStepType.COOKING, 5).build()),
+                RecipeErrorCode.RECIPE_ACCESS_DENIED);
+        assertCode(() -> service.deleteRecipeStep(s3.getId()), RecipeErrorCode.RECIPE_ACCESS_DENIED);
+        verify(stepRepository, never()).delete(any());
+    }
+
+    @Test
+    void ReadSteps_CustomerAndGuest_OnlyPublishedRecipes() {
+        threeSteps();
+        when(stepRepository.findByRecipe_Id(eq(recipe.getId()), any())).thenReturn(page(3));
+        when(stepRepository.findByRecipe_RecipeStatus(eq(com.manhnv.capstonebakerai.recipe.enums.RecipeStatus.PUBLISHED), any()))
+                .thenReturn(page(1));
+        for (Runnable asCaller : List.<Runnable>of(() -> TestAuth.login(UUID.randomUUID(), "ROLE_CUSTOMER"), TestAuth::anonymous)) {
+            asCaller.run();
+            for (var status : List.of(com.manhnv.capstonebakerai.recipe.enums.RecipeStatus.DRAFT,
+                    com.manhnv.capstonebakerai.recipe.enums.RecipeStatus.HIDDEN,
+                    com.manhnv.capstonebakerai.recipe.enums.RecipeStatus.PERSONAL)) {
+                recipe.setRecipeStatus(status);
+                assertCode(() -> service.getRecipeStepById(s1.getId()), RecipeErrorCode.RECIPE_NOT_PUBLISHED);
+                assertCode(() -> service.getByRecipeId(recipe.getId(), null, pageable), RecipeErrorCode.RECIPE_NOT_PUBLISHED);
+            }
+            recipe.setRecipeStatus(com.manhnv.capstonebakerai.recipe.enums.RecipeStatus.PUBLISHED);
+            assertThat(service.getRecipeStepById(s1.getId())).isNotNull();
+            assertThat(service.getByRecipeId(recipe.getId(), null, pageable).getContent()).hasSize(3);
+            assertThat(service.getAllRecipeSteps(null, pageable).getContent()).hasSize(1);
+        }
+        verify(stepRepository, never()).findAll(any(Pageable.class));
+    }
+
+    @Test
+    void ReadSteps_Staff_SeeEveryStatus() {
+        threeSteps();
+        recipe.setRecipeStatus(com.manhnv.capstonebakerai.recipe.enums.RecipeStatus.DRAFT);
+        when(stepRepository.findByRecipe_Id(eq(recipe.getId()), any())).thenReturn(page(3));
+        assertThat(service.getRecipeStepById(s1.getId())).isNotNull();
+        assertThat(service.getByRecipeId(recipe.getId(), null, pageable).getContent()).hasSize(3);
     }
 
     @Test
@@ -333,7 +376,7 @@ class RecipeStepServiceImplUnitTest {
     void CreateRecipeStep_UTCID11() {
         twoSteps();
         assertThatThrownBy(() -> service.createRecipeStep(create(3, RecipeStepType.COOKING, 15).imageIds(List.of(UUID.randomUUID())).build()))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageStartingWith("Media not found");
+                .isInstanceOf(AppException.class).hasMessageStartingWith("Media not found");
         verify(stepRepository, never()).save(any());
     }
 
@@ -417,7 +460,7 @@ class RecipeStepServiceImplUnitTest {
         RecipeStepUpdateRequest.RecipeStepUpdateRequestBuilder builder = update(2);
         Media m2 = media(MediaStatus.TEMP);
         assertThatThrownBy(() -> service.updateRecipeStep(s2.getId(), builder.imageIds(List.of(m2.getId(), m2.getId())).build()))
-                .isInstanceOf(IllegalArgumentException.class).hasMessage("Media IDs cannot contain duplicates");
+                .isInstanceOf(AppException.class).hasMessage("Media IDs cannot contain duplicates");
         verify(stepRepository, never()).save(any());
     }
 

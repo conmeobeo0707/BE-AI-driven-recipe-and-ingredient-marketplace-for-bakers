@@ -1,10 +1,13 @@
 
 package com.manhnv.capstonebakerai.media.service.impl;
 
+import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.media.dto.response.MediaResponse;
 import com.manhnv.capstonebakerai.media.entity.Media;
+import com.manhnv.capstonebakerai.media.mapper.MediaMapper;
 import com.manhnv.capstonebakerai.media.enums.MediaStatus;
 import com.manhnv.capstonebakerai.media.enums.MediaType;
+import com.manhnv.capstonebakerai.media.exception.MediaErrorCode;
 import com.manhnv.capstonebakerai.media.service.MediaCleanupService;
 import com.manhnv.capstonebakerai.media.enums.R2BucketType;
 import com.manhnv.capstonebakerai.media.repository.MediaRepository;
@@ -13,7 +16,6 @@ import com.manhnv.capstonebakerai.media.service.R2StorageService;
 import com.manhnv.capstonebakerai.common.security.SecurityUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -22,9 +24,11 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
-import org.springframework.web.server.ResponseStatusException;
+import software.amazon.awssdk.http.ContentStreamProvider;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -40,8 +44,11 @@ public class MediaServiceImpl implements MediaService {
 
     private static final int MAX_IMAGE_COUNT = 10;
 
+    // The image and video signatures checked below all sit within the first 12 bytes.
+    private static final int HEADER_BYTES = 12;
+
     private static final long MAX_IMAGE_SIZE = 5L * 1024 * 1024;
-    private static final long MAX_VIDEO_SIZE = 50L * 1024 * 1024;
+    private static final long MAX_VIDEO_SIZE = 100L * 1024 * 1024;
 
     private static final long MAX_IMAGE_TOTAL_SIZE = 25L * 1024 * 1024;
 
@@ -89,13 +96,13 @@ public class MediaServiceImpl implements MediaService {
     @Override
     public MediaResponse deleteMedia(UUID id) {
         Media media = mediaRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Media not found: " + id));
+                .orElseThrow(() -> new AppException(MediaErrorCode.MEDIA_NOT_FOUND));
         if (!canDeleteAnyMedia() && !SecurityUtils.getCurrentUserId().equals(media.getUploadedBy())) {
             throw new AccessDeniedException("Only the uploader can delete this media");
         }
         if (media.getStatus() == MediaStatus.ATTACHED
                 || (media.getUrl() != null && mediaRepository.isReferencedByProduct(media.getUrl()))) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Cannot delete media that is in use");
+            throw new AppException(MediaErrorCode.MEDIA_IN_USE);
         }
 
         media.setStatus(MediaStatus.DELETING);
@@ -107,12 +114,7 @@ public class MediaServiceImpl implements MediaService {
             log.warn("Chưa xóa được media {}; scheduler 3h sáng sẽ retry", id, e);
         }
 
-        return MediaResponse.builder()
-                .id(media.getId())
-                .url(media.getUrl())
-                .type(media.getType())
-                .status(MediaStatus.DELETING)
-                .build();
+        return MediaMapper.toDTO(media, MediaStatus.DELETING);
     }
 
     private static boolean canDeleteAnyMedia() {
@@ -125,17 +127,14 @@ public class MediaServiceImpl implements MediaService {
         List<PreparedFile> preparedFiles = new ArrayList<>();
         for (MultipartFile file : files) {
             try {
-                byte[] content = file.getBytes();
-                validateActualSize(content, MAX_IMAGE_SIZE);
+                long size = file.getSize();
+                validateActualSize(size, MAX_IMAGE_SIZE);
 
-                DetectedFile detected = detectImage(content);
-                preparedFiles.add(new PreparedFile(content, detected));
+                DetectedFile detected = detectImage(readHeader(file));
+                preparedFiles.add(new PreparedFile(file, size, detected));
             } catch (IOException exception) {
-                throw new IllegalArgumentException(
-                        "Could not read image file: "
-                                + file.getOriginalFilename(),
-                        exception
-                );
+                log.warn("Could not read file {}", file.getOriginalFilename(), exception);
+                throw new AppException(MediaErrorCode.FILE_READ_FAILED);
             }
         }
         return preparedFiles;
@@ -145,20 +144,17 @@ public class MediaServiceImpl implements MediaService {
         List<PreparedFile> preparedFiles = new ArrayList<>();
         for (MultipartFile file : files) {
             try {
-                byte[] content = file.getBytes();
-                validateActualSize(content, MAX_VIDEO_SIZE);
+                long size = file.getSize();
+                validateActualSize(size, MAX_VIDEO_SIZE);
                 DetectedFile detected = detectVideo(
-                        content,
+                        readHeader(file),
                         file.getContentType(),
                         file.getOriginalFilename()
                 );
-                preparedFiles.add(new PreparedFile(content, detected));
+                preparedFiles.add(new PreparedFile(file, size, detected));
             } catch (IOException exception) {
-                throw new IllegalArgumentException(
-                        "Could not read video file: "
-                                + file.getOriginalFilename(),
-                        exception
-                );
+                log.warn("Could not read video file {}", file.getOriginalFilename(), exception);
+                throw new AppException(MediaErrorCode.FILE_READ_FAILED);
             }
         }
         return preparedFiles;
@@ -185,8 +181,7 @@ public class MediaServiceImpl implements MediaService {
             List<MediaResponse> responses = new ArrayList<>();
             for (PreparedFile file : files) {
                 responses.add(upload(
-                        file.content(),
-                        file.detected(),
+                        file,
                         mediaType,
                         directory,
                         uploadedKeys,
@@ -202,16 +197,20 @@ public class MediaServiceImpl implements MediaService {
         }
     }
 
-    private MediaResponse upload(byte[] content, DetectedFile detected, MediaType mediaType, String directory,
+    private MediaResponse upload(PreparedFile file, MediaType mediaType, String directory,
                                  List<String> uploadedKeys, UUID uploaderId) {
+        DetectedFile detected = file.detected();
         String key = "media/" + directory + "/"
                 + UUID.randomUUID() + "."
                 + detected.extension();
         uploadedKeys.add(key);
+        // A new stream per SDK attempt keeps the SDK's retries working; the previous one is closed on retry
+        // and the SDK closes the last one.
         storageService.upload(
                 R2BucketType.PUBLIC,
                 key,
-                content,
+                ContentStreamProvider.fromInputStreamSupplier(() -> openContent(file.source())),
+                file.size(),
                 detected.contentType()
         );
         String url = storageService.publicUrl(key);
@@ -224,12 +223,7 @@ public class MediaServiceImpl implements MediaService {
                         .uploadedBy(uploaderId)
                         .build()
         );
-        return MediaResponse.builder()
-                .id(media.getId())
-                .url(media.getUrl())
-                .type(media.getType())
-                .status(media.getStatus())
-                .build();
+        return MediaMapper.toDTO(media);
     }
 
     private void cleanupUploadedFiles(List<String> objectKeys) {
@@ -248,47 +242,49 @@ public class MediaServiceImpl implements MediaService {
 
     private void requireFiles(List<MultipartFile> files, int maxCount, long maxFileSize, long maxTotalSize) {
         if (files == null || files.isEmpty()) {
-            throw new IllegalArgumentException(
-                    "Files are required and cannot be empty"
-            );
+            throw new AppException(MediaErrorCode.FILE_REQUIRED);
         }
         if (files.size() > maxCount) {
-            throw new IllegalArgumentException(
-                    "Too many files. Maximum allowed: " + maxCount
-            );
+            throw new AppException(MediaErrorCode.TOO_MANY_FILES);
         }
         long totalSize = 0;
 
         for (MultipartFile file : files) {
             if (file == null || file.isEmpty()) {
-                throw new IllegalArgumentException(
-                        "One or more files are required and cannot be empty"
-                );
+                throw new AppException(MediaErrorCode.FILE_REQUIRED);
             }
 
             long size = file.getSize();
             if (size > maxFileSize) {
-                throw new IllegalArgumentException(
-                        "File exceeds the maximum allowed size of "
-                                + maxFileSize + " bytes: "
-                                + file.getOriginalFilename()
-                );
+                throw new AppException(MediaErrorCode.FILE_TOO_LARGE);
             }
             if (size > maxTotalSize - totalSize) {
-                throw new IllegalArgumentException(
-                        "Total file size exceeds the maximum allowed size of "
-                                + maxTotalSize + " bytes"
-                );
+                throw new AppException(MediaErrorCode.TOTAL_SIZE_EXCEEDED);
             }
             totalSize += size;
         }
     }
 
-    private void validateActualSize(byte[] content, long maxFileSize) {
-        if (content.length == 0 || content.length > maxFileSize) {
-            throw new IllegalArgumentException(
-                    "Actual file content is empty or exceeds the size limit"
-            );
+    private static InputStream openContent(MultipartFile file) {
+        try {
+            return file.getInputStream();
+        } catch (IOException exception) {
+            throw new UncheckedIOException("Could not read uploaded file: " + file.getOriginalFilename(), exception);
+        }
+    }
+
+    private static byte[] readHeader(MultipartFile file) throws IOException {
+        try (InputStream in = file.getInputStream()) {
+            return in.readNBytes(HEADER_BYTES);
+        }
+    }
+
+    private void validateActualSize(long size, long maxFileSize) {
+        if (size <= 0) {
+            throw new AppException(MediaErrorCode.FILE_REQUIRED);
+        }
+        if (size > maxFileSize) {
+            throw new AppException(MediaErrorCode.FILE_TOO_LARGE);
         }
     }
 
@@ -311,9 +307,7 @@ public class MediaServiceImpl implements MediaService {
             return new DetectedFile("webp", "image/webp");
         }
 
-        throw new IllegalArgumentException(
-                "Only valid JPEG, PNG, and WebP images are supported"
-        );
+        throw new AppException(MediaErrorCode.INVALID_IMAGE_TYPE);
     }
 
     private DetectedFile detectVideo(byte[] bytes, String contentType, String filename) {
@@ -334,17 +328,13 @@ public class MediaServiceImpl implements MediaService {
                     && !mime.equals("video/mp4")
                     && !mime.equals("video/quicktime")
                     && !mime.equals("video/x-m4v")) {
-                throw new IllegalArgumentException(
-                        "Unsupported video format"
-                );
+                throw new AppException(MediaErrorCode.INVALID_VIDEO_TYPE);
             }
             return quickTime
                     ? new DetectedFile("mov", "video/quicktime")
                     : new DetectedFile("mp4", "video/mp4");
         }
-        throw new IllegalArgumentException(
-                "Only valid MP4, MOV, and WebM videos are supported"
-        );
+        throw new AppException(MediaErrorCode.INVALID_VIDEO_TYPE);
     }
 
     private boolean startsWith(byte[] bytes, int... signature) {
@@ -381,6 +371,6 @@ public class MediaServiceImpl implements MediaService {
     private record DetectedFile(String extension, String contentType) {
     }
 
-    private record PreparedFile(byte[] content, DetectedFile detected) {
+    private record PreparedFile(MultipartFile source, long size, DetectedFile detected) {
     }
 }

@@ -1,8 +1,10 @@
 package com.manhnv.capstonebakerai.identity.config;
 
+import com.manhnv.capstonebakerai.identity.security.ActiveUserJwtValidator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.*;
 
@@ -13,6 +15,9 @@ import java.util.Base64;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 
 /**
  * Unit test cases for JwtConfig (secret key, encoder and decoder beans).
@@ -74,7 +79,10 @@ public class JwtConfigTest {
         void setUp() {
             SecretKey key = jwtConfig.jwtSecretKey(base64OfLength(32, 'k'));
             encoder = jwtConfig.jwtEncoder(key);
-            decoder = jwtConfig.jwtDecoder(key, ISSUER);
+            // Account checks are covered by ActiveUserJwtValidatorTest.
+            ActiveUserJwtValidator activeUser = mock(ActiveUserJwtValidator.class);
+            lenient().when(activeUser.validate(any())).thenReturn(OAuth2TokenValidatorResult.success());
+            decoder = jwtConfig.jwtDecoder(key, ISSUER, activeUser);
         }
 
         /** Same header and claims as AuthenticationServiceImpl.issueTokenPair. */

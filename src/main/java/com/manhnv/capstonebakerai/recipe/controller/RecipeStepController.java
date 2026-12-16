@@ -3,7 +3,7 @@ package com.manhnv.capstonebakerai.recipe.controller;
 import com.manhnv.capstonebakerai.common.response.ApiResponse;
 import com.manhnv.capstonebakerai.recipe.dto.request.RecipeStepRequest;
 import com.manhnv.capstonebakerai.recipe.dto.request.RecipeStepUpdateRequest;
-import com.manhnv.capstonebakerai.recipe.dto.response.PageResponse;
+import com.manhnv.capstonebakerai.common.response.PageResponse;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeStepResponse;
 import com.manhnv.capstonebakerai.recipe.service.RecipeStepService;
 import io.swagger.v3.oas.annotations.Operation;

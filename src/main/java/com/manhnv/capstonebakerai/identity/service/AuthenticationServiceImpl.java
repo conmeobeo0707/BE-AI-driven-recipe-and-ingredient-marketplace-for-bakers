@@ -1,6 +1,7 @@
 package com.manhnv.capstonebakerai.identity.service;
 
 import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.common.exception.RetryLaterException;
 import com.manhnv.capstonebakerai.customer.entity.Customer;
 import com.manhnv.capstonebakerai.customer.repository.CustomerRepository;
 import com.manhnv.capstonebakerai.identity.dto.AuthenticationResult;
@@ -44,6 +45,11 @@ public class AuthenticationServiceImpl implements AuthenticationService{
 
     private final static SecureRandom SECURE_RANDOM = new SecureRandom();
 
+    /** Wrong logins allowed per email in {@link #LOGIN_FAILURE_WINDOW}; after that every login for the email waits. */
+    static final int LOGIN_MAX_FAILURES = 5;
+    static final Duration LOGIN_FAILURE_WINDOW = Duration.ofMinutes(15);
+    private static final String LOGIN_ACTION = "login";
+
     private final UserRepository userRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final PasswordEncoder passwordEncoder;
@@ -65,14 +71,21 @@ public class AuthenticationServiceImpl implements AuthenticationService{
     public AuthenticationResult login(LoginRequest request) {
         String email = request.email().trim().toLowerCase(Locale.ROOT);
 
+        // Checked before the password: while the email is locked a correct password is refused
+        // too, otherwise the lock would not slow down guessing (a right guess would still get in).
+        Duration wait = authRateLimiter.waitTimeForEmail(LOGIN_ACTION, email, LOGIN_MAX_FAILURES, LOGIN_FAILURE_WINDOW);
+        if (!wait.isZero()) {
+            throw new RetryLaterException(IdentityErrorCode.RATE_LIMIT_EXCEEDED, wait);
+        }
+
         User user = userRepository.findByEmailIgnoreCase(email).orElse(null);
         if (user == null) {
-            throw invalidCredentialsOrRateLimited(email);
+            throw failedLogin(email);
         }
 
         if (BcryptPasswordLimit.exceeds(request.password())
                 || !passwordEncoder.matches(request.password(), user.getPassword())) {
-            throw invalidCredentialsOrRateLimited(email);
+            throw failedLogin(email);
         }
         checkUserCanLogin(user);
         return issueTokenPair(user, null);
@@ -140,15 +153,9 @@ public class AuthenticationServiceImpl implements AuthenticationService{
         }
     }
 
-    private AppException invalidCredentialsOrRateLimited(String email) {
-        if (!authRateLimiter.consumeForEmail(
-                "login",
-                email,
-                5,
-                Duration.ofMinutes(15)
-        ).isConsumed()) {
-            return new AppException(IdentityErrorCode.RATE_LIMIT_EXCEEDED);
-        }
+    /** Counts a wrong login for the email; the next login waits once {@link #LOGIN_MAX_FAILURES} are used up. */
+    private AppException failedLogin(String email) {
+        authRateLimiter.consumeForEmail(LOGIN_ACTION, email, LOGIN_MAX_FAILURES, LOGIN_FAILURE_WINDOW);
         return new AppException(IdentityErrorCode.INVALID_CREDENTIALS);
     }
 

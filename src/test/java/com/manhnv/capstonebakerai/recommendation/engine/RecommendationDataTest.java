@@ -233,6 +233,23 @@ public class RecommendationDataTest {
         void cutoffBeforeEverything_shouldLeaveNoSignals() {
             assertThat(HISTORY.before(daysAgo(10)).signals()).isEmpty();
         }
+
+        // UTCID04
+        @Test
+        void allergens_shouldBeKept() {
+            CustomerData withAllergens = new CustomerData(CUSTOMER, null, Set.of(), HISTORY.signals(), Set.of(id(200)));
+
+            assertThat(withAllergens.before(daysAgo(2)).allergenIds()).containsExactly(id(200));
+        }
+
+        // UTCID05
+        @Test
+        void vegetarianDiet_shouldBeKept() {
+            CustomerData vegetarian = new CustomerData(CUSTOMER, null, Set.of(), HISTORY.signals(), Set.of(), true);
+
+            assertThat(vegetarian.before(daysAgo(2)).vegetarian()).isTrue();
+            assertThat(HISTORY.before(daysAgo(2)).vegetarian()).isFalse();
+        }
     }
 
     /** Sheet "BuildRecommendationSnapshot": Snapshot.of and customer. */
@@ -299,6 +316,85 @@ public class RecommendationDataTest {
             assertThat(snapshot.recipes()).isEmpty();
             assertThat(snapshot.customers()).isEmpty();
             assertThat(snapshot.recipesById()).isEmpty();
+        }
+
+        // UTCID06
+        @Test
+        void allergens_shouldBeAttachedToTheirCustomer() {
+            UUID milk = id(201);
+            Snapshot snapshot = Snapshot.of(recipes, List.of(view(an, id(10), daysAgo(1))), Map.of(), Map.of(),
+                    Map.of(an, Set.of(milk), cuong, Set.of(milk)), skillFit(), Map.of(), NOW);
+
+            assertThat(snapshot.customers()).containsOnlyKeys(an, cuong);
+            assertThat(snapshot.customer(an).allergenIds()).containsExactly(milk);
+            assertThat(snapshot.customer(cuong).allergenIds()).containsExactly(milk);
+            assertThat(snapshot.customer(binh).allergenIds()).isEmpty();
+        }
+
+        // UTCID07
+        @Test
+        void vegetarians_shouldBeMarkedAndJoinTheCustomers() {
+            Snapshot snapshot = Snapshot.of(recipes, List.of(view(an, id(10), daysAgo(1))), Map.of(), Map.of(),
+                    Map.of(), Set.of(cuong), skillFit(), Map.of(), NOW);
+
+            assertThat(snapshot.customers()).containsOnlyKeys(an, cuong);
+            assertThat(snapshot.customer(cuong).vegetarian()).isTrue();
+            assertThat(snapshot.customer(an).vegetarian()).isFalse();
+            assertThat(snapshot.customer(binh).vegetarian()).isFalse();
+        }
+    }
+
+    /** Sheet "ReplaceSnapshotRecipes": Snapshot.withRecipes (staff edited the catalog, community data kept). */
+    @Nested
+    class ReplaceSnapshotRecipes {
+
+        private final UUID an = id(1);
+        private final UUID cuong = id(3);
+        private final Snapshot loaded = Snapshot.of(List.of(recipe(id(10), CAKE), recipe(id(11), CAKE)),
+                List.of(view(an, id(10), daysAgo(2)), bookmark(an, id(11), daysAgo(1))),
+                Map.of(an, SkillLevel.BEGINNER), Map.of(), Map.of(), Set.of(cuong), skillFit(), Map.of(), NOW);
+
+        // UTCID01
+        @Test
+        void newCatalog_shouldReplaceRecipesAndKeepEverythingElse() {
+            List<RecipeItem> edited = List.of(recipe(id(12), BREAD), recipe(id(10), CAKE));
+
+            Snapshot current = loaded.withRecipes(edited);
+
+            assertThat(current.recipes()).isEqualTo(edited);
+            assertThat(current.recipesById().keySet()).containsExactly(id(12), id(10));
+            assertThat(current.signals()).isSameAs(loaded.signals());
+            assertThat(current.customers()).isSameAs(loaded.customers());
+            assertThat(current.skillFit()).isSameAs(loaded.skillFit());
+            assertThat(current.loadedAt()).isEqualTo(NOW);
+            // The cached snapshot itself is not changed.
+            assertThat(loaded.recipesById().keySet()).containsExactly(id(10), id(11));
+        }
+
+        // UTCID02
+        @Test
+        void recipeRetaggedNonVegetarian_shouldNoLongerSuitAVegetarian() {
+            RecipeItem before = new RecipeItem(id(10), "Bánh quy sữa", CAKE, "Bánh bông lan", DifficultyEnum.EASY,
+                    NOW, Map.of(), Set.of(), true);
+            RecipeItem after = new RecipeItem(id(10), "Bánh quy sữa", CAKE, "Bánh bông lan", DifficultyEnum.EASY,
+                    NOW, Map.of(), Set.of(), false);
+            Snapshot vegetarian = loaded.withRecipes(List.of(before));
+
+            Snapshot current = vegetarian.withRecipes(List.of(after));
+
+            assertThat(vegetarian.customer(cuong).canEat(vegetarian.recipesById().get(id(10)))).isTrue();
+            assertThat(current.customer(cuong).canEat(current.recipesById().get(id(10)))).isFalse();
+        }
+
+        // UTCID03
+        @Test
+        void nothingPublishedAnyMore_shouldGiveNoRecipesButKeepCustomers() {
+            Snapshot current = loaded.withRecipes(List.of());
+
+            assertThat(current.recipes()).isEmpty();
+            assertThat(current.recipesById()).isEmpty();
+            assertThat(current.customers()).containsOnlyKeys(an, cuong);
+            assertThat(current.customer(an).signals()).hasSize(2);
         }
     }
 

@@ -2,270 +2,118 @@
 
 ## Phạm vi
 
-Đã có quản lý catalog/alias, duyệt backfill, chọn catalog ID, cảnh báo input chưa khớp và gợi ý tên gần đúng. Không sinh alias bằng AI và không lưu alias khi Customer confirm.
+- Nguyên liệu (`ingredients`) là danh mục chung, có trạng thái `PUBLISHED` hoặc `AI_GENERATED` (do AI tạo, chờ duyệt). Code ở module `catalog`.
+- Alias là các cách gọi khác của một nguyên liệu (`ingredient_aliases`), dùng khi tra cứu và khi khớp tên nhận diện từ ảnh.
+- Recipe suggestion (module `suggestion`) tìm recipe từ các `ingredientId` Customer đã chọn, bằng cách gõ tay hoặc nhận diện ảnh.
+- Không sinh alias bằng AI, không lưu alias khi Customer chọn nguyên liệu.
 
-Ảnh vẫn đi qua Groq. Các API catalog, fuzzy, backfill và confirm không gọi AI.
+Chi tiết request/response đầy đủ xem `API_REFERENCE.md` §20 (nguyên liệu), §34 (alias, đơn vị đo) và §35 (recipe suggestion).
 
-## Chuẩn bị database
+## Database
 
-Migration mới: `V40__guard_ingredient_catalog_alias_names.sql`. Không sửa V39 đã apply. V40 kiểm tra tên chuẩn hóa của catalog có trỏ tới alias thuộc catalog khác không; có xung đột sẽ dừng để sửa dữ liệu trước. Migration không xóa hoặc tự gộp dữ liệu.
+Bảng `ingredient_catalog` (V39) và trigger chống trùng tên của V40 đã bị xoá ở `V52__drop_ingredient_catalog.sql`. Dữ liệu catalog được gộp vào bảng `ingredients`, và `ingredient_aliases.ingredient_id` giờ trỏ thẳng tới `ingredients`. Các migration sau đó chuyển đơn vị và số lượng sang `recipe_ingredients` (V53, V55, V62) và thêm cột `status` (V64).
 
-Kiểm tra xung đột trước khi chạy:
-
-```sql
-SELECT c.id AS catalog_id, c.canonical_name, a.id AS alias_id,
-       a.alias, a.ingredient_id AS alias_catalog_id
-FROM ingredient_catalog c
-JOIN ingredient_aliases a ON a.normalized_alias = c.normalized_name
-WHERE a.ingredient_id <> c.id;
-```
-
-V40 thêm trigger chống tên trùng giữa hai bảng. App và trigger dùng cùng advisory lock trong transaction để tuần tự hóa việc sửa namespace. Các unique constraint trong từng bảng của V39 vẫn được giữ.
-
-Không apply migration hoặc backfill trực tiếp lên Neon trong quá trình thay đổi code này. Chạy migration theo quy trình deploy của team; API backfill chỉ ghi sau khi có danh sách mappings được duyệt.
+Việc chống trùng giữa tên nguyên liệu và alias nằm ở tầng ứng dụng (`IngredientAliasService`): mọi thao tác đổi tên hoặc thêm/sửa alias đều khoá bảng tên trong transaction rồi kiểm tra tên đã chuẩn hoá (bỏ dấu, chữ thường).
 
 ## Quyền
 
-Tất cả API cần `Authorization: Bearer <accessToken>`.
-
 | Nhóm API | Role |
 | --- | --- |
-| `/api/v1/management/ingredient-catalog/**` | ADMIN, BAKER_STAFF |
-| `GET /api/v1/ingredient-catalog` | CUSTOMER, ADMIN, BAKER_STAFF |
+| `GET /api/v1/ingredients`, `GET /api/v1/ingredients/{id}` | Public, không cần đăng nhập; chỉ ADMIN, MANAGER, BAKER_STAFF xem được nguyên liệu `AI_GENERATED` |
+| Tạo, sửa, duyệt, xoá, import nguyên liệu | ADMIN, MANAGER, BAKER_STAFF |
+| `GET /api/v1/ingredients/{id}/aliases` | Mọi người dùng đã đăng nhập |
+| Thêm, sửa, xoá alias | ADMIN, MANAGER, BAKER_STAFF |
 | `/api/v1/recipe-suggestions/**` | CUSTOMER |
 
-Base URL ví dụ: `http://localhost:8080`.
-
-## 1. Quản lý catalog và alias
-
-### Danh sách / chi tiết
+## 1. Quản lý nguyên liệu
 
 ```http
-GET /api/v1/management/ingredient-catalog
-GET /api/v1/management/ingredient-catalog?active=true
-GET /api/v1/management/ingredient-catalog?active=false
-GET /api/v1/management/ingredient-catalog/{catalogId}
+GET    /api/v1/ingredients?status=PUBLISHED&search=bot&page=0&size=10
+GET    /api/v1/ingredients/{ingredientId}
+POST   /api/v1/ingredients
+PUT    /api/v1/ingredients/{ingredientId}
+PATCH  /api/v1/ingredients/{ingredientId}/approve
+DELETE /api/v1/ingredients/{ingredientId}
+GET    /api/v1/ingredients/import-template
+POST   /api/v1/ingredients/import?dryRun=true
 ```
 
-Bỏ `active` lấy cả hai trạng thái. Catalog mới active, có alias tự thân. Không xóa cứng catalog.
+- Tạo trùng tên với một nguyên liệu `AI_GENERATED` thì nguyên liệu đó được chuyển sang `PUBLISHED`, không tạo bản mới.
+- `PATCH .../approve` duyệt nguyên liệu `AI_GENERATED`, có thể đổi tên khi duyệt.
+- Nguyên liệu đang được recipe dùng không xoá được (409 `INGREDIENT_IN_USE`).
+- Import Excel chỉ thêm mới: tên đã có thì bỏ qua nhưng vẫn thêm alias mới, có lỗi ở bất kỳ dòng nào thì không lưu gì.
 
-### Tạo
+## 2. Alias
 
 ```http
-POST /api/v1/management/ingredient-catalog
-Content-Type: application/json
+GET    /api/v1/ingredients/{ingredientId}/aliases
+POST   /api/v1/ingredients/{ingredientId}/aliases
+PUT    /api/v1/ingredients/{ingredientId}/aliases/{aliasId}
+DELETE /api/v1/ingredients/{ingredientId}/aliases/{aliasId}
 ```
 
 ```json
-{
-  "canonicalName": "Khoai tây"
-}
+{ "alias": "Bột mì đa dụng", "languageCode": "vi" }
 ```
 
-`canonicalName` bắt buộc, tối đa 150 ký tự và phải còn chữ/số sau chuẩn hóa. Lưu `data.id` làm `catalogId` trong Postman. Nếu tên đã tồn tại, dùng ID đang có thay vì tạo thêm.
+- `alias` bắt buộc, tối đa 150 ký tự. `languageCode` tuỳ chọn, tối đa 10 ký tự.
+- Trùng alias của chính nguyên liệu này trả 409 `ALIAS_ALREADY_EXISTS`. Trùng tên hoặc alias của nguyên liệu khác trả 409 `NAME_ALREADY_IN_USE`.
+- Xoá alias chỉ làm tên đó không còn được nhận diện, recipe không bị ảnh hưởng.
 
-### Sửa tên
+## 3. Tra cứu nguyên liệu (Customer)
 
 ```http
-PUT /api/v1/management/ingredient-catalog/{catalogId}
-Content-Type: application/json
+GET /api/v1/recipe-suggestions/ingredients?keyword=potatoo&limit=10
 ```
+
+- Chỉ tìm trong nguyên liệu `PUBLISHED`, theo cả tên lẫn alias, mỗi nguyên liệu xuất hiện một lần.
+- `keyword` tối đa 150 ký tự. Bỏ trống thì trả danh sách theo tên (`matchType=null`, `similarity=0`). `limit` mặc định 10, từ 1 đến 20.
+- Thứ tự ưu tiên EXACT → PARTIAL → FUZZY. Fuzzy dùng normalized Levenshtein, ngưỡng 0.75, chỉ áp dụng khi keyword dài từ 3 ký tự.
+- `similarity` là độ giống tên, không phải xác suất nhận diện đúng. Candidate không tự được chọn: người dùng phải chọn `ingredientId`.
 
 ```json
 {
-  "canonicalName": "Khoai tây (Potato)"
-}
-```
-
-Giữ nguyên ID; tên chuẩn trước đó được giữ làm alias. Đây là đổi tên cùng nguyên liệu, không dùng để chuyển một loại nguyên liệu thành loại khác.
-
-### Bật / tắt
-
-```http
-PATCH /api/v1/management/ingredient-catalog/{catalogId}/active
-Content-Type: application/json
-```
-
-```json
-{
-  "active": false
-}
-```
-
-`DELETE /api/v1/management/ingredient-catalog/{catalogId}` cũng đặt active=false. Catalog đang được recipe PUBLISHED dùng sẽ bị chặn bằng HTTP 409. Không xóa các liên kết recipe hoặc alias. Bật lại bằng `active: true`.
-
-### Alias
-
-```http
-GET /api/v1/management/ingredient-catalog/{catalogId}/aliases
-POST /api/v1/management/ingredient-catalog/{catalogId}/aliases
-PUT /api/v1/management/ingredient-catalog/{catalogId}/aliases/{aliasId}
-DELETE /api/v1/management/ingredient-catalog/{catalogId}/aliases/{aliasId}
-```
-
-Body POST / PUT:
-
-```json
-{
-  "alias": "Potato",
-  "languageCode": "en"
-}
-```
-
-Alias bắt buộc, tối đa 150 ký tự; languageCode có thể bỏ/null, tối đa 10 ký tự, ví dụ vi, en, en-US. Trùng sau chuẩn hóa trả 409. Không được xóa/đổi alias tự thân sang tên chuẩn hóa khác. Đổi/xóa alias chỉ ảnh hưởng resolve tên trong tương lai; ID đã gắn vào recipe không đổi.
-
-Tên thuộc catalog inactive vẫn được giữ chỗ, không tái sử dụng cho catalog khác. Không tự dịch, tự phân loại hoặc tự gộp biến thể màu/loại.
-
-## 2. Rà soát và backfill dữ liệu cũ
-
-```http
-GET /api/v1/management/ingredient-catalog/backfill/preview?limit=100
-```
-
-`limit` từ 1 đến 200. Response `data` có `totalUnmapped` và `items`:
-
-```json
-{
-  "ingredientId": "11111111-1111-4111-8111-111111111111",
-  "recipeId": "22222222-2222-4222-8222-222222222222",
-  "ingredientName": "Potato",
-  "proposedCatalogIngredientId": "33333333-3333-4333-8333-333333333333",
-  "proposedCanonicalName": "Khoai tây",
-  "candidates": []
-}
-```
-
-Proposed ID chỉ có khi exact resolve thành công. Nếu chưa exact, candidates có thể trả gợi ý để nhân viên chọn. Không tự gán fuzzy.
-
-Sau khi duyệt, gửi ID và tên lấy từ preview:
-
-```http
-POST /api/v1/management/ingredient-catalog/backfill
-Content-Type: application/json
-```
-
-```json
-{
-  "mappings": [
-    {
-      "ingredientId": "11111111-1111-4111-8111-111111111111",
-      "catalogIngredientId": "33333333-3333-4333-8333-333333333333",
-      "expectedName": "Potato"
-    }
-  ]
-}
-```
-
-Thay UUID ví dụ bằng ID thật. Mỗi lô 1–200 dòng, không lặp ingredientId. `expectedName` phải giống nguyên văn `ingredientName` ở preview. Dòng đã mapping/đổi tên/xóa trả 409 và rollback cả lô. Catalog thiếu/inactive trả 400. Không sửa tên, lượng hoặc đơn vị. Thành công trả `data.updatedCount`. Tiếp tục preview để xử lý lô sau; các dòng `string`, `a` cần review, không tự gán đại.
-
-## 3. Tra cứu và fuzzy matching
-
-```http
-GET /api/v1/ingredient-catalog?keyword=potato&limit=10
-GET /api/v1/ingredient-catalog?keyword=potatoo&limit=10
-GET /api/v1/ingredient-catalog?keyword=yellow%20bell%20pepper&limit=10
-GET /api/v1/ingredient-catalog?limit=10
-```
-
-Chỉ catalog active. Keyword tối đa 150 ký tự; bỏ/blank để xem danh sách. Limit mặc định 10, tối đa 20.
-
-Response là danh sách candidate, mỗi catalog một lần:
-
-```json
-{
-  "catalogIngredientId": "33333333-3333-4333-8333-333333333333",
-  "canonicalName": "Khoai tây",
+  "ingredientId": "33333333-3333-4333-8333-333333333333",
+  "ingredientName": "Khoai tây",
   "matchedName": "Potato",
   "similarity": 0.857,
   "matchType": "FUZZY"
 }
 ```
 
-Ưu tiên EXACT → PARTIAL → FUZZY. Điểm fuzzy là normalized Levenshtein, ngưỡng 0.75; chỉ áp dụng tên dài ít nhất 3 ký tự. Không phải xác suất nhận diện đúng và không tìm đồng nghĩa xuyên ngôn ngữ nếu chưa có alias. Partial có thể tìm chuỗi con hoặc tên nguyên liệu nằm trọn theo từ trong input dài hơn. Người dùng phải chọn; candidate không thay đổi `matched=false` và không tham gia recipe matching.
-
-Bản đầu dùng từ điển active trong bộ nhớ của từng request (đọc catalog/alias theo lô); không cần extension/dependency mới. Khi danh mục lớn cần chuyển truy vấn fuzzy và giới hạn ứng viên xuống database.
-
-## 4. Nhập text và xử lý input chưa khớp
-
-```http
-POST /api/v1/recipe-suggestions/ingredients
-Content-Type: application/json
-```
-
-```json
-{
-  "ingredients": ["Salt", "potatoo"],
-  "limit": 3,
-  "allowPartial": false
-}
-```
-
-Giới hạn như trước: 1–20 tên, mỗi tên 120 ký tự; limit mặc định 3, tối đa 5. Field allowPartial mới có thể bỏ, mặc định false.
-
-Nếu còn unmatched và allowPartial=false: HTTP 200, `requiresResolution=true`, `recipes=[]`. Frontend hiển thị candidates và cho tìm catalog, xóa mục nhận diện sai hoặc tiếp tục với phần đã khớp bằng allowPartial=true. Nếu không có ID nào khớp thì vẫn không tìm recipe, kể cả allowPartial=true.
-
-Các field mới trong response:
-
-| Field | Ý nghĩa |
-| --- | --- |
-| `inputIngredients[].candidates` | Gợi ý cho tên chưa resolve; không tự chọn |
-| `totalInputCount` | Số input đang được xét |
-| `matchedInputCount` | Số input đã resolve; có thể nhiều input cùng một catalog |
-| `resolvedIngredientCount` | Số catalog ID khác nhau thực sự dùng để matching |
-| `requiresResolution` | Cần sửa/chọn lại trước khi trả recipe |
-| `coverageBasis` | Luôn INGREDIENT_TYPES_ONLY |
-| `warnings` | Thông báo phần chưa được dùng, việc cho phép partial và giới hạn coverage |
-
-Mỗi recipe giữ `matchedIngredients`, `missingIngredients`, số loại khớp/tổng số loại và coverage từ 0 đến 1. Hiển thị “Khớp 3/5 loại nguyên liệu”; không diễn đạt “đủ nguyên liệu để làm” vì chưa kiểm tra lượng. Chỉ recipe PUBLISHED với tất cả mapping active mới được trả.
-
-## 5. Nhận diện ảnh và confirm bằng ID
+## 4. Nhận diện ảnh
 
 ```http
 POST /api/v1/recipe-suggestions/images/recognize
 ```
 
-Body form-data, field `file` kiểu File, JPEG/PNG tối đa 5 MB. Item chưa matched có candidates. Người dùng xem ảnh, sửa/xóa/bổ sung và chọn catalog ID từ kết quả exact hoặc API lookup.
+- Form-data field `file`, JPEG/PNG, tối đa 5 MB và 16 triệu pixel. Ảnh không được lưu lên R2.
+- Mỗi Customer tối đa 5 ảnh/ngày (reset 0h giờ Việt Nam), hết lượt trả 429. Mỗi lần tốn điểm thưởng, thiếu điểm trả 402.
+- Mỗi item có `matched`. Item matched có `ingredientId`, `allergens` và `myAllergenWarnings`. Item chưa matched có `candidates` để người dùng chọn, hoặc tìm thêm qua API tra cứu ở mục 3.
 
-**Thay đổi request:** `/images/confirm` không nhận `ingredients: ["Salt"]` nữa. Gửi ID đã chọn:
+## 5. Tìm recipe
 
 ```http
-POST /api/v1/recipe-suggestions/images/confirm
+POST /api/v1/recipe-suggestions
 Content-Type: application/json
 ```
 
 ```json
 {
-  "catalogIngredientIds": ["33333333-3333-4333-8333-333333333333"],
-  "unmatchedIngredients": ["unrecognized ingredient"],
-  "allowPartial": false,
+  "ingredientIds": ["33333333-3333-4333-8333-333333333333"],
   "limit": 3
 }
 ```
 
-`catalogIngredientIds` bắt buộc, 1–20 UUID; backend xác nhận từng ID tồn tại và active. ID lặp được gộp. `unmatchedIngredients` tùy chọn/null/[] là những tên còn chưa chọn, mỗi tên tối đa 120 ký tự. Tổng số ID và tên không quá 20. Những tên này chỉ được hiển thị/cảnh báo, không resolve lại hoặc tự gán.
-
-Để tìm chỉ bằng các ID đã chọn dù còn unmatched, Customer phải chấp nhận rồi gửi `allowPartial: true`. Khi đã xử lý hết, gửi `unmatchedIngredients: []`.
-
-`POST /api/v1/recipe-suggestions/ingredients/confirm` nhận cùng body để xác nhận ID sau input text; khác ở inputMode=TEXT. Cả hai endpoint không gọi Groq và không tạo alias. Backend không lưu phiên ảnh hay bằng chứng người dùng đã xem ảnh; đây là bước xác nhận trên UI, dữ liệu ID vẫn được validate độc lập.
+- `ingredientIds` bắt buộc, 1–20 UUID. ID trùng được gộp, ID không tồn tại trả 400. `limit` mặc định 3, tối đa 5. Không gọi AI.
+- Chỉ trả recipe `PUBLISHED`, xếp theo `coverage` = số loại nguyên liệu có / tổng số loại nguyên liệu của recipe. Không so số lượng, nên hiển thị "Khớp 3/5 loại nguyên liệu", không nói "đủ nguyên liệu để làm".
+- Dị ứng chỉ cảnh báo, không ẩn món: recipe và từng nguyên liệu đã chọn đều có `allergens` và `myAllergenWarnings`; khi có chất trùng với dị ứng của Customer, `warnings` có thêm câu nhắc.
 
 ## Kiểm tra thủ công
 
-1. ADMIN/BAKER_STAFF tạo catalog và alias; CUSTOMER gọi management phải bị 403.
-2. Thử tạo catalog/alias thuộc catalog khác với cùng normalized name: 409. Thử alias tự thân: không tạo trùng/xóa/đổi sang tên khác.
-3. Đổi tên chuẩn: tên cũ và alias vẫn resolve cùng ID.
-4. Preview không ghi dữ liệu; apply chỉ sửa các dòng được chọn. Dòng đã thay đổi phải trả 409 và rollback lô.
-5. Lookup typo trả FUZZY nếu đạt ngưỡng, nhưng input vẫn unmatched cho đến khi người dùng chọn ID.
-6. Input gồm Salt và tên chưa biết, allowPartial=false: recipes rỗng và requiresResolution=true. Chỉ khi true mới tìm bằng Salt.
-7. Confirm ID inactive/không tồn tại: 400. Confirm hợp lệ giữ ID, không resolve lại theo tên.
-8. Catalog được recipe PUBLISHED sử dụng không thể tắt; catalog inactive không xuất hiện trong lookup hoặc candidates.
-9. Cùng nguyên liệu lặp nhiều dòng trong recipe chỉ tính một loại trong coverage.
-
-Không tạo file test trong source và không gọi thêm AI để sinh alias.
-
-## Xác minh khi triển khai code
-
-- Compile toàn project bằng Java 21 thành công.
-- Chạy 11 kiểm tra logic trong bộ nhớ bằng JShell và repository giả: exact/partial/fuzzy, khử trùng candidate, loại inactive, limit, chặn unmatched, cho phép partial có cảnh báo, coverage không đếm trùng và không trả recipe khi chưa có catalog ID.
-- Apply V39/V40 thành công trên PostgreSQL 17 tạm riêng, kiểm tra xung đột khi insert/update catalog và alias.
-- Kiểm tra hai transaction ghi đồng thời cùng tên vào catalog/alias khác nhau: một bên bị chặn đúng bằng unique violation.
-- Không chạy backfill hoặc migration trên Neon; API với tài khoản và dữ liệu thật vẫn cần kiểm tra theo các bước thủ công phía trên.
+1. CUSTOMER gọi API tạo/sửa nguyên liệu hoặc alias phải bị 403. ADMIN/MANAGER/BAKER_STAFF gọi được.
+2. Thêm alias trùng tên một nguyên liệu khác: 409 `NAME_ALREADY_IN_USE`.
+3. Đổi tên nguyên liệu: tra cứu bằng alias cũ vẫn ra cùng `ingredientId`.
+4. Tra cứu bằng tên gõ sai: trả FUZZY nếu đạt ngưỡng; nguyên liệu `AI_GENERATED` không xuất hiện.
+5. Tìm recipe với một ID không tồn tại: 400.
+6. Cùng một nguyên liệu lặp nhiều dòng trong recipe chỉ tính một loại trong coverage.

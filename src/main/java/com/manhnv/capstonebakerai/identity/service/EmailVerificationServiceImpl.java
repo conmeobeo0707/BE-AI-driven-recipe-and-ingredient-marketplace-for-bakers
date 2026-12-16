@@ -3,6 +3,7 @@ package com.manhnv.capstonebakerai.identity.service;
 import com.manhnv.capstonebakerai.customer.entity.Customer;
 import com.manhnv.capstonebakerai.customer.repository.CustomerRepository;
 import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.common.exception.RetryLaterException;
 import com.manhnv.capstonebakerai.identity.dto.MessageResponse;
 import com.manhnv.capstonebakerai.identity.entity.VerificationCode;
 import com.manhnv.capstonebakerai.identity.enums.VerificationPurpose;
@@ -14,6 +15,7 @@ import com.manhnv.capstonebakerai.identity.repository.VerificationCodeRepository
 import com.manhnv.capstonebakerai.identity.security.AuthRateLimiter;
 import com.manhnv.capstonebakerai.user.entity.User;
 import com.manhnv.capstonebakerai.user.repository.UserRepository;
+import io.github.bucket4j.ConsumptionProbe;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.mail.MailException;
@@ -95,7 +97,7 @@ public class EmailVerificationServiceImpl implements EmailVerificationService {
         try {
             emailTemplateService.send(
                     user.getEmail(),
-                    "Mã xác minh email CrumbTrail",
+                    "Mã xác minh email BakeAI",
                     "email-verification.html",
                     "Mã xác minh email của bạn là " + code + ". Mã có hiệu lực trong "
                             + codeExpiration.toMinutes() + " phút.",
@@ -165,8 +167,10 @@ public class EmailVerificationServiceImpl implements EmailVerificationService {
     }
 
     private void requireEmailRateLimit(String action, String email, int capacity, Duration window) {
-        if (!authRateLimiter.consumeForEmail(action, email, capacity, window).isConsumed()) {
-            throw new AppException(IdentityErrorCode.RATE_LIMIT_EXCEEDED);
+        ConsumptionProbe probe = authRateLimiter.consumeForEmail(action, email, capacity, window);
+        if (!probe.isConsumed()) {
+            throw new RetryLaterException(IdentityErrorCode.RATE_LIMIT_EXCEEDED,
+                    Duration.ofNanos(probe.getNanosToWaitForRefill()));
         }
     }
 }

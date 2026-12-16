@@ -3,7 +3,7 @@ package com.manhnv.capstonebakerai.recipe.mapper;
 import com.manhnv.capstonebakerai.recipe.dto.request.RecipeStepIngredientRequest;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeStepIngredientItemResponse;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeStepIngredientResponse;
-import com.manhnv.capstonebakerai.recipe.entity.Ingredient;
+import com.manhnv.capstonebakerai.catalog.entity.Ingredient;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeIngredient;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeStepIngredient;
 

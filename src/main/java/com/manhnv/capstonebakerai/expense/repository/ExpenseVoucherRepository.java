@@ -3,6 +3,7 @@ package com.manhnv.capstonebakerai.expense.repository;
 import com.manhnv.capstonebakerai.expense.dto.response.ExpenseCategorySummary;
 import com.manhnv.capstonebakerai.expense.dto.response.ExpenseVoucherRow;
 import com.manhnv.capstonebakerai.expense.entity.ExpenseVoucher;
+import com.manhnv.capstonebakerai.expense.enums.ExpenseCategoryType;
 import com.manhnv.capstonebakerai.expense.enums.ExpenseVoucherStatus;
 import com.manhnv.capstonebakerai.report.dto.response.MonthAmount;
 import org.springframework.data.domain.Page;
@@ -69,11 +70,14 @@ public interface ExpenseVoucherRepository extends JpaRepository<ExpenseVoucher, 
         extract(month from e.createdAt),
         sum(e.amount))
     from ExpenseVoucher e
+    join e.expenseCategory c
     where e.status = :status
+      and c.type <> :excludedType
       and e.createdAt >= :from and e.createdAt < :to
     group by extract(year from e.createdAt), extract(month from e.createdAt)
     """)
     List<MonthAmount> expensesByMonth(@Param("status") ExpenseVoucherStatus status,
+                                      @Param("excludedType") ExpenseCategoryType excludedType,
                                       @Param("from") LocalDateTime from,
                                       @Param("to") LocalDateTime to);
 }

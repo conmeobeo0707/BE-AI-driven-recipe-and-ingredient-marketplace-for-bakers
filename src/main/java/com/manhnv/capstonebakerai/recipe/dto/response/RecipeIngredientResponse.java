@@ -1,6 +1,6 @@
 package com.manhnv.capstonebakerai.recipe.dto.response;
 
-import com.manhnv.capstonebakerai.recipe.enums.CatalogStatus;
+import com.manhnv.capstonebakerai.catalog.enums.CatalogStatus;
 import lombok.*;
 
 import java.math.BigDecimal;

@@ -1,7 +1,10 @@
 package com.manhnv.capstonebakerai.recipe.mapper;
 
+import com.manhnv.capstonebakerai.recipe.dto.request.RecipeCommentRequest;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeCommentResponse;
+import com.manhnv.capstonebakerai.recipe.entity.Recipe;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeComment;
+import com.manhnv.capstonebakerai.user.entity.User;
 import com.manhnv.capstonebakerai.user.dto.UserSummaryResponse;
 
 public class RecipeCommentMapper {
@@ -29,5 +32,15 @@ public class RecipeCommentMapper {
                 .createdAt(entity.getCreatedAt())
                 .updatedAt(entity.getUpdatedAt())
                 .build();
+    }
+
+    // The parent comment of a reply is set by the service once it has been checked.
+    public static RecipeComment toEntity(RecipeCommentRequest request, Recipe recipe, User user) {
+        if (request == null) return null;
+        RecipeComment entity = new RecipeComment();
+        entity.setRecipe(recipe);
+        entity.setUser(user);
+        entity.setContent(request.getContent().trim());
+        return entity;
     }
 }

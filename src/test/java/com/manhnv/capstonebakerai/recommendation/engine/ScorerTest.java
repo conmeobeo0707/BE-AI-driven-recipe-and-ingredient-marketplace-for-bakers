@@ -25,6 +25,8 @@ public class ScorerTest {
     private static final UUID AN = id(1);
     private static final UUID FLOUR = id(100);
     private static final UUID MATCHA = id(101);
+    private static final UUID GLUTEN = id(200);
+    private static final UUID MILK = id(201);
 
     private static TasteProfile taste(Map<UUID, Double> ingredients, Map<UUID, Double> categories,
                                       Map<DifficultyEnum, Double> difficulties, Set<UUID> excluded, boolean hasHistory) {
@@ -208,6 +210,85 @@ public class ScorerTest {
             assertThat(scorer.candidates(context(snapshot, CommunityStats.compute(snapshot, NOW),
                     customer(null, Set.of()), noTaste(), Map.of(), Map.of()))).isEmpty();
         }
+
+        private List<RecipeItem> candidatesFor(Set<UUID> customerAllergens, List<RecipeItem> recipes) {
+            Snapshot snapshot = flatSnapshot(recipes, Map.of());
+            CustomerData customer = new CustomerData(AN, null, Set.of(), List.of(), customerAllergens);
+            return scorer.candidates(context(snapshot, CommunityStats.compute(snapshot, NOW), customer, noTaste(),
+                    Map.of(), Map.of()));
+        }
+
+        private RecipeItem withAllergens(UUID id, Set<UUID> allergens) {
+            return new RecipeItem(id, "Món " + id.getLeastSignificantBits(), CAKE, "Bánh bông lan",
+                    DifficultyEnum.EASY, LONG_AGO, Map.of(), allergens);
+        }
+
+        // UTCID04
+        @Test
+        void recipesWithTheCustomerAllergens_shouldBeLeftOut() {
+            List<RecipeItem> candidates = candidatesFor(Set.of(MILK), List.of(
+                    withAllergens(id(10), Set.of(GLUTEN, MILK)),
+                    withAllergens(id(11), Set.of(GLUTEN)),
+                    withAllergens(id(12), Set.of(MILK)),
+                    withAllergens(id(13), Set.of())));
+
+            assertThat(candidates).extracting(RecipeItem::id).containsExactly(id(11), id(13));
+        }
+
+        // UTCID05
+        @Test
+        void customerWithoutAllergens_shouldKeepEveryRecipe() {
+            List<RecipeItem> candidates = candidatesFor(Set.of(), List.of(
+                    withAllergens(id(10), Set.of(GLUTEN, MILK)),
+                    withAllergens(id(11), Set.of())));
+
+            assertThat(candidates).extracting(RecipeItem::id).containsExactly(id(10), id(11));
+        }
+
+        // UTCID06
+        @Test
+        void severalCustomerAllergens_shouldLeaveOutRecipesWithAnyOfThem() {
+            List<RecipeItem> candidates = candidatesFor(Set.of(MILK, GLUTEN), List.of(
+                    withAllergens(id(10), Set.of(GLUTEN)),
+                    withAllergens(id(11), Set.of(MILK)),
+                    withAllergens(id(12), Set.of(id(202)))));
+
+            assertThat(candidates).extracting(RecipeItem::id).containsExactly(id(12));
+        }
+
+        private RecipeItem withDiet(UUID id, Set<UUID> allergens, boolean vegetarian) {
+            return new RecipeItem(id, "Món " + id.getLeastSignificantBits(), CAKE, "Bánh bông lan",
+                    DifficultyEnum.EASY, LONG_AGO, Map.of(), allergens, vegetarian);
+        }
+
+        // UTCID07
+        @Test
+        void vegetarianCustomer_shouldKeepOnlyVegetarianRecipesWithoutTheirAllergens() {
+            Snapshot snapshot = flatSnapshot(List.of(
+                    withDiet(id(10), Set.of(), true),
+                    withDiet(id(11), Set.of(), false),
+                    withDiet(id(12), Set.of(MILK), true),
+                    withDiet(id(13), Set.of(GLUTEN), true)), Map.of());
+            CustomerData vegetarian = new CustomerData(AN, null, Set.of(), List.of(), Set.of(MILK), true);
+
+            List<RecipeItem> candidates = scorer.candidates(context(snapshot, CommunityStats.compute(snapshot, NOW),
+                    vegetarian, noTaste(), Map.of(), Map.of()));
+
+            // id(11) is not vegetarian (or not tagged yet); id(12) has the customer's allergen.
+            assertThat(candidates).extracting(RecipeItem::id).containsExactly(id(10), id(13));
+        }
+
+        // UTCID08
+        @Test
+        void vegetarianCustomerAndNoVegetarianRecipe_shouldGiveNoCandidatesRatherThanOthers() {
+            Snapshot snapshot = flatSnapshot(List.of(
+                    withDiet(id(10), Set.of(), false),
+                    withDiet(id(11), Set.of(), false)), Map.of());
+            CustomerData vegetarian = new CustomerData(AN, null, Set.of(), List.of(), Set.of(), true);
+
+            assertThat(scorer.candidates(context(snapshot, CommunityStats.compute(snapshot, NOW),
+                    vegetarian, noTaste(), Map.of(), Map.of()))).isEmpty();
+        }
     }
 
     /** Sheet "RankRecommendations": rank. */
@@ -329,10 +410,42 @@ public class ScorerTest {
             assertThat(result.get(0).reasons()).containsExactly("Người có gu giống bạn cũng thích");
         }
 
+        // UTCID09
+        @Test
+        void bestScoredRecipeWithTheCustomerAllergen_shouldNeverBeShown() {
+            List<RecipeItem> recipes = List.of(
+                    new RecipeItem(id(10), "Bánh bơ", CAKE, "Bánh bông lan", DifficultyEnum.EASY, LONG_AGO, Map.of(), Set.of(MILK)),
+                    recipe(id(11), BREAD), recipe(id(12), COOKIE));
+            Snapshot snapshot = flatSnapshot(recipes, Map.of());
+            CustomerData allergic = new CustomerData(AN, null, Set.of(), List.of(), Set.of(MILK));
+
+            List<ScoredRecipe> result = scorer.rank(context(snapshot, CommunityStats.compute(snapshot, NOW), allergic,
+                    withHistory, Map.of(id(10), 0.9, id(11), 0.5, id(12), 0.2), Map.of()), collaborativeOnly, 3, true);
+
+            assertThat(result).extracting(ScoredRecipe::recipeId).containsExactly(id(11), id(12));
+        }
+
         // UTCID08
         @Test
         void noCandidates_shouldGiveAnEmptyList() {
             assertThat(rank(List.of(), Map.of(), withHistory, null, collaborativeOnly, 20, true)).isEmpty();
+        }
+
+        // UTCID10
+        @Test
+        void vegetarianCustomer_shouldRankOnlyVegetarianRecipesEvenWhenOthersScoreHigher() {
+            List<RecipeItem> recipes = List.of(
+                    new RecipeItem(id(10), "Bánh flan", CAKE, "Bánh bông lan", DifficultyEnum.EASY, LONG_AGO, Map.of(), Set.of(), true),
+                    new RecipeItem(id(11), "Panna cotta", CAKE, "Bánh bông lan", DifficultyEnum.EASY, LONG_AGO, Map.of(), Set.of(), false),
+                    new RecipeItem(id(12), "Bánh quy sữa", COOKIE, "Bánh quy", DifficultyEnum.EASY, LONG_AGO, Map.of(), Set.of(), true));
+            Snapshot snapshot = flatSnapshot(recipes, Map.of());
+            CustomerData vegetarian = new CustomerData(AN, null, Set.of(), List.of(), Set.of(), true);
+
+            List<ScoredRecipe> result = scorer.rank(context(snapshot, CommunityStats.compute(snapshot, NOW), vegetarian,
+                    withHistory, Map.of(id(10), 0.3, id(11), 0.9, id(12), 0.5), Map.of()), collaborativeOnly, 10, false);
+
+            // Panna cotta scores best but is not vegetarian: the list is shorter rather than including it.
+            assertThat(result).extracting(ScoredRecipe::recipeId).containsExactly(id(12), id(10));
         }
     }
 

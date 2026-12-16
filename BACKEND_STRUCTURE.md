@@ -43,7 +43,10 @@ src/
 │   │   │   └── exception/
 │   │   ├── identity/
 │   │   ├── recipe/
-│   │   ├── ingredient/
+│   │   ├── catalog/
+│   │   ├── suggestion/
+│   │   ├── videorender/
+│   │   ├── videoextraction/
 │   │   ├── store/
 │   │   ├── advertising/
 │   │   ├── community/
@@ -70,15 +73,18 @@ Không gom mọi entity của hệ thống vào một package `entity`, hoặc m
 | Module | Trách nhiệm | Dữ liệu tiêu biểu |
 | --- | --- | --- |
 | `identity` | Xác thực, tài khoản, vai trò, hồ sơ | User, Role, UserProfile |
-| `recipe` | Công thức, các bước làm, danh mục, xuất bản | Recipe, RecipeStep, RecipeIngredient |
-| `ingredient` | Danh mục nguyên liệu chuẩn, tên tương đương, đơn vị | Ingredient, IngredientAlias, Unit |
+| `recipe` | Công thức, các bước làm, xuất bản, bình luận/đánh giá/bookmark, import Excel, xuất PDF | Recipe, RecipeStep, RecipeIngredient |
+| `catalog` | Danh mục dùng chung cho recipe: nguyên liệu, tên tương đương, đơn vị, dụng cụ, danh mục recipe; duyệt mục AI tạo | Ingredient, IngredientAlias, MeasurementUnit, Tool, RecipeCategory |
+| `suggestion` | Gợi ý recipe theo nguyên liệu, nhận diện nguyên liệu từ ảnh | (không có bảng riêng) |
+| `videorender` | Recipe → video (Shotstack): dựng slide/theme, render, webhook | RecipeVideoRender |
+| `videoextraction` | Video → recipe (Gemini): job, sanitize, khớp catalog, lưu discrepancy | RecipeVideoExtractionJob, RecipeExtractionDiscrepancy |
 | `store` | Cửa hàng và sản phẩm nguyên liệu | Store, Product |
 | `advertising` | Chiến dịch quảng cáo, hiển thị và click | Campaign, AdImpression, AdClick |
 | `community` | Bình luận, bookmark, chia sẻ ảnh thành phẩm | Comment, Bookmark, CompletionPost |
 | `moderation` | Report, kiểm duyệt, lịch sử quyết định | ContentReport, ModerationDecision |
 | `support` | Ticket, hội thoại hỗ trợ, chuyển tiếp cho nhân viên | SupportTicket, SupportMessage |
 | `analytics` | Thu thập hành vi cần thiết và thống kê | SearchEvent, RecipeViewEvent |
-| `media` | Upload, metadata và trạng thái xử lý ảnh/video | MediaAsset |
+| `media` | Upload, lưu trữ R2, metadata và dọn file ảnh/video dùng chung | Media |
 | `ai` | Gọi model, quản lý prompt, chuyển đổi kết quả AI | AiJob khi có tác vụ dài |
 
 Các tên entity trong bảng là ví dụ định hướng, chưa phải ERD đã chốt.
@@ -259,7 +265,7 @@ R2_PUBLIC_URL=https://media.example.com
 
 Khi gọi `R2StorageService`, feature phải chỉ rõ loại bucket:
 
-```java
+```text
 r2StorageService.upload(
         R2BucketType.PUBLIC,
         objectKey,

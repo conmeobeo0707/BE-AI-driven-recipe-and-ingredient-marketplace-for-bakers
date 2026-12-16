@@ -1,6 +1,7 @@
 package com.manhnv.capstonebakerai.voucher;
 
 import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.common.helper.VnTime;
 import com.manhnv.capstonebakerai.voucher.dto.request.CreateVoucherRequest;
 import com.manhnv.capstonebakerai.voucher.dto.request.UpdateVoucherRequest;
 import com.manhnv.capstonebakerai.voucher.dto.response.VoucherPreviewResponse;
@@ -320,8 +321,8 @@ public class VoucherServiceImplTest {
         assertThat(saved.getMinOrderValue()).isEqualByComparingTo("50000");
         assertThat(saved.getTotalQuantity()).isEqualTo(200);
         assertThat(saved.getMaxUsagePerCustomer()).isEqualTo(3);
-        assertThat(saved.getStartDate()).isEqualTo(newStart);
-        assertThat(saved.getEndDate()).isEqualTo(newEnd);
+        assertThat(saved.getStartDate()).isEqualTo(VnTime.toUtc(newStart));
+        assertThat(saved.getEndDate()).isEqualTo(VnTime.toUtc(newEnd));
     }
 
     // UTCID02
@@ -343,7 +344,7 @@ public class VoucherServiceImplTest {
         Voucher saved = voucherCaptor.getValue();
         assertThat(saved.getName()).isEqualTo("New Name");
         assertThat(saved.getTotalQuantity()).isEqualTo(200);
-        assertThat(saved.getEndDate()).isEqualTo(newEnd);
+        assertThat(saved.getEndDate()).isEqualTo(VnTime.toUtc(newEnd));
         assertThat(saved.getDiscountValue()).isEqualByComparingTo("10");   // trường khóa giữ nguyên
     }
 

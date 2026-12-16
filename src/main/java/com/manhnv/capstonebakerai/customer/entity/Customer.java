@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.customer.entity;
 
+import com.manhnv.capstonebakerai.customer.enums.DietPreference;
 import com.manhnv.capstonebakerai.customer.enums.SkillLevel;
 import com.manhnv.capstonebakerai.user.entity.User;
 import jakarta.persistence.Column;
@@ -14,6 +15,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 import lombok.*;
+import org.hibernate.annotations.ColumnDefault;
 
 import java.util.UUID;
 
@@ -41,4 +43,15 @@ public class Customer {
 
     @Column(name = "is_confirmed", nullable = false)
     private boolean isConfirmed;
+
+    @Enumerated(EnumType.STRING)
+    @ColumnDefault("'NONE'")
+    @Column(name = "diet_preference", nullable = false, length = 30)
+    @Builder.Default
+    private DietPreference dietPreference = DietPreference.NONE;
+
+    // Null-safe: a Customer built in code without a diet eats everything.
+    public boolean isVegetarian() {
+        return dietPreference == DietPreference.LACTO_OVO_VEGETARIAN;
+    }
 }

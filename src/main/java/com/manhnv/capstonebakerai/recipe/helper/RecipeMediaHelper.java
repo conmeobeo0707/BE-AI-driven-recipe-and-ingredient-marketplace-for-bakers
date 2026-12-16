@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.recipe.helper;
 
+import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.media.entity.Media;
 import com.manhnv.capstonebakerai.media.enums.MediaStatus;
 import com.manhnv.capstonebakerai.media.enums.MediaType;
@@ -7,6 +8,7 @@ import com.manhnv.capstonebakerai.media.repository.MediaRepository;
 import com.manhnv.capstonebakerai.media.service.MediaCleanupService;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeStep;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeStepImage;
+import com.manhnv.capstonebakerai.recipe.exception.RecipeErrorCode;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeStepImageRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -31,13 +33,13 @@ public class RecipeMediaHelper {
 
         Set<Integer> unique = new HashSet<>(stepNumbers);
         if (unique.size() != stepNumbers.size()) {
-            throw new RuntimeException("Step number already exists in recipe");
+            throw new AppException(RecipeErrorCode.STEP_NUMBER_DUPLICATE);
         }
 
         int max = Collections.max(unique);
         for (int i = 1; i <= max; i++) {
             if (!unique.contains(i)) {
-                throw new RuntimeException("Step number must be continuous starting from 1");
+                throw new AppException(RecipeErrorCode.STEP_NUMBER_NOT_CONTINUOUS);
             }
         }
     }
@@ -45,17 +47,17 @@ public class RecipeMediaHelper {
     public void validateUniqueMediaIds(List<UUID> mediaIds) {
         if (mediaIds == null) return;
         if (mediaIds.stream().anyMatch(Objects::isNull)) {
-            throw new IllegalArgumentException("Media IDs cannot contain null values");
+            throw new AppException(RecipeErrorCode.MEDIA_IDS_CONTAIN_NULL);
         }
         if (new HashSet<>(mediaIds).size() != mediaIds.size()) {
-            throw new IllegalArgumentException("Media IDs cannot contain duplicates");
+            throw new AppException(RecipeErrorCode.DUPLICATE_MEDIA_IDS);
         }
     }
 
     public Map<UUID, Media> loadMediaMap(Collection<UUID> requestedIds) {
         if (requestedIds == null || requestedIds.isEmpty()) return new HashMap<>();
         if (requestedIds.stream().anyMatch(Objects::isNull)) {
-            throw new IllegalArgumentException("Media IDs cannot contain null values");
+            throw new AppException(RecipeErrorCode.MEDIA_IDS_CONTAIN_NULL);
         }
 
         Set<UUID> uniqueIds = new HashSet<>(requestedIds);
@@ -67,7 +69,7 @@ public class RecipeMediaHelper {
         if (mediaById.size() != uniqueIds.size()) {
             Set<UUID> missing = new HashSet<>(uniqueIds);
             missing.removeAll(mediaById.keySet());
-            throw new IllegalArgumentException("Media not found: " + missing);
+            throw new AppException(RecipeErrorCode.MEDIA_NOT_FOUND, "Media not found: " + missing);
         }
         return mediaById;
     }
@@ -75,12 +77,12 @@ public class RecipeMediaHelper {
     public Media resolveMedia(UUID mediaId, MediaType expectedType, Map<UUID, Media> mediaById,
                               Set<UUID> currentlyAttachedMediaIds) {
         Media media = mediaById.get(mediaId);
-        if (media == null) throw new IllegalArgumentException("Media not found: " + mediaId);
+        if (media == null) throw new AppException(RecipeErrorCode.MEDIA_NOT_FOUND, "Media not found: " + mediaId);
         if (media.getType() != expectedType) {
-            throw new IllegalArgumentException("Media " + mediaId + " must have type " + expectedType);
+            throw new AppException(RecipeErrorCode.MEDIA_TYPE_MISMATCH, "Media " + mediaId + " must have type " + expectedType);
         }
         if (media.getStatus() != MediaStatus.TEMP && !currentlyAttachedMediaIds.contains(mediaId)) {
-            throw new IllegalArgumentException("Media " + mediaId + " is already attached to another resource");
+            throw new AppException(RecipeErrorCode.MEDIA_ALREADY_ATTACHED, "Media " + mediaId + " is already attached to another resource");
         }
         media.setStatus(MediaStatus.ATTACHED);
         media.setTempSince(null);

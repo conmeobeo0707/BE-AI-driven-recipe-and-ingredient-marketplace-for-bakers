@@ -12,8 +12,10 @@ public enum GoshipStatusCode {
             case 903, 904, 919 -> Optional.of(ShipmentStatus.IN_TRANSIT);
             case 905 -> Optional.of(ShipmentStatus.DELIVERED);
             case 906 -> Optional.of(ShipmentStatus.FAILED);
-            case 907, 908 -> Optional.of(ShipmentStatus.RETURNED);
+            case 907 -> Optional.of(ShipmentStatus.RETURNING);
+            case 908 -> Optional.of(ShipmentStatus.RETURNED);
             case 914 -> Optional.of(ShipmentStatus.CANCELLED);
+            case 917 -> Optional.of(ShipmentStatus.LOST);
             default -> Optional.empty();
         };
     }

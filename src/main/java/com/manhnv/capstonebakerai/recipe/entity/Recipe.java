@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.recipe.entity;
 
+import com.manhnv.capstonebakerai.catalog.entity.RecipeCategory;
 import com.manhnv.capstonebakerai.media.entity.Media;
 import com.manhnv.capstonebakerai.user.entity.User;
 import com.manhnv.capstonebakerai.recipe.enums.DifficultyEnum;
@@ -43,7 +44,7 @@ public class Recipe {
     @Column(name = "title")
     private String title;
 
-    @Column(name = "description")
+    @Column(name = "description", columnDefinition = "TEXT")
     private String description;
 
     @OneToOne(fetch = FetchType.LAZY)

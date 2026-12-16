@@ -70,7 +70,7 @@ public enum RecipeVideoExtractionErrorCode implements ErrorCode {
     ),
 
     NOT_A_RECIPE(
-            "This video does not show how to make a recipe",
+            "This video does not show how to make a baked good",
             HttpStatus.UNPROCESSABLE_ENTITY
     ),
 

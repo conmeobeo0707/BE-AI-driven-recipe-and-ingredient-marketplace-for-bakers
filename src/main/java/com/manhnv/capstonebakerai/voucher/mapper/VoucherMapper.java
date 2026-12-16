@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.voucher.mapper;
 
+import com.manhnv.capstonebakerai.common.helper.VnTime;
 import com.manhnv.capstonebakerai.voucher.dto.response.VoucherResponse;
 import com.manhnv.capstonebakerai.voucher.dto.response.VoucherSummaryResponse;
 import com.manhnv.capstonebakerai.voucher.dto.response.VoucherUsageResponse;
@@ -8,7 +9,7 @@ import com.manhnv.capstonebakerai.voucher.entity.VoucherUsage;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
-@Mapper(componentModel = "spring")
+@Mapper(componentModel = "spring", uses = VnTime.class)
 public interface VoucherMapper {
     @Mapping(target = "displayStatus", expression = "java(voucher.displayStatus(java.time.LocalDateTime.now()))")
     @Mapping(target = "remainingQuantity", expression = "java(voucher.remainingQuantity())")

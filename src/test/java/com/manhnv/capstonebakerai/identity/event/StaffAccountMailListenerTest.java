@@ -44,7 +44,7 @@ public class StaffAccountMailListenerTest {
 
     private String sentPlainText(Map<String, String> expectedVariables, String email) {
         ArgumentCaptor<String> plainText = ArgumentCaptor.forClass(String.class);
-        verify(emailTemplateService).send(eq(email), eq("Tài khoản CrumbTrail của bạn đã được tạo"),
+        verify(emailTemplateService).send(eq(email), eq("Tài khoản BakeAI của bạn đã được tạo"),
                 eq("staff-account-created.html"), plainText.capture(), eq(expectedVariables));
         return plainText.getValue();
     }
