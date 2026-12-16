@@ -376,7 +376,7 @@ class RecipeStepServiceImplUnitTest {
     void CreateRecipeStep_UTCID11() {
         twoSteps();
         assertThatThrownBy(() -> service.createRecipeStep(create(3, RecipeStepType.COOKING, 15).imageIds(List.of(UUID.randomUUID())).build()))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageStartingWith("Media not found");
+                .isInstanceOf(AppException.class).hasMessageStartingWith("Media not found");
         verify(stepRepository, never()).save(any());
     }
 
@@ -460,7 +460,7 @@ class RecipeStepServiceImplUnitTest {
         RecipeStepUpdateRequest.RecipeStepUpdateRequestBuilder builder = update(2);
         Media m2 = media(MediaStatus.TEMP);
         assertThatThrownBy(() -> service.updateRecipeStep(s2.getId(), builder.imageIds(List.of(m2.getId(), m2.getId())).build()))
-                .isInstanceOf(IllegalArgumentException.class).hasMessage("Media IDs cannot contain duplicates");
+                .isInstanceOf(AppException.class).hasMessage("Media IDs cannot contain duplicates");
         verify(stepRepository, never()).save(any());
     }
 

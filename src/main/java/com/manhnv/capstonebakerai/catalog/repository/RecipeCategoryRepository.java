@@ -24,4 +24,8 @@ public interface RecipeCategoryRepository extends JpaRepository<RecipeCategory, 
     @Query(value = "SELECT EXISTS (SELECT 1 FROM recipe_categories WHERE lower(btrim(name)) = lower(btrim(:name)) AND id <> :id)",
             nativeQuery = true)
     boolean existsByNormalizedNameAndIdNot(@Param("name") String name, @Param("id") UUID id);
+
+    // recipe.category_id references recipe_categories(id) without ON DELETE, so a used category cannot be deleted.
+    @Query(value = "SELECT EXISTS (SELECT 1 FROM recipe WHERE category_id = :id)", nativeQuery = true)
+    boolean isUsedByRecipes(@Param("id") UUID id);
 }

@@ -1,7 +1,9 @@
 package com.manhnv.capstonebakerai.recipe.mapper;
 
+import com.manhnv.capstonebakerai.customer.entity.Customer;
 import com.manhnv.capstonebakerai.recipe.dto.request.RecipeBookmarkRequest;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeBookmarkResponse;
+import com.manhnv.capstonebakerai.recipe.entity.Recipe;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeBookmark;
 
 public class RecipeBookmarkMapper {
@@ -16,8 +18,11 @@ public class RecipeBookmarkMapper {
                 .build();
     }
 
-    public static RecipeBookmark toEntity(RecipeBookmarkRequest request) {
+    public static RecipeBookmark toEntity(RecipeBookmarkRequest request, Recipe recipe, Customer customer) {
         if (request == null) return null;
-        return new RecipeBookmark();
+        RecipeBookmark entity = new RecipeBookmark();
+        entity.setRecipe(recipe);
+        entity.setCustomer(customer);
+        return entity;
     }
 }

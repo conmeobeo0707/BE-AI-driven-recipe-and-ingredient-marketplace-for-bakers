@@ -4,6 +4,7 @@ import com.manhnv.capstonebakerai.videoextraction.config.RecipeVideoExtractionPr
 import com.manhnv.capstonebakerai.videoextraction.dto.RecipeSourceStatsResponse;
 import com.manhnv.capstonebakerai.videoextraction.enums.InfoSource;
 import com.manhnv.capstonebakerai.videoextraction.enums.SourceStatsLeaf;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -52,7 +53,8 @@ class SourceStatsCalculatorTest {
     }
 
     @Test
-    void LeafIsTheShareOfEachSourceAmongItsSlots() {
+    @DisplayName("LeafIsTheShareOfEachSourceAmongItsSlots")
+    void CalculateRecipeSourceStats_UTCID01() {
         SourceTally.Builder tally = tally();
         add(tally, SourceStatsLeaf.INGREDIENT_QUANTITY, InfoSource.STATED, 3);
         add(tally, SourceStatsLeaf.INGREDIENT_QUANTITY, InfoSource.DERIVED, 1);
@@ -65,7 +67,8 @@ class SourceStatsCalculatorTest {
     }
 
     @Test
-    void EmptyLeafAndEmptyBranchGiveTheirBudgetToSiblings() {
+    @DisplayName("EmptyLeafAndEmptyBranchGiveTheirBudgetToSiblings")
+    void CalculateRecipeSourceStats_UTCID02() {
         SourceTally.Builder tally = tally();
         tally.add(SourceStatsLeaf.TITLE, InfoSource.STATED);
         tally.add(SourceStatsLeaf.STEP_INSTRUCTION, InfoSource.ESTIMATED);
@@ -84,7 +87,8 @@ class SourceStatsCalculatorTest {
     }
 
     @Test
-    void RoundingAlwaysAddsUpTo100() {
+    @DisplayName("RoundingAlwaysAddsUpTo100")
+    void CalculateRecipeSourceStats_UTCID03() {
         SourceTally.Builder tally = tally();
         tally.add(SourceStatsLeaf.STEP_DURATION, InfoSource.STATED);
         tally.add(SourceStatsLeaf.STEP_DURATION, InfoSource.ESTIMATED);
@@ -103,7 +107,8 @@ class SourceStatsCalculatorTest {
     }
 
     @Test
-    void MatchesHandCalculation() {
+    @DisplayName("MatchesHandCalculation")
+    void CalculateRecipeSourceStats_UTCID04() {
         SourceTally.Builder tally = tally();
         tally.add(SourceStatsLeaf.TITLE, InfoSource.STATED);
         tally.add(SourceStatsLeaf.SERVINGS, InfoSource.MISSING);
@@ -138,7 +143,8 @@ class SourceStatsCalculatorTest {
     }
 
     @Test
-    void BudgetsComeFromConfiguration() {
+    @DisplayName("BudgetsComeFromConfiguration")
+    void CalculateRecipeSourceStats_UTCID05() {
         properties.setSourceBudget(Map.of(SourceStatsLeaf.TITLE, BigDecimal.ZERO, SourceStatsLeaf.SERVINGS, BigDecimal.ONE));
         SourceStatsCalculator configured = new SourceStatsCalculator(properties);
         SourceTally.Builder tally = tally();
@@ -153,7 +159,8 @@ class SourceStatsCalculatorTest {
     }
 
     @Test
-    void RejectsNegativeOrZeroBudgets() {
+    @DisplayName("RejectsNegativeOrZeroBudgets")
+    void CalculateRecipeSourceStats_UTCID06() {
         properties.setSourceBudget(Map.of(SourceStatsLeaf.TITLE, new BigDecimal("-1")));
         assertThatThrownBy(() -> new SourceStatsCalculator(properties)).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("TITLE");

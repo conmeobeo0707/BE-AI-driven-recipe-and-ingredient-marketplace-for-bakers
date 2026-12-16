@@ -788,4 +788,139 @@ class RecipeCatalogApprovalUnitTest {
         ingredientService.approve(matcha.getId(), new ApproveCatalogItemRequest("Bột matcha"));
         verify(eventPublisher).publishEvent(any(RecommendationDataChangedEvent.class));
     }
+
+    // ---- MeasurementUnitAliasServiceImpl.addAll / ensureUnitNameAvailable / validName ----
+
+    private static List<SaveMeasurementUnitAliasRequest> aliasRequests(String... names) {
+        return java.util.Arrays.stream(names).map(SaveMeasurementUnitAliasRequest::new).toList();
+    }
+
+    private List<String> aliasesOf(MeasurementUnit unit) {
+        return unitAliases.values().stream().filter(a -> a.getUnit().getId().equals(unit.getId()))
+                .map(MeasurementUnitAlias::getAlias).sorted().toList();
+    }
+
+    @Test
+    void AddMeasurementUnitAliasesBatch_UTCID01() {
+        unitAliasService.addAll(gram, aliasRequests(" gam ", "gram"));
+        assertThat(aliasesOf(gram)).containsExactly("gam", "gram");
+        verify(unitAliasRepository).lockNameRegistry();
+    }
+
+    @Test
+    void AddMeasurementUnitAliasesBatch_UTCID02() {
+        unitAliasService.addAll(gram, null);
+        verify(unitAliasRepository, never()).lockNameRegistry();
+        verify(unitAliasRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void AddMeasurementUnitAliasesBatch_UTCID03() {
+        unitAliasService.addAll(gram, List.of());
+        verify(unitAliasRepository, never()).lockNameRegistry();
+        verify(unitAliasRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void AddMeasurementUnitAliasesBatch_UTCID04() {
+        assertCode(() -> unitAliasService.addAll(gram, aliasRequests("gam", "GAM ")), MeasurementUnitErrorCode.DUPLICATE_NAMES_IN_REQUEST);
+        verify(unitAliasRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void AddMeasurementUnitAliasesBatch_UTCID05() {
+        unitAliasService.addAll(gram, aliasRequests("G", "gam"));
+        assertThat(aliasesOf(gram)).containsExactly("gam");
+    }
+
+    @Test
+    void AddMeasurementUnitAliasesBatch_UTCID06() {
+        MeasurementUnitAlias existing = unitAlias(gram, "gam");
+        when(unitAliasRepository.findAllByNormalizedAliasIn(anyCollection())).thenReturn(List.of(existing));
+        unitAliasService.addAll(gram, aliasRequests("gam", "gram"));
+        assertThat(aliasesOf(gram)).containsExactly("gam", "gram");
+        verify(unitAliasRepository).saveAndFlush(any());
+    }
+
+    @Test
+    void AddMeasurementUnitAliasesBatch_UTCID07() {
+        MeasurementUnitAlias other = unitAlias(cup, "chén");
+        when(unitAliasRepository.findAllByNormalizedAliasIn(anyCollection())).thenReturn(List.of(other));
+        assertCode(() -> unitAliasService.addAll(gram, aliasRequests("gam", "chén")), MeasurementUnitErrorCode.NAME_ALREADY_IN_USE);
+        verify(unitAliasRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void AddMeasurementUnitAliasesBatch_UTCID08() {
+        assertCode(() -> unitAliasService.addAll(gram, aliasRequests("CỐC")), MeasurementUnitErrorCode.NAME_ALREADY_IN_USE);
+        verify(unitAliasRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void AddMeasurementUnitAliasesBatch_UTCID09() {
+        assertCode(() -> unitAliasService.addAll(gram, aliasRequests("gam", "***")), MeasurementUnitErrorCode.INVALID_UNIT_NAME);
+        verify(unitAliasRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void EnsureUnitNameAvailable_UTCID01() {
+        unitAliasService.ensureUnitNameAvailable("muỗng", gram.getId());
+    }
+
+    @Test
+    void EnsureUnitNameAvailable_UTCID02() {
+        unitAlias(gram, "gam");
+        unitAliasService.ensureUnitNameAvailable("gam", gram.getId());
+    }
+
+    @Test
+    void EnsureUnitNameAvailable_UTCID03() {
+        unitAlias(cup, "chén");
+        assertCode(() -> unitAliasService.ensureUnitNameAvailable("chén", gram.getId()), MeasurementUnitErrorCode.NAME_ALREADY_IN_USE);
+    }
+
+    @Test
+    void EnsureUnitNameAvailable_UTCID04() {
+        assertCode(() -> unitAliasService.ensureUnitNameAvailable("cốc", gram.getId()), MeasurementUnitErrorCode.NAME_ALREADY_IN_USE);
+    }
+
+    @Test
+    void EnsureUnitNameAvailable_UTCID05() {
+        unitAliasService.ensureUnitNameAvailable("g", gram.getId());
+    }
+
+    @Test
+    void EnsureUnitNameAvailable_UTCID06() {
+        assertCode(() -> unitAliasService.ensureUnitNameAvailable("g", null), MeasurementUnitErrorCode.NAME_ALREADY_IN_USE);
+    }
+
+    @Test
+    void ValidateUnitName_UTCID01() {
+        assertThat(unitAliasService.validName("  Muỗng   canh ")).isEqualTo("Muỗng canh");
+    }
+
+    @Test
+    void ValidateUnitName_UTCID02() {
+        assertCode(() -> unitAliasService.validName(null), MeasurementUnitErrorCode.INVALID_UNIT_NAME);
+    }
+
+    @Test
+    void ValidateUnitName_UTCID03() {
+        assertCode(() -> unitAliasService.validName("   "), MeasurementUnitErrorCode.INVALID_UNIT_NAME);
+    }
+
+    @Test
+    void ValidateUnitName_UTCID04() {
+        assertThat(unitAliasService.validName("a".repeat(50))).hasSize(50);
+    }
+
+    @Test
+    void ValidateUnitName_UTCID05() {
+        assertCode(() -> unitAliasService.validName("a".repeat(51)), MeasurementUnitErrorCode.INVALID_UNIT_NAME);
+    }
+
+    @Test
+    void ValidateUnitName_UTCID06() {
+        assertCode(() -> unitAliasService.validName("***"), MeasurementUnitErrorCode.INVALID_UNIT_NAME);
+    }
 }
