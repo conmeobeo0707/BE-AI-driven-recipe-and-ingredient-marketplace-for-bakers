@@ -15,6 +15,7 @@ public enum RecipeCatalogErrorCode implements ErrorCode {
     TOOL_NOT_FOUND("Tool not found", HttpStatus.NOT_FOUND),
     TOOL_IN_USE("Tool is used by recipes and cannot be deleted", HttpStatus.CONFLICT),
     CATEGORY_NOT_FOUND("Recipe category not found", HttpStatus.NOT_FOUND),
+    CATEGORY_IN_USE("Recipe category is used by recipes and cannot be deleted", HttpStatus.CONFLICT),
     ALREADY_PUBLISHED("This item is already published", HttpStatus.CONFLICT),
     NOT_PUBLISHED("This item has not been approved yet", HttpStatus.BAD_REQUEST),
     STATUS_FORBIDDEN("Only staff can view items that are not published", HttpStatus.FORBIDDEN);

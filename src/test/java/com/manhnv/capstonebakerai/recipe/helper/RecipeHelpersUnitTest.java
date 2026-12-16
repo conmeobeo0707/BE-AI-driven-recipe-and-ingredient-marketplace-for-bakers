@@ -124,13 +124,13 @@ class RecipeHelpersUnitTest {
     @Test
     void ValidateUniqueMediaIds_UTCID04() {
         assertThatThrownBy(() -> mediaHelper.validateUniqueMediaIds(Arrays.asList(m1, null)))
-                .isInstanceOf(IllegalArgumentException.class).hasMessage("Media IDs cannot contain null values");
+                .isInstanceOf(AppException.class).hasMessage("Media IDs cannot contain null values");
     }
 
     @Test
     void ValidateUniqueMediaIds_UTCID05() {
         assertThatThrownBy(() -> mediaHelper.validateUniqueMediaIds(List.of(m1, m1)))
-                .isInstanceOf(IllegalArgumentException.class).hasMessage("Media IDs cannot contain duplicates");
+                .isInstanceOf(AppException.class).hasMessage("Media IDs cannot contain duplicates");
     }
 
     private Media media(UUID id, MediaType type, MediaStatus status) {
@@ -175,7 +175,7 @@ class RecipeHelpersUnitTest {
     @Test
     void LoadMediaMap_UTCID05() {
         assertThatThrownBy(() -> mediaHelper.loadMediaMap(Arrays.asList(m1, null)))
-                .isInstanceOf(IllegalArgumentException.class).hasMessage("Media IDs cannot contain null values");
+                .isInstanceOf(AppException.class).hasMessage("Media IDs cannot contain null values");
     }
 
     @Test
@@ -183,7 +183,7 @@ class RecipeHelpersUnitTest {
         stubMedia();
         UUID m9 = UUID.randomUUID();
         assertThatThrownBy(() -> mediaHelper.loadMediaMap(Set.of(m1, m9)))
-                .isInstanceOf(IllegalArgumentException.class).hasMessage("Media not found: [" + m9 + "]");
+                .isInstanceOf(AppException.class).hasMessage("Media not found: [" + m9 + "]");
     }
 
     @Test
@@ -203,14 +203,14 @@ class RecipeHelpersUnitTest {
     @Test
     void ResolveMedia_UTCID03() {
         assertThatThrownBy(() -> mediaHelper.resolveMedia(m1, MediaType.IMAGE, Map.of(), Set.of()))
-                .isInstanceOf(IllegalArgumentException.class).hasMessage("Media not found: " + m1);
+                .isInstanceOf(AppException.class).hasMessage("Media not found: " + m1);
     }
 
     @Test
     void ResolveMedia_UTCID04() {
         Map<UUID, Media> map = Map.of(m1, media(m1, MediaType.IMAGE, MediaStatus.TEMP));
         assertThatThrownBy(() -> mediaHelper.resolveMedia(m1, MediaType.VIDEO, map, Set.of()))
-                .isInstanceOf(IllegalArgumentException.class).hasMessage("Media " + m1 + " must have type VIDEO");
+                .isInstanceOf(AppException.class).hasMessage("Media " + m1 + " must have type VIDEO");
     }
 
     @Test
@@ -218,7 +218,7 @@ class RecipeHelpersUnitTest {
         UUID m3 = UUID.randomUUID();
         Map<UUID, Media> map = Map.of(m3, media(m3, MediaType.IMAGE, MediaStatus.ATTACHED));
         assertThatThrownBy(() -> mediaHelper.resolveMedia(m3, MediaType.IMAGE, map, Set.of()))
-                .isInstanceOf(IllegalArgumentException.class).hasMessage("Media " + m3 + " is already attached to another resource");
+                .isInstanceOf(AppException.class).hasMessage("Media " + m3 + " is already attached to another resource");
     }
 
     private static RecipeStepEmbeddedRequest embedded(RecipeStepType type, Integer duration) {

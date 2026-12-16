@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.recipe.service.impl;
 
+import com.manhnv.capstonebakerai.recipe.exception.RecipeBookmarkErrorCode;
+import com.manhnv.capstonebakerai.recipe.exception.RecipeRatingErrorCode;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.common.exception.CommonErrorCode;
 import com.manhnv.capstonebakerai.common.exception.ErrorCode;
@@ -648,6 +650,14 @@ class RecipeSocialServicesUnitTest {
     void CreateRecipeRating_UTCID09() {
         when(ratingRepository.existsByRecipe_IdAndCustomer_Id(recipeP.getId(), customer.getId())).thenReturn(true);
         assertThatThrownBy(() -> rate(3, null, null)).hasMessage("Rating already exists");
+        assertError(() -> rate(3, null, null), RecipeRatingErrorCode.RATING_ALREADY_EXISTS);
+        assertNotRated();
+    }
+
+    @Test
+    void CreateRecipeRating_InvalidScore_ReturnsBadRequestCode() {
+        assertError(() -> rate(6, null, null), RecipeRatingErrorCode.INVALID_RATING_SCORE);
+        assertError(() -> rate(null, null, null), RecipeRatingErrorCode.RATING_SCORE_REQUIRED);
         assertNotRated();
     }
 
@@ -857,6 +867,8 @@ class RecipeSocialServicesUnitTest {
         when(bookmarkRepository.existsByRecipe_IdAndCustomer_Id(recipeP.getId(), customer.getId())).thenReturn(true);
         assertThatThrownBy(() -> bookmarkService.create(RecipeBookmarkRequest.builder().recipeId(recipeP.getId()).build()))
                 .hasMessage("Bookmark already exists");
+        assertError(() -> bookmarkService.create(RecipeBookmarkRequest.builder().recipeId(recipeP.getId()).build()),
+                RecipeBookmarkErrorCode.BOOKMARK_ALREADY_EXISTS);
         assertNotBookmarked();
     }
 
@@ -995,5 +1007,159 @@ class RecipeSocialServicesUnitTest {
         assertThat(result.getContent()).extracting(RecipeBookmarkResponse::getRecipeId).containsExactly(recipeP.getId());
         assertThat(result.getTotalElements()).isEqualTo(1);
         verify(bookmarkRepository, never()).findByCustomer_Id(any(), any());
+    }
+
+    private Page<RecipeBookmark> bookmarks(int count, int pageNumber, int size, long total) {
+        return page(count, pageNumber, size, total,
+                i -> RecipeBookmark.builder().id(UUID.randomUUID()).recipe(recipeP).customer(customer).build());
+    }
+
+    @Test
+    void GetAllRecipeBookmarks_UTCID01() {
+        TestAuth.login(UUID.randomUUID(), "ROLE_ADMIN");
+        when(bookmarkRepository.findAll(any(Pageable.class))).thenReturn(bookmarks(3, 0, 10, 3));
+        PageResponse<RecipeBookmarkResponse> result = bookmarkService.getAll(pageable);
+        assertThat(result.getContent()).hasSize(3);
+        verify(bookmarkRepository, never()).findByCustomer_Id(any(), any());
+    }
+
+    @Test
+    void GetAllRecipeBookmarks_UTCID02() {
+        TestAuth.login(UUID.randomUUID(), "ROLE_MANAGER");
+        when(bookmarkRepository.findAll(any(Pageable.class))).thenReturn(bookmarks(1, 1, 2, 3));
+        PageResponse<RecipeBookmarkResponse> result = bookmarkService.getAll(PageRequest.of(1, 2));
+        assertThat(result.getContent()).hasSize(1);
+        assertThat(result.getCurrentPage()).isEqualTo(1);
+        assertThat(result.getTotalPages()).isEqualTo(2);
+    }
+
+    @Test
+    void GetAllRecipeBookmarks_UTCID03() {
+        when(bookmarkRepository.findByCustomer_Id(eq(customer.getId()), any())).thenReturn(bookmarks(2, 0, 10, 2));
+        assertThat(bookmarkService.getAll(pageable).getContent()).hasSize(2);
+        verify(bookmarkRepository, never()).findAll(any(Pageable.class));
+    }
+
+    @Test
+    void GetAllRecipeBookmarks_UTCID04() {
+        when(customerRepository.findByUser_UserId(me.getUserId())).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> bookmarkService.getAll(pageable))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        verify(bookmarkRepository, never()).findByCustomer_Id(any(), any());
+        verify(bookmarkRepository, never()).findAll(any(Pageable.class));
+    }
+
+    @Test
+    void GetAllRecipeBookmarks_UTCID05() {
+        when(bookmarkRepository.findByCustomer_Id(eq(customer.getId()), any())).thenReturn(bookmarks(0, 0, 10, 0));
+        PageResponse<RecipeBookmarkResponse> result = bookmarkService.getAll(pageable);
+        assertThat(result.getContent()).isEmpty();
+        assertThat(result.isHasNext()).isFalse();
+    }
+
+    @Test
+    void GetBookmarksByRecipeId_UTCID01() {
+        when(bookmarkRepository.findByRecipe_Id(eq(recipeP.getId()), any())).thenReturn(bookmarks(2, 0, 10, 2));
+        PageResponse<RecipeBookmarkResponse> result = bookmarkService.getByRecipeId(recipeP.getId(), pageable);
+        assertThat(result.getContent()).hasSize(2)
+                .allSatisfy(b -> assertThat(b.getRecipeId()).isEqualTo(recipeP.getId()));
+    }
+
+    @Test
+    void GetBookmarksByRecipeId_UTCID02() {
+        when(bookmarkRepository.findByRecipe_Id(eq(recipeP.getId()), any())).thenReturn(bookmarks(2, 1, 2, 5));
+        PageResponse<RecipeBookmarkResponse> result = bookmarkService.getByRecipeId(recipeP.getId(), PageRequest.of(1, 2));
+        assertThat(result.getContent()).hasSize(2);
+        assertThat(result.getCurrentPage()).isEqualTo(1);
+        assertThat(result.getTotalPages()).isEqualTo(3);
+        assertThat(result.isHasNext()).isTrue();
+    }
+
+    @Test
+    void GetBookmarksByRecipeId_UTCID03() {
+        when(bookmarkRepository.findByRecipe_Id(eq(recipeQ.getId()), any())).thenReturn(bookmarks(0, 0, 10, 0));
+        PageResponse<RecipeBookmarkResponse> result = bookmarkService.getByRecipeId(recipeQ.getId(), pageable);
+        assertThat(result.getContent()).isEmpty();
+        assertThat(result.isHasNext()).isFalse();
+    }
+
+    @Test
+    void GetRatingsByCustomerId_UTCID01() {
+        when(ratingRepository.findByCustomer_Id(eq(customer.getId()), any())).thenReturn(ratings(3));
+        assertThat(ratingService.getByCustomerId(customer.getId(), null, pageable).getContent()).hasSize(3);
+    }
+
+    @Test
+    void GetRatingsByCustomerId_UTCID02() {
+        when(ratingRepository.findByCustomer_IdAndScore(eq(customer.getId()), eq(5), any())).thenReturn(ratings(2));
+        assertThat(ratingService.getByCustomerId(customer.getId(), "5", pageable).getContent()).hasSize(2);
+        verify(ratingRepository, never()).findByCustomer_Id(any(), any());
+    }
+
+    @Test
+    void GetRatingsByCustomerId_UTCID03() {
+        when(ratingRepository.findByCustomer_IdAndScore(eq(customer.getId()), eq(4), any())).thenReturn(ratings(1));
+        assertThat(ratingService.getByCustomerId(customer.getId(), " 4 ", pageable).getContent()).hasSize(1);
+    }
+
+    @Test
+    void GetRatingsByCustomerId_UTCID04() {
+        when(ratingRepository.findByCustomer_Id(eq(customer.getId()), any())).thenReturn(ratings(3));
+        assertThat(ratingService.getByCustomerId(customer.getId(), "abc", pageable).getContent()).hasSize(3);
+        verify(ratingRepository, never()).findByCustomer_IdAndScore(any(), anyInt(), any());
+    }
+
+    @Test
+    void GetRatingsByCustomerId_UTCID05() {
+        when(ratingRepository.findByCustomer_Id(eq(otherCustomer.getId()), any())).thenReturn(ratings(0));
+        assertThat(ratingService.getByCustomerId(otherCustomer.getId(), null, pageable).getContent()).isEmpty();
+    }
+
+    @Test
+    void GetCommentsByUserId_UTCID01() {
+        when(commentRepository.findByUser_UserIdAndDeletedFalseAndRecipe_RecipeStatus(eq(ownerA.getUserId()), eq(RecipeStatus.PUBLISHED), any()))
+                .thenReturn(comments(2));
+        assertThat(commentService.getByUserId(ownerA.getUserId(), null, pageable).getContent()).hasSize(2);
+        verify(commentRepository, never()).findByUser_UserIdAndDeletedFalse(any(), any());
+    }
+
+    @Test
+    void GetCommentsByUserId_UTCID02() {
+        when(commentRepository.findByUser_UserIdAndDeletedFalseAndRecipe_RecipeStatusAndContentContainingIgnoreCase(
+                eq(ownerA.getUserId()), eq(RecipeStatus.PUBLISHED), eq("ngon"), any())).thenReturn(comments(1));
+        assertThat(commentService.getByUserId(ownerA.getUserId(), " ngon ", pageable).getContent()).hasSize(1);
+    }
+
+    @Test
+    void GetCommentsByUserId_UTCID03() {
+        when(commentRepository.findByUser_UserIdAndDeletedFalseAndRecipe_RecipeStatus(eq(ownerA.getUserId()), eq(RecipeStatus.PUBLISHED), any()))
+                .thenReturn(comments(2));
+        assertThat(commentService.getByUserId(ownerA.getUserId(), "   ", pageable).getContent()).hasSize(2);
+        verify(commentRepository, never()).findByUser_UserIdAndDeletedFalseAndRecipe_RecipeStatusAndContentContainingIgnoreCase(any(), any(), any(), any());
+    }
+
+    @Test
+    void GetCommentsByUserId_UTCID04() {
+        TestAuth.login(UUID.randomUUID(), "ROLE_BAKER_STAFF");
+        when(commentRepository.findByUser_UserIdAndDeletedFalse(eq(ownerA.getUserId()), any())).thenReturn(comments(3));
+        assertThat(commentService.getByUserId(ownerA.getUserId(), null, pageable).getContent()).hasSize(3);
+        verify(commentRepository, never()).findByUser_UserIdAndDeletedFalseAndRecipe_RecipeStatus(any(), any(), any());
+    }
+
+    @Test
+    void GetCommentsByUserId_UTCID05() {
+        TestAuth.login(UUID.randomUUID(), "ROLE_ADMIN");
+        when(commentRepository.findByUser_UserIdAndDeletedFalseAndContentContainingIgnoreCase(eq(ownerA.getUserId()), eq("bơ"), any()))
+                .thenReturn(comments(1));
+        assertThat(commentService.getByUserId(ownerA.getUserId(), "bơ", pageable).getContent()).hasSize(1);
+    }
+
+    @Test
+    void GetCommentsByUserId_UTCID06() {
+        when(commentRepository.findByUser_UserIdAndDeletedFalseAndRecipe_RecipeStatus(eq(userB.getUserId()), eq(RecipeStatus.PUBLISHED), any()))
+                .thenReturn(comments(0));
+        PageResponse<RecipeCommentResponse> result = commentService.getByUserId(userB.getUserId(), null, pageable);
+        assertThat(result.getContent()).isEmpty();
+        verify(commentRepository, never()).countVisibleReplies(any());
     }
 }

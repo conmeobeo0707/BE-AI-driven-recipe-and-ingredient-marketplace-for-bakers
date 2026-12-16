@@ -259,8 +259,15 @@ class MediaServicesUnitTest {
     }
 
     @Test
-    void UploadVideo_UTCID05() {
-        assertThat(mediaService.uploadVideo(file("big.mp4", "video/mp4", ftyp(50 * MB))).getUrl()).endsWith(".mp4");
+    void UploadVideo_UTCID05() throws java.io.IOException {
+        // Exactly 100 MB (the limit). The content is streamed, so a mock with an MP4 header stands in for the bytes.
+        MultipartFile big = mock(MultipartFile.class);
+        when(big.isEmpty()).thenReturn(false);
+        when(big.getSize()).thenReturn(100L * MB);
+        when(big.getOriginalFilename()).thenReturn("big.mp4");
+        when(big.getContentType()).thenReturn("video/mp4");
+        when(big.getInputStream()).thenAnswer(inv -> new java.io.ByteArrayInputStream(ftyp(64)));
+        assertThat(mediaService.uploadVideo(big).getUrl()).endsWith(".mp4");
     }
 
     @Test

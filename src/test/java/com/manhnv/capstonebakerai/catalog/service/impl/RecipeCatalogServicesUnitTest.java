@@ -249,6 +249,13 @@ class RecipeCatalogServicesUnitTest {
     }
 
     @Test
+    void DeleteRecipeCategory_UTCID03() {
+        when(categoryRepository.isUsedByRecipes(c1.getId())).thenReturn(true);
+        assertCode(() -> categoryService.delete(c1.getId()), RecipeCatalogErrorCode.CATEGORY_IN_USE);
+        verify(categoryRepository, never()).deleteById(any());
+    }
+
+    @Test
     void GetAllRecipeCategories_UTCID01() {
         when(categoryRepository.findAll(any(Pageable.class))).thenReturn(categories(3));
         assertThat(categoryService.getAll(null, pageable).getTotalElements()).isEqualTo(3);

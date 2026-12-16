@@ -185,8 +185,10 @@ class VideoExtractionServicesUnitTest {
     @Test
     void ExtractAndSaveRecipeFromVideo_UTCID01() {
         geminiReturns(raw(true));
-        RecipeResponse response = RecipeVideoExtractionJobFixture.extractAndSave(service, video.getId()).recipe();
+        var saved = RecipeVideoExtractionJobFixture.extractAndSave(service, video.getId());
+        RecipeResponse response = saved.recipe();
         assertThat(response.getRecipeStatus()).isEqualTo(RecipeStatus.PERSONAL);
+        assertThat(saved.sourceStats()).isNotNull();
         verify(loyaltyService).chargeForAi(customerId, AiFeature.RECIPE_VIDEO);
         verify(mockPersister).save(eq(video.getId()), eq(userId), any());
         verify(loyaltyService, never()).refundAiError(any(), any());
@@ -304,6 +306,8 @@ class VideoExtractionServicesUnitTest {
         assertThat(response.category().categoryId()).isEqualTo(cake.getId());
         assertThat(response.ingredients().get(0).ingredientId()).isEqualTo(flour.getId());
         assertThat(response.tools().get(0).toolId()).isEqualTo(bowl.getId());
+        assertThat(response.sourceStats()).isNotNull();
+        assertThat(response.sourceStats().formulaVersion()).isEqualTo(1);
         assertPreviewHasNoSideEffects();
     }
 

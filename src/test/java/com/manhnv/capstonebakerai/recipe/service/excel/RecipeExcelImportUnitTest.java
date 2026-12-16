@@ -454,4 +454,106 @@ class RecipeExcelImportUnitTest {
         assertThat(result.recipes()).isEmpty();
         assertThat(errors(result)).anyMatch(m -> m.startsWith("Nguyên liệu 'Bột mì' dùng các đơn vị không quy đổi được với nhau"));
     }
+
+    // ---- RecipeExcelTemplateService.buildTemplate ----
+
+    private final RecipeExcelTemplateService templateService = new RecipeExcelTemplateService(categoryRepository,
+            ingredientRepository, toolRepository, unitRepository);
+    private final Ingredient sugar = Ingredient.builder().id(UUID.randomUUID()).name("Đường").build();
+    private final Tool oven = Tool.builder().id(UUID.randomUUID()).name("Lò nướng").build();
+
+    private static XSSFWorkbook open(byte[] bytes) throws IOException {
+        return new XSSFWorkbook(new ByteArrayInputStream(bytes));
+    }
+
+    private static List<String> masterColumn(XSSFWorkbook workbook, int column) {
+        Sheet sheet = workbook.getSheet(RecipeSheetLayout.SHEET_MASTER_DATA);
+        List<String> values = new ArrayList<>();
+        for (int r = 1; r <= sheet.getLastRowNum(); r++) {
+            Row row = sheet.getRow(r);
+            if (row != null && row.getCell(column) != null) {
+                values.add(row.getCell(column).getStringCellValue());
+            }
+        }
+        return values;
+    }
+
+    private static String cell(XSSFWorkbook workbook, int row, int column) {
+        Row r = workbook.getSheet(RecipeSheetLayout.SHEET_TEMPLATE).getRow(row);
+        return r == null || r.getCell(column) == null ? null : r.getCell(column).toString();
+    }
+
+    @Test
+    void BuildRecipeExcelTemplate_UTCID01() throws IOException {
+        when(categoryRepository.findAllByOrderByNameAscIdAsc()).thenReturn(List.of(cake));
+        try (XSSFWorkbook workbook = open(templateService.buildTemplate())) {
+            assertThat(workbook.getNumberOfSheets()).isEqualTo(3);
+            assertThat(workbook.getSheetName(0)).isEqualTo(RecipeSheetLayout.SHEET_GUIDE);
+            assertThat(workbook.getSheetName(1)).isEqualTo(RecipeSheetLayout.SHEET_TEMPLATE);
+            assertThat(workbook.getSheetName(2)).isEqualTo(RecipeSheetLayout.SHEET_MASTER_DATA);
+            assertThat(workbook.getActiveSheetIndex()).isEqualTo(1);
+            assertThat(workbook.isSheetHidden(2)).isTrue();
+            assertThat(workbook.getSheet(RecipeSheetLayout.SHEET_MASTER_DATA).getProtect()).isTrue();
+        }
+    }
+
+    @Test
+    void BuildRecipeExcelTemplate_UTCID02() throws IOException {
+        when(categoryRepository.findAllByOrderByNameAscIdAsc()).thenReturn(List.of(cake));
+        try (XSSFWorkbook workbook = open(templateService.buildTemplate())) {
+            assertThat(masterColumn(workbook, 0)).containsExactly("Bánh ngọt");
+            assertThat(masterColumn(workbook, 1)).containsExactly("Bột mì");
+            assertThat(masterColumn(workbook, 2)).containsExactly("Tô trộn");
+            assertThat(masterColumn(workbook, 5)).containsExactly("g");
+            assertThat(workbook.getName(RecipeSheetLayout.RANGE_INGREDIENTS).getRefersToFormula())
+                    .isEqualTo("'MasterData'!$B$2:$B$2");
+        }
+        verify(ingredientRepository).findAllByStatusOrderByNameAscIdAsc(CatalogStatus.PUBLISHED);
+        verify(toolRepository).findAllByStatusOrderByNameAscIdAsc(CatalogStatus.PUBLISHED);
+        verify(unitRepository).findAllByStatusOrderByNameAscIdAsc(CatalogStatus.PUBLISHED);
+    }
+
+    @Test
+    void BuildRecipeExcelTemplate_UTCID03() throws IOException {
+        when(categoryRepository.findAllByOrderByNameAscIdAsc()).thenReturn(List.of(cake));
+        when(ingredientRepository.findAllByStatusOrderByNameAscIdAsc(CatalogStatus.PUBLISHED)).thenReturn(List.of(flour, sugar));
+        when(toolRepository.findAllByStatusOrderByNameAscIdAsc(CatalogStatus.PUBLISHED)).thenReturn(List.of(bowl, oven));
+        try (XSSFWorkbook workbook = open(templateService.buildTemplate())) {
+            int first = RecipeSheetLayout.STEP_FIRST_DATA_ROW;
+            assertThat(cell(workbook, RecipeSheetLayout.CATEGORY_ROW, RecipeSheetLayout.VALUE_COLUMN)).isEqualTo("Bánh ngọt");
+            assertThat(cell(workbook, first, RecipeSheetLayout.COL_INGREDIENT)).isEqualTo("Bột mì");
+            assertThat(cell(workbook, first + 1, RecipeSheetLayout.COL_INGREDIENT)).isEqualTo("Đường");
+            assertThat(cell(workbook, first, RecipeSheetLayout.COL_TOOL)).isEqualTo("Tô trộn");
+            assertThat(cell(workbook, first + 2, RecipeSheetLayout.COL_TOOL)).isEqualTo("Lò nướng");
+        }
+    }
+
+    @Test
+    void BuildRecipeExcelTemplate_UTCID04() throws IOException {
+        when(categoryRepository.findAllByOrderByNameAscIdAsc()).thenReturn(List.of());
+        when(ingredientRepository.findAllByStatusOrderByNameAscIdAsc(CatalogStatus.PUBLISHED)).thenReturn(List.of());
+        when(toolRepository.findAllByStatusOrderByNameAscIdAsc(CatalogStatus.PUBLISHED)).thenReturn(List.of());
+        when(unitRepository.findAllByStatusOrderByNameAscIdAsc(CatalogStatus.PUBLISHED)).thenReturn(List.of());
+        try (XSSFWorkbook workbook = open(templateService.buildTemplate())) {
+            int first = RecipeSheetLayout.STEP_FIRST_DATA_ROW;
+            assertThat(masterColumn(workbook, 1)).isEmpty();
+            assertThat(cell(workbook, RecipeSheetLayout.CATEGORY_ROW, RecipeSheetLayout.VALUE_COLUMN)).isNull();
+            assertThat(cell(workbook, first, RecipeSheetLayout.COL_INGREDIENT)).isNull();
+            assertThat(cell(workbook, first, RecipeSheetLayout.COL_TOOL)).isNull();
+            assertThat(cell(workbook, RecipeSheetLayout.TITLE_ROW, RecipeSheetLayout.VALUE_COLUMN)).isEqualTo("Bánh mì bơ tỏi");
+            assertThat(workbook.getName(RecipeSheetLayout.RANGE_INGREDIENTS).getRefersToFormula())
+                    .isEqualTo("'MasterData'!$B$2:$B$2");
+        }
+    }
+
+    @Test
+    void BuildRecipeExcelTemplate_UTCID05() throws IOException {
+        when(categoryRepository.findAllByOrderByNameAscIdAsc()).thenReturn(List.of(cake));
+        try (XSSFWorkbook workbook = open(templateService.buildTemplate())) {
+            Sheet guide = workbook.getSheet(RecipeSheetLayout.SHEET_GUIDE);
+            assertThat(guide.getRow(0).getCell(0).getStringCellValue()).isEqualTo("HƯỚNG DẪN IMPORT CÔNG THỨC");
+            assertThat(guide.getRow(2).getCell(0).getStringCellValue()).startsWith("1. ");
+            assertThat(guide.getRow(13).getCell(0).getStringCellValue()).startsWith("12. ");
+        }
+    }
 }

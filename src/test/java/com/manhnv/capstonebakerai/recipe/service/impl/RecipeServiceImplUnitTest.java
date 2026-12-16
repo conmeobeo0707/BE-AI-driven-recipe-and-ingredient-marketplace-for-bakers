@@ -504,7 +504,7 @@ class RecipeServiceImplUnitTest {
         TestAuth.login(userA, "ROLE_CUSTOMER");
         Media image = media(MediaType.IMAGE, MediaStatus.TEMP);
         assertThatThrownBy(() -> create(validRequest().imageIds(List.of(image.getId(), image.getId())).build()))
-                .isInstanceOf(IllegalArgumentException.class).hasMessage("Media IDs cannot contain duplicates");
+                .isInstanceOf(AppException.class).hasMessage("Media IDs cannot contain duplicates");
         verify(repository, never()).save(any());
     }
 
@@ -513,7 +513,7 @@ class RecipeServiceImplUnitTest {
         TestAuth.login(userA, "ROLE_CUSTOMER");
         Media image = media(MediaType.IMAGE, MediaStatus.ATTACHED);
         assertThatThrownBy(() -> create(validRequest().imageIds(List.of(image.getId())).build()))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("is already attached to another resource");
+                .isInstanceOf(AppException.class).hasMessageContaining("is already attached to another resource");
     }
 
     private UUID publishedUnit(String name) {
@@ -697,7 +697,7 @@ class RecipeServiceImplUnitTest {
         TestAuth.login(userA, "ROLE_CUSTOMER");
         assertThatThrownBy(() -> service.update(recipe.getId(), updateRequest(RecipeStatus.DRAFT)
                 .imageIds(List.of(oldImage1.getId(), foreign.getId())).build()))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("is already attached to another resource");
+                .isInstanceOf(AppException.class).hasMessageContaining("is already attached to another resource");
     }
 
     @Test

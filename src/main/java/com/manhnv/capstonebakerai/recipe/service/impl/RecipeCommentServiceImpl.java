@@ -82,10 +82,7 @@ public class RecipeCommentServiceImpl implements RecipeCommentService {
         User user = userRepository.findById(currentUserId)
                 .orElseThrow(() -> new AppException(RecipeCommentErrorCode.USER_NOT_FOUND));
 
-        RecipeComment entity = new RecipeComment();
-        entity.setRecipe(recipe);
-        entity.setUser(user);
-        entity.setContent(request.getContent().trim());
+        RecipeComment entity = RecipeCommentMapper.toEntity(request, recipe, user);
 
         UUID parentOwnerId = null;
         if (request.getParentId() != null) {
