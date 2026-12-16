@@ -12,6 +12,12 @@ public record OrderItemResponse(
         String unitName,
         int quantity,
         BigDecimal unitPrice,
-        BigDecimal lineTotal
+        BigDecimal lineTotal,
+        Integer expiryDiscountQuantity,
+        BigDecimal expiryDiscountUnitPrice,
+        BigDecimal wholesaleMinBaseQuantity,
+        BigDecimal wholesaleDiscountPercent,
+        BigDecimal appliedDiscountPercent,
+        BigDecimal originalUnitPrice
 ) {
 }

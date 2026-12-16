@@ -12,7 +12,13 @@ public interface CartMapper {
 
     /** Giá và tình trạng còn hàng do service tính, mapper chỉ ghép vào response. */
     record ItemState(BigDecimal originalUnitPrice, BigDecimal discountPercent, BigDecimal unitPrice,
-                     BigDecimal subtotal, BigDecimal availableQuantity, boolean purchasable) {
+                     BigDecimal subtotal, BigDecimal availableQuantity, boolean purchasable,
+                     BigDecimal expiryDiscountQuantity, BigDecimal expiryDiscountUnitPrice) {
+        public ItemState(BigDecimal originalUnitPrice, BigDecimal discountPercent, BigDecimal unitPrice,
+                BigDecimal subtotal, BigDecimal availableQuantity, boolean purchasable) {
+            this(originalUnitPrice, discountPercent, unitPrice, subtotal, availableQuantity, purchasable,
+                    BigDecimal.ZERO, null);
+        }
     }
 
     @Mapping(target = "id", source = "item.id")
@@ -31,5 +37,7 @@ public interface CartMapper {
     @Mapping(target = "subtotal", source = "state.subtotal")
     @Mapping(target = "availableQuantity", source = "state.availableQuantity")
     @Mapping(target = "purchasable", source = "state.purchasable")
+    @Mapping(target = "expiryDiscountQuantity", source = "state.expiryDiscountQuantity")
+    @Mapping(target = "expiryDiscountUnitPrice", source = "state.expiryDiscountUnitPrice")
     CartItemResponse toItemResponse(CartItem item, ItemState state);
 }

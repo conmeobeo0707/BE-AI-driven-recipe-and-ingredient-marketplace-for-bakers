@@ -17,6 +17,8 @@ public interface RequestQuoteMapper {
     @Mapping(source = "details", target = "items")
     @Mapping(target = "handledBy", ignore = true)
     @Mapping(target = "orderCode", ignore = true)
+    @Mapping(target = "pricingPreview", ignore = true)
+    @Mapping(target = "orderPricing", ignore = true)
     RequestQuoteResponse toResponse(RequestQuote quote, @Context QuoteLookup lookup);
 
     @Mapping(source = "customer.id", target = "customerId")

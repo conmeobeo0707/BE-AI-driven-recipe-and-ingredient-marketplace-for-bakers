@@ -141,6 +141,10 @@ public class SecurityConfig {
                         .hasAnyRole("ADMIN", "MANAGER", "BAKER_STAFF")
                         .requestMatchers(HttpMethod.POST, "/api/products/low-stock/alerts")
                         .hasAnyRole("MANAGER", "STAFF")
+                        .requestMatchers("/api/v1/staff/request-quotes", "/api/v1/staff/request-quotes/**")
+                        .hasAnyRole("MANAGER", "STAFF")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/staff/orders", "/api/v1/staff/orders/quote-shipping-rates")
+                        .hasAnyRole("MANAGER", "STAFF")
                         .requestMatchers(HttpMethod.POST, "/api/products", "/api/product-categories")
                         .hasRole("MANAGER")
                         .requestMatchers(HttpMethod.PUT, "/api/products/{id}", "/api/products/{id}/combo-items",

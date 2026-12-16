@@ -166,8 +166,9 @@ public class CartServiceImpl implements CartService{
 
     private CartResponse buildResponse(Cart cart) {
         Map<UUID, ProductResponse> availability = new HashMap<>();
+        Map<UUID, BigDecimal> expiryRemaining = new HashMap<>();
         List<CartItemResponse> items = cartItemRepository.findAllByCartId(cart.getId()).stream()
-                .map(item -> cartMapper.toItemResponse(item, itemState(item, availability)))
+                .map(item -> cartMapper.toItemResponse(item, itemState(item, availability, expiryRemaining)))
                 .toList();
 
         BigDecimal totalAmount = items.stream()
@@ -177,7 +178,8 @@ public class CartServiceImpl implements CartService{
         return new CartResponse(cart.getId(), items, items.size(), totalAmount);
     }
 
-    private CartMapper.ItemState itemState(CartItem item, Map<UUID, ProductResponse> availability) {
+    private CartMapper.ItemState itemState(CartItem item, Map<UUID, ProductResponse> availability,
+            Map<UUID, BigDecimal> expiryRemaining) {
         Product product = item.getProduct();
         ProductUnit unit = item.getUom();
 
@@ -202,7 +204,15 @@ public class CartServiceImpl implements CartService{
                 && stock.saleableQuantity().compareTo(
                         item.getQuantity().max(BigDecimal.ONE).multiply(unit.getConversionFactor())) >= 0;
 
+        BigDecimal expiryPrice = purchasable ? ProductPricing.expiryDiscountUnitPrice(product, unit) : null;
+        BigDecimal expiryQuantity = BigDecimal.ZERO;
+        if (expiryPrice != null && stock.expiryDiscountQuantity() != null) {
+            expiryRemaining.putIfAbsent(product.getProductId(), stock.expiryDiscountQuantity());
+            expiryQuantity = ProductPricing.takeDiscountedQuantity(expiryRemaining, product.getProductId(),
+                    unit.getConversionFactor(), item.getQuantity());
+        }
         return new CartMapper.ItemState(originalPrice, discountPercent, unitPrice,
-                unitPrice.multiply(item.getQuantity()), availableQuantity, purchasable);
+                ProductPricing.lineTotal(unitPrice, expiryPrice, item.getQuantity(), expiryQuantity),
+                availableQuantity, purchasable, expiryQuantity, expiryQuantity.signum() > 0 ? expiryPrice : null);
     }
 }

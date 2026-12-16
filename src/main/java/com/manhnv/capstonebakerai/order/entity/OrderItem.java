@@ -1,9 +1,11 @@
 package com.manhnv.capstonebakerai.order.entity;
 
+import com.manhnv.capstonebakerai.warehouse.dto.StockLine;
 import jakarta.persistence.*;
 import lombok.*;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.UUID;
 
 @Entity
@@ -50,6 +52,34 @@ public class OrderItem {
     @Column(name = "line_total", nullable = false, precision = 19, scale = 2)
     private BigDecimal lineTotal;
 
+    @Column(name = "wholesale_min_base_quantity", precision = 10, scale = 2)
+    private BigDecimal wholesaleMinBaseQuantity;
+
+    @Column(name = "wholesale_discount_percent", precision = 5, scale = 2)
+    private BigDecimal wholesaleDiscountPercent;
+
+    @Column(name = "applied_discount_percent", precision = 5, scale = 2)
+    private BigDecimal appliedDiscountPercent;
+
+    @Column(name = "original_unit_price", precision = 19, scale = 2)
+    private BigDecimal originalUnitPrice;
+
+    @Column(name = "expiry_discount_quantity")
+    private Integer expiryDiscountQuantity;
+
+    @Column(name = "expiry_discount_unit_price", precision = 19, scale = 2)
+    private BigDecimal expiryDiscountUnitPrice;
+
+    @Column(name = "expiry_discount_base_quantity", precision = 10, scale = 2)
+    private BigDecimal expiryDiscountBaseQuantity;
+
+    @Column(name = "expiry_discount_until")
+    private LocalDate expiryDiscountUntil;
+
     @Column(name = "weight_gram")
     private int weightGram;
+
+    public StockLine toStockLine() {
+        return new StockLine(productId, productUnitId, quantity, expiryDiscountBaseQuantity, expiryDiscountUntil);
+    }
 }

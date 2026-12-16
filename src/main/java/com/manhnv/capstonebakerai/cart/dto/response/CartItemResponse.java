@@ -23,11 +23,13 @@ public record CartItemResponse(
         @Schema(description = "Giá sau giảm giá, cùng công thức với lúc tạo đơn hàng")
         BigDecimal unitPrice,
         BigDecimal quantity,
-        @Schema(description = "unitPrice x quantity")
+        @Schema(description = "Tổng tiền, bao gồm phần được giảm giá theo hạn sử dụng")
         BigDecimal subtotal,
         @Schema(description = "Số lượng tối đa còn mua được theo đơn vị này")
         BigDecimal availableQuantity,
         @Schema(description = "false nếu sản phẩm/đơn vị đã ngừng bán hoặc không đủ hàng cho quantity hiện tại")
         boolean purchasable,
-        LocalDateTime addedAt) {
+        LocalDateTime addedAt,
+        BigDecimal expiryDiscountQuantity,
+        BigDecimal expiryDiscountUnitPrice) {
 }

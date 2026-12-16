@@ -2,8 +2,10 @@ package com.manhnv.capstonebakerai.quote.controller;
 
 import com.manhnv.capstonebakerai.common.response.ApiResponse;
 import com.manhnv.capstonebakerai.common.security.SecurityUtils;
+import com.manhnv.capstonebakerai.order.enums.PaymentMethod;
 import com.manhnv.capstonebakerai.quote.dto.request.MarkOrderedRequest;
 import com.manhnv.capstonebakerai.quote.dto.request.RejectRequestQuoteRequest;
+import com.manhnv.capstonebakerai.quote.dto.response.RequestQuoteCheckoutPrice;
 import com.manhnv.capstonebakerai.quote.dto.response.RequestQuoteResponse;
 import com.manhnv.capstonebakerai.quote.dto.response.RequestQuoteStaffSummaryResponse;
 import com.manhnv.capstonebakerai.quote.dto.response.RequestQuoteSummaryResponse;
@@ -77,6 +79,11 @@ public class StaffRequestQuoteController {
     @GetMapping("/{id}")
     public ResponseEntity<ApiResponse<RequestQuoteResponse>> getById(@PathVariable UUID id) {
         return ResponseEntity.ok(ApiResponse.success(service.getForStaff(id)));
+    }
+
+    @GetMapping("/{id}/order-pricing")
+    public ApiResponse<RequestQuoteCheckoutPrice> orderPricing(@PathVariable UUID id, @RequestParam PaymentMethod paymentMethod) {
+        return ApiResponse.success(service.previewOrderPricing(id, SecurityUtils.getCurrentUserId(), isManager(), paymentMethod));
     }
 
     @Operation(summary = "API nhận xử lý yêu cầu", description = "PENDING sang IN_PROGRESS. Nếu đã có người nhận trả 409")

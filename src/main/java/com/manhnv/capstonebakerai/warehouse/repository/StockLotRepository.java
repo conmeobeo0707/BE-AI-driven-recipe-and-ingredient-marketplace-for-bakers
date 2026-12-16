@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.warehouse.repository;
 
+import com.manhnv.capstonebakerai.warehouse.dto.ExpiryDiscountAvailability;
 import com.manhnv.capstonebakerai.warehouse.entity.StockLot;
 import com.manhnv.capstonebakerai.warehouse.enums.LotStatus;
 import com.manhnv.capstonebakerai.warehouse.enums.StockReservationStatus;
@@ -57,33 +58,44 @@ public interface StockLotRepository extends JpaRepository<StockLot, UUID>, JpaSp
     String SALEABLE_LOT = "l.productId = :productId and l.status = :status " +
             "and l.currentQuantity > 0 and (l.expiryDate is null or l.expiryDate >= :today)";
 
-    @Query(value = """
-            select coalesce(sum(l.current_quantity), 0) - coalesce(sum((
+    String SALEABLE_QUANTITIES = """
+            select l.expiry_date, l.current_quantity - coalesce((
                 select sum(i.quantity)
                 from stock_reservation_items i
                 join stock_reservations r on r.reservation_id = i.reservation_id
                 where i.lot_id = l.lot_id and r.status = 'ACTIVE' and r.expires_at > :now
-            )), 0)
-                - coalesce(sum((
+            ), 0)
+                - coalesce((
                     select sum(i.quantity)
                     from stock_out_item i join stock_out_notes n on n.note_id = i.note_id
                     where i.lot_id = l.lot_id and n.type = 'DISPOSAL'
                         and n.status = 'PENDING' and n.approved_at is not null
                         and not exists (select 1 from stocktake_notes s
                             where s.note_id = n.stocktake_note_id and s.reviewed_at is not null)
-                )), 0) - coalesce(sum((
+                ), 0) - coalesce((
                     select sum(i.damaged_quantity)
             """ + STOCKTAKE_DAMAGE_HOLD + """
                     and i.lot_id = l.lot_id
-                )), 0)
+                ), 0) as quantity
             from stock_lot l
             where l.product_id = :productId and l.status = 'STORAGE' and l.current_quantity > 0
                 and (l.expiry_date is null or l.expiry_date >= :today)
                 and not exists (select 1 from stocktake_items i join stocktake_notes n on n.note_id = i.note_id
                     where i.lot_id = l.lot_id and n.status = 'DRAFT' and n.reviewed_at is null)
-            """, nativeQuery = true)
+            """;
+
+    @Query(value = "select coalesce(sum(quantity), 0) from (" + SALEABLE_QUANTITIES + ") saleable",
+            nativeQuery = true)
     BigDecimal sumSaleableQuantity(@Param("productId") UUID productId,
             @Param("today") LocalDate today, @Param("now") LocalDateTime now);
+
+    @Query(value = """
+            select min(expiry_date) as "nearestExpiryDate",
+                coalesce(sum(quantity) filter (where expiry_date <= :until), 0) as "discountQuantity"
+            from (
+            """ + SALEABLE_QUANTITIES + ") saleable where quantity > 0", nativeQuery = true)
+    ExpiryDiscountAvailability expiryDiscountAvailability(@Param("productId") UUID productId,
+            @Param("today") LocalDate saleThrough, @Param("now") LocalDateTime now, @Param("until") LocalDate until);
 
     @Query("""
             select distinct l.productId from StockLot l
