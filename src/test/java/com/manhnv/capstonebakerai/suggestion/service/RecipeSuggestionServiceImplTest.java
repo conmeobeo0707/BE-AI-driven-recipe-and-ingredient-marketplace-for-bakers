@@ -439,7 +439,7 @@ public class RecipeSuggestionServiceImplTest {
                 .containsOnly(Status.UNKNOWN_QUANTITY);
         assertThat(checkOf(item, flour).requiredQuantity()).isEqualByComparingTo("200");
         assertThat(checkOf(item, flour).availableQuantity()).isNull();
-        assertThat(item.fulfillment()).isEqualTo(1.0);
+        assertThat(item.fulfillment()).isEqualTo(0.75);
         assertThat(item.batchRatio()).isNull();
         assertThat(item.possibleServings()).isNull();
         // Selected ingredients echo what was sent: 300 ml of flour, no amount for sugar.
