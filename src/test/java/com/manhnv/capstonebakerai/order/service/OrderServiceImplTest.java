@@ -9,6 +9,7 @@ import com.manhnv.capstonebakerai.order.dto.response.*;
 import com.manhnv.capstonebakerai.order.entity.Order;
 import com.manhnv.capstonebakerai.order.enums.OrderHistoryAction;
 import com.manhnv.capstonebakerai.order.enums.OrderStatus;
+import com.manhnv.capstonebakerai.order.enums.OrderType;
 import com.manhnv.capstonebakerai.order.enums.PaymentMethod;
 import com.manhnv.capstonebakerai.order.event.OrderCreatedEvent;
 import com.manhnv.capstonebakerai.order.event.OrderStatusChangedEvent;
@@ -160,7 +161,7 @@ class OrderServiceImplTest {
     private OrderResponse baseResponse() {
         return new OrderResponse(ORDER_ID, CODE, CUSTOMER_ID, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null);
+                null, null, null, null, null, null, OrderType.NORMAL, null);
     }
 
     // ---------- stubs ----------
@@ -985,11 +986,12 @@ class OrderServiceImplTest {
         Customer customer = mock(Customer.class);
         when(customer.getId()).thenReturn(CUSTOMER_ID);
         when(customerRepository.findById(CUSTOMER_ID)).thenReturn(Optional.of(customer));
-        doThrow(new AppException(com.manhnv.capstonebakerai.quote.exception.RequestQuoteErrorCode.REQUEST_QUOTE_NOT_HANDLER))
-                .when(requestQuoteService).assertCanLinkOrder(quoteId, CUSTOMER_ID, USER_ID, false);
+        var order = createRequest(PaymentMethod.COD, null);
+        when(requestQuoteService.priceForOrder(quoteId, CUSTOMER_ID, USER_ID, false, order))
+                .thenThrow(new AppException(com.manhnv.capstonebakerai.quote.exception.RequestQuoteErrorCode.REQUEST_QUOTE_NOT_HANDLER));
 
         assertThatThrownBy(() -> service.createByStaff(USER_ID, false,
-                new StaffCreateOrderRequest(CUSTOMER_ID, null, null, quoteId)))
+                new StaffCreateOrderRequest(CUSTOMER_ID, null, order, quoteId, "price-token")))
                 .isInstanceOf(AppException.class);
 
         verify(orderRepository, never()).save(any());
