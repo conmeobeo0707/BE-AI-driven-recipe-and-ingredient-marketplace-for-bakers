@@ -133,8 +133,9 @@ class MediaServicesUnitTest {
         return keys.getAllValues();
     }
 
+    // UTCID01
     @Test
-    void UploadImages_UTCID01() {
+    void uploadImages_oneJpeg_shouldStoreTempImageWithPublicUrl() {
         List<MediaResponse> result = mediaService.uploadImages(List.of(file("a.jpg", "image/jpeg", jpeg(MB))));
         assertThat(result).hasSize(1);
         assertThat(result.get(0).getStatus()).isEqualTo(MediaStatus.TEMP);
@@ -142,89 +143,101 @@ class MediaServicesUnitTest {
         assertThat(result.get(0).getUrl()).matches("https://cdn\\.example\\.com/media/images/[0-9a-f-]+\\.jpg");
     }
 
+    // UTCID02
     @Test
-    void UploadImages_UTCID02() {
+    void uploadImages_pngAndWebp_shouldKeepEachExtension() {
         List<MediaResponse> result = mediaService.uploadImages(List.of(file("a.png", "image/png", png(1000)), file("b.webp", "image/webp", webp(1000))));
         assertThat(result).hasSize(2);
         assertThat(result.get(0).getUrl()).endsWith(".png");
         assertThat(result.get(1).getUrl()).endsWith(".webp");
     }
 
+    // UTCID03
     @Test
-    void UploadImages_UTCID03() {
+    void uploadImages_jpegNamedPng_shouldUseRealTypeFromContent() {
         List<MediaResponse> result = mediaService.uploadImages(List.of(file("photo.png", "image/png", jpeg(1000))));
         assertThat(result.get(0).getUrl()).endsWith(".jpg");
         verify(storage).upload(eq(R2BucketType.PUBLIC), anyString(), any(ContentStreamProvider.class), anyLong(), eq("image/jpeg"));
     }
 
+    // UTCID04
     @Test
-    void UploadImages_UTCID04() {
+    void uploadImages_tenFilesOf2Megabytes_shouldUploadAll() {
         List<MultipartFile> files = new ArrayList<>();
         for (int i = 0; i < 10; i++) files.add(file("p" + i + ".jpg", "image/jpeg", jpeg(2 * MB)));
         assertThat(mediaService.uploadImages(files)).hasSize(10).allSatisfy(m -> assertThat(m.getStatus()).isEqualTo(MediaStatus.TEMP));
     }
 
+    // UTCID05
     @Test
-    void UploadImages_UTCID05() {
+    void uploadImages_fileOfExactly5Megabytes_shouldBeAccepted() {
         assertThat(mediaService.uploadImages(List.of(file("a.jpg", "image/jpeg", jpeg(5 * MB))))).hasSize(1);
     }
 
+    // UTCID06
     @Test
-    void UploadImages_UTCID06() {
+    void uploadImages_nullOrEmptyList_shouldThrowFileRequired() {
         assertError(() -> mediaService.uploadImages(null), MediaErrorCode.FILE_REQUIRED);
         assertError(() -> mediaService.uploadImages(List.of()), MediaErrorCode.FILE_REQUIRED);
         verify(mediaRepository, never()).save(any());
     }
 
+    // UTCID07
     @Test
-    void UploadImages_UTCID07() {
+    void uploadImages_elevenFiles_shouldThrowTooManyFiles() {
         List<MultipartFile> files = new ArrayList<>();
         for (int i = 0; i < 11; i++) files.add(file("p" + i + ".jpg", "image/jpeg", jpeg(100)));
         assertError(() -> mediaService.uploadImages(files), MediaErrorCode.TOO_MANY_FILES);
         verify(mediaRepository, never()).save(any());
     }
 
+    // UTCID08
     @Test
-    void UploadImages_UTCID08() {
+    void uploadImages_oneEmptyFile_shouldThrowFileRequired() {
         assertError(() -> mediaService.uploadImages(List.of(
                         file("a.jpg", "image/jpeg", jpeg(100)), file("b.jpg", "image/jpeg", new byte[0]))),
                 MediaErrorCode.FILE_REQUIRED);
         verify(mediaRepository, never()).save(any());
     }
 
+    // UTCID09
     @Test
-    void UploadImages_UTCID09() {
+    void uploadImages_fileOver5Megabytes_shouldThrowFileTooLarge() {
         assertError(() -> mediaService.uploadImages(List.of(sizedOnly(5L * MB + 1))),
                 MediaErrorCode.FILE_TOO_LARGE);
         verify(mediaRepository, never()).save(any());
     }
 
+    // UTCID10
     @Test
-    void UploadImages_UTCID10() {
+    void uploadImages_totalSizeOverLimit_shouldThrowTotalSizeExceeded() {
         List<MultipartFile> files = new ArrayList<>();
         for (int i = 0; i < 6; i++) files.add(sizedOnly(4L * MB + MB / 2));
         assertError(() -> mediaService.uploadImages(files), MediaErrorCode.TOTAL_SIZE_EXCEEDED);
         verify(mediaRepository, never()).save(any());
     }
 
+    // UTCID11
     @Test
-    void UploadImages_UTCID11() {
+    void uploadImages_gif_shouldThrowInvalidImageType() {
         byte[] gif = ascii(100, 0, "GIF89a", null);
         assertError(() -> mediaService.uploadImages(List.of(file("a.gif", "image/gif", gif))),
                 MediaErrorCode.INVALID_IMAGE_TYPE);
         verify(mediaRepository, never()).save(any());
     }
 
+    // UTCID12
     @Test
-    void UploadImages_UTCID12() {
+    void uploadImages_textFileNamedJpg_shouldThrowInvalidImageType() {
         assertError(() -> mediaService.uploadImages(List.of(
                         file("note.jpg", "image/jpeg", "hello world text".getBytes()))),
                 MediaErrorCode.INVALID_IMAGE_TYPE);
         verify(mediaRepository, never()).save(any());
     }
 
+    // UTCID13
     @Test
-    void UploadImages_UTCID13() {
+    void uploadImages_storageFailsMidway_shouldDeleteAlreadyUploadedFiles() {
         RuntimeException r2Down = new RuntimeException("R2 unavailable");
         org.mockito.Mockito.doNothing().doThrow(r2Down).when(storage).upload(eq(R2BucketType.PUBLIC), anyString(), any(ContentStreamProvider.class), anyLong(), anyString());
         assertThatThrownBy(() -> mediaService.uploadImages(List.of(file("a.jpg", "image/jpeg", jpeg(100)), file("b.jpg", "image/jpeg", jpeg(100)))))
@@ -233,65 +246,82 @@ class MediaServicesUnitTest {
         verify(storage).delete(R2BucketType.PUBLIC, keys.get(0));
     }
 
+    // UTCID01
     @Test
-    void UploadVideo_UTCID01() {
+    void uploadVideo_mp4_shouldStoreTempVideoWithPublicUrl() {
         MediaResponse response = mediaService.uploadVideo(file("clip.mp4", "video/mp4", ftyp(1000)));
         assertThat(response.getType()).isEqualTo(MediaType.VIDEO);
         assertThat(response.getStatus()).isEqualTo(MediaStatus.TEMP);
         assertThat(response.getUrl()).matches("https://cdn\\.example\\.com/media/videos/[0-9a-f-]+\\.mp4");
     }
 
+    // UTCID02
     @Test
-    void UploadVideo_UTCID02() {
+    void uploadVideo_mov_shouldUseQuicktimeType() {
         assertThat(mediaService.uploadVideo(file("clip.mov", "video/quicktime", ftyp(1000))).getUrl()).endsWith(".mov");
         verify(storage).upload(eq(R2BucketType.PUBLIC), anyString(), any(ContentStreamProvider.class), anyLong(), eq("video/quicktime"));
     }
 
+    // UTCID03
     @Test
-    void UploadVideo_UTCID03() {
+    void uploadVideo_webm_shouldKeepWebmExtension() {
         assertThat(mediaService.uploadVideo(file("clip.webm", "video/webm", webm(1000))).getUrl()).endsWith(".webm");
     }
 
+    // UTCID04
     @Test
-    void UploadVideo_UTCID04() {
+    void uploadVideo_movWithGenericContentType_shouldDetectQuicktime() {
         assertThat(mediaService.uploadVideo(file("clip.mov", "application/octet-stream", ftyp(1000))).getUrl()).endsWith(".mov");
         verify(storage).upload(eq(R2BucketType.PUBLIC), anyString(), any(ContentStreamProvider.class), anyLong(), eq("video/quicktime"));
     }
 
+    // UTCID05
     @Test
-    void UploadVideo_UTCID05() {
-        assertThat(mediaService.uploadVideo(file("big.mp4", "video/mp4", ftyp(50 * MB))).getUrl()).endsWith(".mp4");
+    void uploadVideo_fileOfExactly100Megabytes_shouldBeAccepted() throws java.io.IOException {
+        // Exactly 100 MB (the limit). The content is streamed, so a mock with an MP4 header stands in for the bytes.
+        MultipartFile big = mock(MultipartFile.class);
+        when(big.isEmpty()).thenReturn(false);
+        when(big.getSize()).thenReturn(100L * MB);
+        when(big.getOriginalFilename()).thenReturn("big.mp4");
+        when(big.getContentType()).thenReturn("video/mp4");
+        when(big.getInputStream()).thenAnswer(inv -> new java.io.ByteArrayInputStream(ftyp(64)));
+        assertThat(mediaService.uploadVideo(big).getUrl()).endsWith(".mp4");
     }
 
+    // UTCID06
     @Test
-    void UploadVideo_UTCID06() {
+    void uploadVideo_nullFile_shouldThrowFileRequired() {
         assertError(() -> mediaService.uploadVideo(null), MediaErrorCode.FILE_REQUIRED);
         verify(mediaRepository, never()).save(any());
     }
 
+    // UTCID07
     @Test
-    void UploadVideo_UTCID07() {
+    void uploadVideo_emptyFile_shouldThrowFileRequired() {
         assertError(() -> mediaService.uploadVideo(file("empty.mp4", "video/mp4", new byte[0])),
                 MediaErrorCode.FILE_REQUIRED);
         verify(mediaRepository, never()).save(any());
     }
 
+    // UTCID08
     @Test
-    void UploadVideo_UTCID08() {
+    void uploadVideo_fileOver100Megabytes_shouldThrowFileTooLarge() {
         assertError(() -> mediaService.uploadVideo(sizedOnly(100L * MB + 1)),
                 MediaErrorCode.FILE_TOO_LARGE);
         verify(mediaRepository, never()).save(any());
     }
 
+    // UTCID09
     @Test
-    void UploadVideo_UTCID09() {
+    void uploadVideo_aviContentType_shouldThrowInvalidVideoType() {
         assertError(() -> mediaService.uploadVideo(file("clip.avi", "video/x-msvideo", ftyp(1000))),
                 MediaErrorCode.INVALID_VIDEO_TYPE);
         verify(mediaRepository, never()).save(any());
     }
 
+    // UTCID10
     @Test
-    void UploadVideo_UTCID10() {
+    void uploadVideo_aviContent_shouldThrowInvalidVideoType() {
         byte[] avi = ascii(1000, 8, "AVI ", ascii(1000, 0, "RIFF", null));
         assertError(() -> mediaService.uploadVideo(file("clip.avi", "video/avi", avi)),
                 MediaErrorCode.INVALID_VIDEO_TYPE);
@@ -304,36 +334,41 @@ class MediaServicesUnitTest {
         return media;
     }
 
+    // UTCID01
     @Test
-    void DeleteMedia_UTCID01() {
+    void deleteMedia_tempMediaOfUploader_shouldMarkDeletingAndCleanUp() {
         Media media = stored(MediaStatus.TEMP);
         assertThat(mediaService.deleteMedia(media.getId()).getStatus()).isEqualTo(MediaStatus.DELETING);
         verify(mediaRepository).saveAndFlush(media);
         verify(cleanupService).deleteIfTempOrDeleting(media.getId());
     }
 
+    // UTCID02
     @Test
-    void DeleteMedia_UTCID02() {
+    void deleteMedia_alreadyDeleting_shouldRetryCleanup() {
         Media media = stored(MediaStatus.DELETING);
         assertThat(mediaService.deleteMedia(media.getId()).getStatus()).isEqualTo(MediaStatus.DELETING);
         verify(cleanupService).deleteIfTempOrDeleting(media.getId());
     }
 
+    // UTCID03
     @Test
-    void DeleteMedia_UTCID03() {
+    void deleteMedia_cleanupFails_shouldStayDeletingForScheduler() {
         Media media = stored(MediaStatus.TEMP);
         when(cleanupService.deleteIfTempOrDeleting(media.getId())).thenThrow(new RuntimeException("R2 down"));
         assertThat(mediaService.deleteMedia(media.getId()).getStatus()).isEqualTo(MediaStatus.DELETING);
         assertThat(media.getStatus()).isEqualTo(MediaStatus.DELETING);
     }
 
+    // UTCID04
     @Test
-    void DeleteMedia_UTCID04() {
+    void deleteMedia_unknownId_shouldThrowMediaNotFound() {
         assertError(() -> mediaService.deleteMedia(UUID.randomUUID()), MediaErrorCode.MEDIA_NOT_FOUND);
     }
 
+    // UTCID05
     @Test
-    void DeleteMedia_UTCID05() {
+    void deleteMedia_attachedMedia_shouldThrowMediaInUse() {
         Media media = stored(MediaStatus.ATTACHED);
         assertThatThrownBy(() -> mediaService.deleteMedia(media.getId()))
                 .isInstanceOf(AppException.class)
@@ -342,8 +377,9 @@ class MediaServicesUnitTest {
         verify(cleanupService, never()).deleteIfTempOrDeleting(any());
     }
 
+    // UTCID06
     @Test
-    void DeleteMedia_UTCID06() {
+    void deleteMedia_mediaOfAnotherCustomer_shouldThrowAccessDenied() {
         Media media = stored(MediaStatus.TEMP);
         TestAuth.login(UUID.randomUUID(), "ROLE_CUSTOMER");
         assertThatThrownBy(() -> mediaService.deleteMedia(media.getId()))
@@ -353,8 +389,9 @@ class MediaServicesUnitTest {
         verify(cleanupService, never()).deleteIfTempOrDeleting(any());
     }
 
+    // UTCID07
     @Test
-    void DeleteMedia_UTCID07() {
+    void deleteMedia_mediaWithoutUploader_shouldThrowAccessDenied() {
         Media media = stored(MediaStatus.TEMP);
         media.setUploadedBy(null);
         assertThatThrownBy(() -> mediaService.deleteMedia(media.getId()))
@@ -362,8 +399,9 @@ class MediaServicesUnitTest {
         verify(cleanupService, never()).deleteIfTempOrDeleting(any());
     }
 
+    // UTCID08
     @Test
-    void DeleteMedia_UTCID08() {
+    void deleteMedia_adminOrManager_shouldDeleteAnyTempMedia() {
         for (String role : List.of("ROLE_ADMIN", "ROLE_MANAGER")) {
             Media media = stored(MediaStatus.TEMP);
             TestAuth.login(UUID.randomUUID(), role);
@@ -372,8 +410,9 @@ class MediaServicesUnitTest {
         }
     }
 
+    // UTCID09
     @Test
-    void DeleteMedia_UTCID09() {
+    void deleteMedia_attachedMediaAsAdmin_shouldThrowMediaInUse() {
         Media media = stored(MediaStatus.ATTACHED);
         TestAuth.login(UUID.randomUUID(), "ROLE_ADMIN");
         assertThatThrownBy(() -> mediaService.deleteMedia(media.getId()))
@@ -382,8 +421,9 @@ class MediaServicesUnitTest {
         verify(cleanupService, never()).deleteIfTempOrDeleting(any());
     }
 
+    // UTCID10
     @Test
-    void DeleteMedia_UTCID10() {
+    void deleteMedia_mediaOfAnotherBakerStaff_shouldThrowAccessDenied() {
         Media media = stored(MediaStatus.TEMP);
         TestAuth.login(UUID.randomUUID(), "ROLE_BAKER_STAFF");
         assertThatThrownBy(() -> mediaService.deleteMedia(media.getId()))
@@ -392,7 +432,7 @@ class MediaServicesUnitTest {
     }
 
     @Test
-    void deleteMedia_rejectsProductImageStillMarkedTemp() {
+    void deleteMedia_tempMediaUsedByProduct_shouldThrowMediaInUse() {
         Media media = stored(MediaStatus.TEMP);
         when(mediaRepository.isReferencedByProduct(media.getUrl())).thenReturn(true);
 
@@ -404,7 +444,7 @@ class MediaServicesUnitTest {
     }
 
     @Test
-    void UploadImages_RecordsUploader() {
+    void uploadImages_signedInUser_shouldRecordUploader() {
         ArgumentCaptor<Media> saved = ArgumentCaptor.forClass(Media.class);
         mediaService.uploadImages(List.of(file("a.jpg", "image/jpeg", jpeg(1000))));
         verify(mediaRepository).save(saved.capture());
@@ -412,7 +452,7 @@ class MediaServicesUnitTest {
     }
 
     @Test
-    void UploadVideo_RecordsUploader() {
+    void uploadVideo_signedInUser_shouldRecordUploader() {
         ArgumentCaptor<Media> saved = ArgumentCaptor.forClass(Media.class);
         mediaService.uploadVideo(file("clip.mp4", "video/mp4", ftyp(1000)));
         verify(mediaRepository).save(saved.capture());
@@ -430,44 +470,50 @@ class MediaServicesUnitTest {
         return media;
     }
 
+    // UTCID01
     @Test
-    void DeleteMediaIfTempOrDeleting_UTCID01() {
+    void deleteMediaIfTempOrDeleting_tempMedia_shouldDeleteFileAndRow() {
         Media media = storedWithUrl(MediaStatus.TEMP, "https://cdn.example.com/media/images/a.jpg");
         assertThat(cleanup("https://cdn.example.com").deleteIfTempOrDeleting(media.getId())).isTrue();
         verify(storage).delete(R2BucketType.PUBLIC, "media/images/a.jpg");
         verify(mediaRepository).delete(media);
     }
 
+    // UTCID02
     @Test
-    void DeleteMediaIfTempOrDeleting_UTCID02() {
+    void deleteMediaIfTempOrDeleting_deletingMedia_shouldDeleteRow() {
         Media media = storedWithUrl(MediaStatus.DELETING, "https://cdn.example.com/media/images/a.jpg");
         assertThat(cleanup("https://cdn.example.com").deleteIfTempOrDeleting(media.getId())).isTrue();
         verify(mediaRepository).delete(media);
     }
 
+    // UTCID03
     @Test
-    void DeleteMediaIfTempOrDeleting_UTCID03() {
+    void deleteMediaIfTempOrDeleting_publicUrlWithTrailingSlash_shouldResolveKey() {
         Media media = storedWithUrl(MediaStatus.TEMP, "https://cdn.example.com/media/images/a.jpg");
         assertThat(cleanup("https://cdn.example.com/").deleteIfTempOrDeleting(media.getId())).isTrue();
         verify(storage).delete(R2BucketType.PUBLIC, "media/images/a.jpg");
     }
 
+    // UTCID04
     @Test
-    void DeleteMediaIfTempOrDeleting_UTCID04() {
+    void deleteMediaIfTempOrDeleting_unknownId_shouldReturnFalse() {
         assertThat(cleanup("https://cdn.example.com").deleteIfTempOrDeleting(UUID.randomUUID())).isFalse();
         verify(storage, never()).delete(any(), any());
     }
 
+    // UTCID05
     @Test
-    void DeleteMediaIfTempOrDeleting_UTCID05() {
+    void deleteMediaIfTempOrDeleting_attachedMedia_shouldReturnFalseAndKeepIt() {
         Media media = storedWithUrl(MediaStatus.ATTACHED, "https://cdn.example.com/media/images/a.jpg");
         assertThat(cleanup("https://cdn.example.com").deleteIfTempOrDeleting(media.getId())).isFalse();
         verify(storage, never()).delete(any(), any());
         verify(mediaRepository, never()).delete(any());
     }
 
+    // UTCID06
     @Test
-    void DeleteMediaIfTempOrDeleting_UTCID06() {
+    void deleteMediaIfTempOrDeleting_urlOutsidePublicBucket_shouldThrowAndKeepRow() {
         Media media = storedWithUrl(MediaStatus.TEMP, "https://other.com/a.jpg");
         assertThatThrownBy(() -> cleanup("https://cdn.example.com").deleteIfTempOrDeleting(media.getId()))
                 .isInstanceOf(IllegalStateException.class).hasMessage("URL không thuộc R2 public URL: https://other.com/a.jpg");
@@ -477,7 +523,7 @@ class MediaServicesUnitTest {
     private final MediaCleanupScheduler scheduler = new MediaCleanupScheduler(mediaRepository, cleanupService);
 
     @Test
-    void cleanup_preservesAndRepairsReferencedProductImage() {
+    void deleteMediaIfTempOrDeleting_tempImageUsedByProduct_shouldKeepAndMarkAttached() {
         Media media = storedWithUrl(MediaStatus.TEMP, "https://cdn.example.com/media/images/old.jpg");
         media.setTempSince(Instant.now().minus(Duration.ofHours(48)));
         when(mediaRepository.isReferencedByProduct(media.getUrl())).thenReturn(true);
@@ -495,8 +541,9 @@ class MediaServicesUnitTest {
         return ids;
     }
 
+    // UTCID01
     @Test
-    void RunMediaCleanup_UTCID01() {
+    void runMediaCleanup_oneBatch_shouldCleanEveryMedia() {
         List<UUID> batch = ids(3);
         when(mediaRepository.findCleanupIds(eq(MediaStatus.TEMP), eq(MediaStatus.DELETING), any(), any())).thenReturn(batch, List.of());
         when(cleanupService.deleteIfTempOrDeleting(any())).thenReturn(true);
@@ -504,8 +551,9 @@ class MediaServicesUnitTest {
         verify(cleanupService, times(3)).deleteIfTempOrDeleting(any());
     }
 
+    // UTCID02
     @Test
-    void RunMediaCleanup_UTCID02() {
+    void runMediaCleanup_severalBatches_shouldLoopUntilNoneLeft() {
         when(mediaRepository.findCleanupIds(eq(MediaStatus.TEMP), eq(MediaStatus.DELETING), any(), any())).thenReturn(ids(100), ids(50), List.of());
         when(cleanupService.deleteIfTempOrDeleting(any())).thenReturn(true);
         scheduler.run();
@@ -513,15 +561,17 @@ class MediaServicesUnitTest {
         verify(mediaRepository, times(3)).findCleanupIds(any(), any(), any(), any());
     }
 
+    // UTCID03
     @Test
-    void RunMediaCleanup_UTCID03() {
+    void runMediaCleanup_nothingToClean_shouldDoNothing() {
         when(mediaRepository.findCleanupIds(any(), any(), any(), any())).thenReturn(List.of());
         scheduler.run();
         verify(cleanupService, never()).deleteIfTempOrDeleting(any());
     }
 
+    // UTCID04
     @Test
-    void RunMediaCleanup_UTCID04() {
+    void runMediaCleanup_everyCleanupFails_shouldStopAfterTheBatch() {
         when(mediaRepository.findCleanupIds(any(), any(), any(), any())).thenReturn(ids(2));
         when(cleanupService.deleteIfTempOrDeleting(any())).thenThrow(new RuntimeException("R2 down"));
         scheduler.run();
@@ -529,8 +579,9 @@ class MediaServicesUnitTest {
         verify(cleanupService, times(2)).deleteIfTempOrDeleting(any());
     }
 
+    // UTCID05
     @Test
-    void RunMediaCleanup_UTCID05() {
+    void runMediaCleanup_oneCleanupFails_shouldContinueWithOthers() {
         List<UUID> batch = ids(3);
         UUID failing = batch.get(1);
         when(mediaRepository.findCleanupIds(any(), any(), any(), any())).thenReturn(batch, Collections.singletonList(failing));
@@ -544,7 +595,7 @@ class MediaServicesUnitTest {
     }
 
     @Test
-    void cleanupScheduler_continuesAfterBatchOfPreservedImages() {
+    void runMediaCleanup_batchOfPreservedImages_shouldContinueToNextBatch() {
         UUID referenced = UUID.randomUUID();
         UUID unused = UUID.randomUUID();
         when(mediaRepository.findCleanupIds(any(), any(), any(), any()))

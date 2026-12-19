@@ -16,7 +16,7 @@ class GlobalExceptionHandlerRetryAfterTest {
     private final GlobalExceptionHandler handler = new GlobalExceptionHandler();
 
     @Test
-    void retryLaterExceptionSetsRetryAfterHeader() {
+    void handleAppException_retryLaterException_shouldSetRetryAfterHeader() {
         ResponseEntity<ApiResponse<Object>> response = handler.handleAppException(
                 new RetryLaterException(RecipeVideoExtractionErrorCode.EXTRACTION_BUSY, Duration.ofMinutes(2)));
 
@@ -25,7 +25,7 @@ class GlobalExceptionHandlerRetryAfterTest {
     }
 
     @Test
-    void plainAppExceptionHasNoRetryAfterHeader() {
+    void handleAppException_plainAppException_shouldNotSetRetryAfterHeader() {
         ResponseEntity<ApiResponse<Object>> response = handler.handleAppException(
                 new AppException(RecipeVideoExtractionErrorCode.MEDIA_NOT_FOUND));
 

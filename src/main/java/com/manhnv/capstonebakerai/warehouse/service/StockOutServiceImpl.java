@@ -24,12 +24,10 @@ import org.springframework.data.domain.Pageable;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.*;
-import java.time.temporal.ChronoUnit;
 import java.util.*;
 
 @Service
 public class StockOutServiceImpl implements StockOutService {
-    private static final Duration ORDER_RESERVATION_DURATION = Duration.ofMinutes(15);
 
     private final StockOutNoteRepository notes;
     private final StockOutItemRepository items;
@@ -183,6 +181,11 @@ public class StockOutServiceImpl implements StockOutService {
         }
 
         List<StockOutItemRequest> reservedItems = reservation == null ? List.of() : consumeReservation(reservation);
+        if (reservedItems.isEmpty() && orderItems.stream().anyMatch(StockLine::requiresExpiryStock)) {
+            // An expired hold cannot be replaced with regular stock at the discounted price.
+            prepareOrderReservation(orderId, orderItems);
+            reservedItems = consumeReservation(reservations.lockByOrderId(orderId).orElseThrow());
+        }
         boolean useReservedLots = !reservedItems.isEmpty();
         List<StockOutItemRequest> saleItems = useReservedLots ? reservedItems : expandOrderItems(orderItems);
         StockOutCreateRequest stockOutRequest = new StockOutCreateRequest(StockOutType.SALE, orderId,
@@ -200,7 +203,7 @@ public class StockOutServiceImpl implements StockOutService {
     @Override
     @Transactional
     public LocalDateTime prepareOrderReservation(UUID orderId, List<StockLine> orderItems) {
-        LocalDateTime expiresAt = LocalDateTime.now().plus(ORDER_RESERVATION_DURATION).truncatedTo(ChronoUnit.SECONDS);
+        LocalDateTime expiresAt = InventoryService.orderReservationDeadline(LocalDateTime.now());
         return reserveForOrder(orderId, orderItems, expiresAt, true);
     }
 
@@ -240,6 +243,7 @@ public class StockOutServiceImpl implements StockOutService {
         reservations.save(reservation);
 
         List<StockReservationItem> allocations = new ArrayList<>();
+        Map<UUID, LocalDate> expiryByLot = new HashMap<>();
         for (StockOutItemRequest line : orderLines) {
             BigDecimal remaining = line.quantity();
             List<StockLot> candidates = lots.findSaleableLots(line.productId(), LotStatus.STORAGE, expiresAt.toLocalDate());
@@ -254,6 +258,7 @@ public class StockOutServiceImpl implements StockOutService {
                 allocation.setUnitId(line.unitId());
                 allocation.setQuantity(quantity);
                 allocations.add(allocation);
+                if (lot.getExpiryDate() != null) expiryByLot.put(lot.getLotId(), lot.getExpiryDate());
                 remaining = remaining.subtract(quantity);
                 if (remaining.signum() == 0) break;
             }
@@ -261,9 +266,31 @@ public class StockOutServiceImpl implements StockOutService {
                 throw new AppException(WarehouseErrorCode.INSUFFICIENT_STOCK, "Insufficient stock for product " + line.productId());
             }
         }
+        verifyExpiryAllocations(orderItems, allocations, expiryByLot);
         reservationItems.saveAll(allocations);
         support.refreshProductStatuses(productIds);
         return expiresAt;
+    }
+
+    private void verifyExpiryAllocations(List<StockLine> orderItems, List<StockReservationItem> allocations,
+            Map<UUID, LocalDate> expiryByLot) {
+        List<StockLine> discounted = orderItems.stream().filter(StockLine::requiresExpiryStock)
+                .sorted(Comparator.comparing(StockLine::expiryDiscountUntil)).toList();
+        Map<UUID, BigDecimal> requiredByProduct = new HashMap<>();
+        for (StockLine line : discounted) {
+            BigDecimal required = requiredByProduct.merge(line.productId(), line.expiryDiscountBaseQuantity(), BigDecimal::add);
+            BigDecimal allocated = allocations.stream()
+                    .filter(item -> item.getProductId().equals(line.productId()))
+                    .filter(item -> {
+                        LocalDate expiry = expiryByLot.get(item.getLotId());
+                        return expiry != null && !expiry.isAfter(line.expiryDiscountUntil());
+                    })
+                    .map(StockReservationItem::getQuantity).reduce(BigDecimal.ZERO, BigDecimal::add);
+            if (allocated.compareTo(required) < 0) {
+                throw new AppException(WarehouseErrorCode.CONFLICT,
+                        "Số lượng hàng giảm giá sắp hết hạn đã thay đổi. Vui lòng kiểm tra giỏ hàng và đặt lại đơn.");
+            }
+        }
     }
 
     @Override

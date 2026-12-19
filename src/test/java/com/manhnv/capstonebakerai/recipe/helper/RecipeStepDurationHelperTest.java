@@ -26,21 +26,21 @@ class RecipeStepDurationHelperTest {
     }
 
     @Test
-    void nullRecipeTimesAcceptStepsWithoutDurations() {
+    void validateEmbeddedSteps_nullRecipeTimesAndNoDurations_shouldPass() {
         assertThatCode(() -> helper.validateEmbeddedSteps(null, null, List.of(
                 request(RecipeStepType.PREPARATION, null), request(RecipeStepType.COOKING, null))))
                 .doesNotThrowAnyException();
     }
 
     @Test
-    void nullRecipeTimeRejectsStepsThatHaveDurations() {
+    void validateEmbeddedSteps_nullRecipeTimeButStepDuration_shouldThrowMismatch() {
         assertThatThrownBy(() -> helper.validateEmbeddedSteps(null, null, List.of(
                 request(RecipeStepType.PREPARATION, 10))))
                 .hasMessageContaining("PREPARATION");
     }
 
     @Test
-    void recipeTimesMustMatchSumOfNonNullDurations() {
+    void validateEmbeddedSteps_recipeTimes_shouldMatchSumOfNonNullDurations() {
         assertThatCode(() -> helper.validateEmbeddedSteps(10, 30, List.of(
                 request(RecipeStepType.PREPARATION, 10), request(RecipeStepType.PREPARATION, null),
                 request(RecipeStepType.COOKING, 30))))
@@ -51,7 +51,7 @@ class RecipeStepDurationHelperTest {
     }
 
     @Test
-    void syncSetsNullWhenNoStepOfTypeHasDuration() {
+    void syncRecipeTimes_noStepOfTypeHasDuration_shouldSetNull() {
         Recipe recipe = Recipe.builder().prepTimeMinutes(5).cookTimeMinutes(5).build();
         helper.syncRecipeTimes(recipe, List.of(
                 step(RecipeStepType.PREPARATION, null), step(RecipeStepType.COOKING, 20),

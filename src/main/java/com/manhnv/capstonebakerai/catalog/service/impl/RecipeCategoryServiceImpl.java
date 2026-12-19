@@ -61,6 +61,9 @@ public class RecipeCategoryServiceImpl implements RecipeCategoryService {
         if (!repository.existsById(id)) {
             throw new AppException(RecipeCatalogErrorCode.CATEGORY_NOT_FOUND);
         }
+        if (repository.isUsedByRecipes(id)) {
+            throw new AppException(RecipeCatalogErrorCode.CATEGORY_IN_USE);
+        }
         repository.deleteById(id);
     }
 

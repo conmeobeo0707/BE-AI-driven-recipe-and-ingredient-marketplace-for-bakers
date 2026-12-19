@@ -13,6 +13,7 @@ import com.manhnv.capstonebakerai.recipe.enums.RecipeInteractionType;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.recipe.enums.RecipeStatus;
 import com.manhnv.capstonebakerai.recipe.exception.RecipeErrorCode;
+import com.manhnv.capstonebakerai.recipe.exception.RecipeRatingErrorCode;
 import com.manhnv.capstonebakerai.recipe.mapper.RecipeRatingMapper;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeRatingRepository;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeRepository;
@@ -69,7 +70,7 @@ public class RecipeRatingServiceImpl implements RecipeRatingService {
     @Override
     @Transactional(readOnly = true)
     public RecipeRatingResponse getById(UUID id) {
-        RecipeRating entity = repository.findById(id).orElseThrow(() -> new RuntimeException("RecipeRating not found"));
+        RecipeRating entity = repository.findById(id).orElseThrow(() -> new AppException(RecipeRatingErrorCode.RATING_NOT_FOUND));
         return toResponse(entity);
     }
 
@@ -79,20 +80,17 @@ public class RecipeRatingServiceImpl implements RecipeRatingService {
         validateScore(request.getScore());
 
         Recipe recipe = recipeRepository.findById(request.getRecipeId())
-                .orElseThrow(() -> new RuntimeException("Recipe not found"));
+                .orElseThrow(() -> new AppException(RecipeErrorCode.RECIPE_NOT_FOUND));
         requirePublished(recipe);
         UUID currentUserId = SecurityUtils.getCurrentUserId();
         Customer customer = customerRepository.findByUser_UserId(currentUserId)
-                .orElseThrow(() -> new RuntimeException("Customer not found"));
+                .orElseThrow(() -> new AppException(RecipeRatingErrorCode.CUSTOMER_NOT_FOUND));
 
         if (repository.existsByRecipe_IdAndCustomer_Id(request.getRecipeId(), customer.getId())) {
-            throw new RuntimeException("Rating already exists");
+            throw new AppException(RecipeRatingErrorCode.RATING_ALREADY_EXISTS);
         }
 
-        RecipeRating entity = new RecipeRating();
-        entity.setRecipe(recipe);
-        entity.setCustomer(customer);
-        entity.setScore(request.getScore());
+        RecipeRating entity = RecipeRatingMapper.toEntity(request, recipe, customer);
 
         RecipeRating saved = repository.saveAndFlush(entity);
         refreshRecipeAverageRating(recipe.getId());
@@ -120,23 +118,23 @@ public class RecipeRatingServiceImpl implements RecipeRatingService {
         validateScore(request.getScore());
 
         RecipeRating existing = repository.findById(id)
-                .orElseThrow(() -> new RuntimeException("RecipeRating not found"));
+                .orElseThrow(() -> new AppException(RecipeRatingErrorCode.RATING_NOT_FOUND));
 
         UUID currentUserId = SecurityUtils.getCurrentUserId();
         Customer customer = customerRepository.findByUser_UserId(currentUserId)
-                .orElseThrow(() -> new RuntimeException("Customer not found"));
+                .orElseThrow(() -> new AppException(RecipeRatingErrorCode.CUSTOMER_NOT_FOUND));
         if (!existing.getCustomer().getId().equals(customer.getId())) {
-            throw new RuntimeException("RecipeRating not found");
+            throw new AppException(RecipeRatingErrorCode.RATING_NOT_FOUND);
         }
 
         Recipe recipe = recipeRepository.findById(request.getRecipeId())
-                .orElseThrow(() -> new RuntimeException("Recipe not found"));
+                .orElseThrow(() -> new AppException(RecipeErrorCode.RECIPE_NOT_FOUND));
         requirePublished(recipe);
 
         UUID previousRecipeId = existing.getRecipe().getId();
         boolean recipeChanged = !previousRecipeId.equals(recipe.getId());
         if (recipeChanged && repository.existsByRecipe_IdAndCustomer_Id(recipe.getId(), customer.getId())) {
-            throw new RuntimeException("Rating already exists");
+            throw new AppException(RecipeRatingErrorCode.RATING_ALREADY_EXISTS);
         }
 
         existing.setRecipe(recipe);
@@ -164,11 +162,11 @@ public class RecipeRatingServiceImpl implements RecipeRatingService {
     @Transactional
     public void delete(UUID id) {
         RecipeRating existing = repository.findById(id)
-                .orElseThrow(() -> new RuntimeException("RecipeRating not found"));
+                .orElseThrow(() -> new AppException(RecipeRatingErrorCode.RATING_NOT_FOUND));
         Customer customer = customerRepository.findByUser_UserId(SecurityUtils.getCurrentUserId())
-                .orElseThrow(() -> new RuntimeException("Customer not found"));
+                .orElseThrow(() -> new AppException(RecipeRatingErrorCode.CUSTOMER_NOT_FOUND));
         if (!existing.getCustomer().getId().equals(customer.getId())) {
-            throw new RuntimeException("RecipeRating not found");
+            throw new AppException(RecipeRatingErrorCode.RATING_NOT_FOUND);
         }
         UUID recipeId = existing.getRecipe().getId();
         repository.delete(existing);
@@ -249,17 +247,17 @@ public class RecipeRatingServiceImpl implements RecipeRatingService {
 
     private void validateScore(Integer score) {
         if (score == null) {
-            throw new RuntimeException("Rating score is required");
+            throw new AppException(RecipeRatingErrorCode.RATING_SCORE_REQUIRED);
         }
         if (score < 1 || score > 5) {
-            throw new RuntimeException("Rating score must be from 1 to 5");
+            throw new AppException(RecipeRatingErrorCode.INVALID_RATING_SCORE);
         }
     }
 
     private void refreshRecipeAverageRating(UUID recipeId) {
         BigDecimal averageRating = repository.findAverageRatingByRecipeId(recipeId);
         Recipe recipe = recipeRepository.findById(recipeId)
-                .orElseThrow(() -> new RuntimeException("Recipe not found"));
+                .orElseThrow(() -> new AppException(RecipeErrorCode.RECIPE_NOT_FOUND));
         recipe.setAverageRating(averageRating);
         recipeRepository.save(recipe);
     }

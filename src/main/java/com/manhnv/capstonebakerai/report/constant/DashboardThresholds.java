@@ -17,6 +17,7 @@ public final class DashboardThresholds {
     public static final Duration STALE_DRAFT_AGE = Duration.ofDays(7);
     public static final int MIN_VIEWERS_FOR_SAVE_RATE = 10;
     public static final int RECIPE_PERFORMANCE_MAX_LIMIT = 50;
+    public static final int VIDEO_COST_MAX_LIMIT = 100;
     public static final BigDecimal LOW_RATING_SCORE = new BigDecimal("3.5");
     public static final int MIN_RATINGS_FOR_LOW_RATING = 3;
     public static final int LOW_RATED_LIMIT = 20;

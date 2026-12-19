@@ -3,6 +3,12 @@ package com.manhnv.capstonebakerai.quote.service;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.customer.entity.Customer;
 import com.manhnv.capstonebakerai.customer.repository.CustomerRepository;
+import com.manhnv.capstonebakerai.order.dto.request.CreateOrderRequest;
+import com.manhnv.capstonebakerai.order.dto.request.OrderItemRequest;
+import com.manhnv.capstonebakerai.order.entity.Order;
+import com.manhnv.capstonebakerai.order.enums.PaymentMethod;
+import com.manhnv.capstonebakerai.order.mapper.OrderMapper;
+import com.manhnv.capstonebakerai.order.repository.OrderRepository;
 import com.manhnv.capstonebakerai.product.entities.Product;
 import com.manhnv.capstonebakerai.product.entities.ProductUnit;
 import com.manhnv.capstonebakerai.product.entities.UnitStatus;
@@ -13,6 +19,8 @@ import com.manhnv.capstonebakerai.quote.dto.request.MarkOrderedRequest;
 import com.manhnv.capstonebakerai.quote.dto.request.RejectRequestQuoteRequest;
 import com.manhnv.capstonebakerai.quote.dto.request.RequestQuoteItemRequest;
 import com.manhnv.capstonebakerai.quote.dto.request.RequestQuoteRequest;
+import com.manhnv.capstonebakerai.quote.dto.response.RequestQuotePricingPreview;
+import com.manhnv.capstonebakerai.quote.dto.response.RequestQuoteLinePrice;
 import com.manhnv.capstonebakerai.quote.dto.response.RequestQuoteResponse;
 import com.manhnv.capstonebakerai.quote.dto.response.RequestQuoteSummaryResponse;
 import com.manhnv.capstonebakerai.quote.entity.RequestQuote;
@@ -42,6 +50,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -70,6 +79,12 @@ public class RequestQuoteServiceImplTest {
     ApplicationEventPublisher eventPublisher;
     @Mock
     UserSummaryService userSummaryService;
+    @Mock
+    RequestQuotePricingService pricingService;
+    @Mock
+    OrderRepository orderRepository;
+    @Mock
+    OrderMapper orderMapper;
     @InjectMocks
     RequestQuoteServiceImpl service;
 
@@ -132,6 +147,12 @@ public class RequestQuoteServiceImplTest {
         stubCustomerFound();
         when(customer.getId()).thenReturn(customerId);
         when(repository.findWithDetailsById(quoteId)).thenReturn(Optional.of(q));
+    }
+
+    private void stubLockedOwnedQuote(RequestQuote q) {
+        stubCustomerFound();
+        when(customer.getId()).thenReturn(customerId);
+        when(repository.findByIdForUpdate(quoteId)).thenReturn(Optional.of(q));
     }
     /** publishStatusChanged gọi q.getCustomer().getUser().getUserId() nên phải dựng chuỗi này. */
     private void stubCustomerUser() {
@@ -319,12 +340,14 @@ public class RequestQuoteServiceImplTest {
     void getMineDetail_ownedQuote_shouldReturnResponse() {
         RequestQuote q = quoteOf(customer, RequestQuoteStatus.PENDING);
         RequestQuoteResponse response = mock(RequestQuoteResponse.class);
+        RequestQuotePricingPreview preview = mock(RequestQuotePricingPreview.class);
         stubOwnedQuote(q);
         when(mapper.toResponse(eq(q), any(QuoteLookup.class))).thenReturn(response);
+        when(pricingService.preview(eq(q.getDetails()), any(QuoteLookup.class))).thenReturn(preview);
 
         RequestQuoteResponse result = service.getMine(userId, quoteId);
 
-        assertThat(result).isNotNull();
+        assertThat(result.pricingPreview()).isSameAs(preview);
     }
 
     // UTCID02
@@ -369,15 +392,35 @@ public class RequestQuoteServiceImplTest {
     // UTCID01
     @Test
     void getForStaff_quoteExists_shouldReturnResponse() {
-        RequestQuote q = quoteOf(customer, RequestQuoteStatus.PENDING);
+        RequestQuote q = quoteOf(customer, RequestQuoteStatus.IN_PROGRESS);
         RequestQuoteResponse response = mock(RequestQuoteResponse.class);
+        RequestQuotePricingPreview preview = mock(RequestQuotePricingPreview.class);
         when(repository.findWithDetailsById(quoteId)).thenReturn(Optional.of(q));
         when(mapper.toResponse(eq(q), any(QuoteLookup.class))).thenReturn(response);
+        when(pricingService.preview(eq(q.getDetails()), any(QuoteLookup.class))).thenReturn(preview);
 
         RequestQuoteResponse result = service.getForStaff(quoteId);
 
-        assertThat(result).isNotNull();
+        assertThat(result.pricingPreview()).isSameAs(preview);
         verifyNoInteractions(customerRepository);
+    }
+
+    @Test
+    void getForStaff_orderedQuoteDoesNotRecalculateEstimatedPrice() {
+        RequestQuote quote = quoteOf(customer, RequestQuoteStatus.ORDERED);
+        UUID orderId = UUID.randomUUID();
+        quote.setOrderId(orderId);
+        Order order = Order.builder().code("OD-WHOLESALE").productsPrice(new BigDecimal("88000"))
+                .shippingFee(new BigDecimal("25000")).total(new BigDecimal("113000")).build();
+        when(orderRepository.findWithItemsById(orderId)).thenReturn(Optional.of(order));
+        when(repository.findWithDetailsById(quoteId)).thenReturn(Optional.of(quote));
+        when(mapper.toResponse(eq(quote), any(QuoteLookup.class))).thenReturn(mock(RequestQuoteResponse.class));
+
+        var response = service.getForStaff(quoteId);
+        assertThat(response.pricingPreview()).isNull();
+        assertThat(response.orderCode()).isEqualTo("OD-WHOLESALE");
+        assertThat(response.orderPricing().total()).isEqualByComparingTo("113000");
+        verifyNoInteractions(pricingService);
     }
 
     // UTCID02
@@ -400,7 +443,7 @@ public class RequestQuoteServiceImplTest {
         RequestQuote q = quoteOf(customer, RequestQuoteStatus.PENDING);
         q.addDetail(RequestQuoteDetail.builder().productUnitId(oldUnitId).quantity(5).build());
         RequestQuoteResponse response = mock(RequestQuoteResponse.class);
-        stubOwnedQuote(q);
+        stubLockedOwnedQuote(q);
         stubUnitAndProductExist();
         when(product.getStatus()).thenReturn(ProductStatus.ACTIVE);
         when(unit.getStatus()).thenReturn(UnitStatus.ACTIVE);
@@ -426,7 +469,7 @@ public class RequestQuoteServiceImplTest {
     @Test
     void updateMine_inProgressQuote_shouldThrowCannotEdit() {
         RequestQuote q = quoteOf(customer, RequestQuoteStatus.IN_PROGRESS);
-        stubOwnedQuote(q);
+        stubLockedOwnedQuote(q);
 
         assertThatThrownBy(() -> service.updateMine(userId, quoteId, validRequest()))
                 .isInstanceOf(AppException.class)
@@ -443,7 +486,7 @@ public class RequestQuoteServiceImplTest {
         Customer other = mock(Customer.class);
         when(other.getId()).thenReturn(UUID.randomUUID());
         RequestQuote q = quoteOf(other, RequestQuoteStatus.PENDING);
-        stubOwnedQuote(q);
+        stubLockedOwnedQuote(q);
 
         assertThatThrownBy(() -> service.updateMine(userId, quoteId, validRequest()))
                 .isInstanceOf(AppException.class)
@@ -458,7 +501,7 @@ public class RequestQuoteServiceImplTest {
         RequestQuote q = quoteOf(customer, RequestQuoteStatus.PENDING);
         RequestQuoteRequest request = new RequestQuoteRequest("0901234567", "Nguyen Van A", "note",
                 List.of(new RequestQuoteItemRequest(unitId, 1), new RequestQuoteItemRequest(unitId, 3)));
-        stubOwnedQuote(q);
+        stubLockedOwnedQuote(q);
 
         assertThatThrownBy(() -> service.updateMine(userId, quoteId, request))
                 .isInstanceOf(AppException.class)
@@ -473,7 +516,7 @@ public class RequestQuoteServiceImplTest {
     void cancelMine_pendingQuote_shouldCancelAndPublishEventByCustomer() {
         RequestQuote q = quoteOf(customer, RequestQuoteStatus.PENDING);
         RequestQuoteResponse response = mock(RequestQuoteResponse.class);
-        stubOwnedQuote(q);
+        stubLockedOwnedQuote(q);
         stubCustomerUser();
         when(repository.save(any(RequestQuote.class))).thenAnswer(inv -> inv.getArgument(0));
         when(mapper.toResponse(any(RequestQuote.class), any(QuoteLookup.class))).thenReturn(response);
@@ -496,7 +539,7 @@ public class RequestQuoteServiceImplTest {
         RequestQuote q = quoteOf(customer, RequestQuoteStatus.IN_PROGRESS);
         q.setHandledBy(staffId);
         RequestQuoteResponse response = mock(RequestQuoteResponse.class);
-        stubOwnedQuote(q);
+        stubLockedOwnedQuote(q);
         stubCustomerUser();
         when(repository.save(any(RequestQuote.class))).thenAnswer(inv -> inv.getArgument(0));
         when(mapper.toResponse(any(RequestQuote.class), any(QuoteLookup.class))).thenReturn(response);
@@ -518,7 +561,7 @@ public class RequestQuoteServiceImplTest {
     @Test
     void cancelMine_orderedQuote_shouldThrowCannotCancel() {
         RequestQuote q = quoteOf(customer, RequestQuoteStatus.ORDERED);
-        stubOwnedQuote(q);
+        stubLockedOwnedQuote(q);
 
         assertThatThrownBy(() -> service.cancelMine(userId, quoteId))
                 .isInstanceOf(AppException.class)
@@ -535,7 +578,7 @@ public class RequestQuoteServiceImplTest {
         Customer other = mock(Customer.class);
         when(other.getId()).thenReturn(UUID.randomUUID());
         RequestQuote q = quoteOf(other, RequestQuoteStatus.PENDING);
-        stubOwnedQuote(q);
+        stubLockedOwnedQuote(q);
 
         assertThatThrownBy(() -> service.cancelMine(userId, quoteId))
                 .isInstanceOf(AppException.class)
@@ -619,7 +662,7 @@ public class RequestQuoteServiceImplTest {
         RequestQuote q = quoteOf(customer, RequestQuoteStatus.IN_PROGRESS);
         q.setHandledBy(staffId);
         RequestQuoteResponse response = mock(RequestQuoteResponse.class);
-        when(repository.findWithDetailsById(quoteId)).thenReturn(Optional.of(q));
+        when(repository.findByIdForUpdate(quoteId)).thenReturn(Optional.of(q));
         stubCustomerUser();
         when(repository.save(any(RequestQuote.class))).thenAnswer(inv -> inv.getArgument(0));
         when(mapper.toResponse(any(RequestQuote.class), any(QuoteLookup.class))).thenReturn(response);
@@ -668,16 +711,56 @@ public class RequestQuoteServiceImplTest {
     }
 
     @Test
-    void assertCanLinkOrder_orderedQuote_shouldThrowInvalidTransition() {
+    void priceForOrder_orderedQuote_shouldThrowInvalidTransition() {
         UUID customerId = UUID.randomUUID();
         when(customer.getId()).thenReturn(customerId);
         RequestQuote q = quoteOf(customer, RequestQuoteStatus.ORDERED);
         when(repository.findByIdForUpdate(quoteId)).thenReturn(Optional.of(q));
 
-        assertThatThrownBy(() -> service.assertCanLinkOrder(quoteId, customerId, staffId, true))
+        assertThatThrownBy(() -> service.priceForOrder(quoteId, customerId, staffId, true, null))
                 .isInstanceOf(AppException.class)
                 .extracting("errorCode").isEqualTo(RequestQuoteErrorCode.REQUEST_QUOTE_INVALID_STATUS_TRANSITION);
         verify(repository, never()).save(any());
+    }
+
+    @Test
+    void priceForOrder_changedQuantityIsRejectedBeforePricing() {
+        RequestQuote quote = quoteOf(customer, RequestQuoteStatus.IN_PROGRESS);
+        quote.setHandledBy(staffId);
+        quote.addDetail(RequestQuoteDetail.builder().productUnitId(unitId).quantity(25).build());
+        when(customer.getId()).thenReturn(customerId);
+        when(repository.findByIdForUpdate(quoteId)).thenReturn(Optional.of(quote));
+        CreateOrderRequest request = mock(CreateOrderRequest.class);
+        when(request.items()).thenReturn(List.of(new OrderItemRequest(unitId, 10)));
+
+        assertThatThrownBy(() -> service.priceForOrder(quoteId, customerId, staffId, false, request))
+                .isInstanceOf(AppException.class).extracting("errorCode")
+                .isEqualTo(RequestQuoteErrorCode.REQUEST_QUOTE_ITEMS_MISMATCH);
+        verifyNoInteractions(pricingService);
+    }
+
+    @Test
+    void checkoutPriceUsesSameTokenForTheSameItemsAndBindsItToPaymentMethod() {
+        RequestQuote quote = quoteOf(customer, RequestQuoteStatus.IN_PROGRESS);
+        quote.setHandledBy(staffId);
+        quote.addDetail(RequestQuoteDetail.builder().productUnitId(unitId).quantity(25).build());
+        when(customer.getId()).thenReturn(customerId);
+        when(repository.findWithDetailsById(quoteId)).thenReturn(Optional.of(quote));
+        when(repository.findByIdForUpdate(quoteId)).thenReturn(Optional.of(quote));
+        var line = new RequestQuoteLinePrice(unitId, 25, BigDecimal.valueOf(25), "kg", BigDecimal.TEN,
+                BigDecimal.valueOf(8), BigDecimal.valueOf(10000), BigDecimal.valueOf(9200), BigDecimal.valueOf(8),
+                0, null, null, BigDecimal.valueOf(20000), BigDecimal.valueOf(230000), false);
+        var preview = new RequestQuotePricingPreview(List.of(line), BigDecimal.valueOf(250000),
+                BigDecimal.valueOf(20000), BigDecimal.valueOf(230000));
+        when(pricingService.preview(eq(quote.getDetails()), any(QuoteLookup.class), any(), any())).thenReturn(preview);
+        CreateOrderRequest request = mock(CreateOrderRequest.class);
+        when(request.items()).thenReturn(List.of(new OrderItemRequest(unitId, 25)));
+        when(request.paymentMethod()).thenReturn(PaymentMethod.COD);
+
+        var cod = service.previewOrderPricing(quoteId, staffId, false, PaymentMethod.COD);
+        assertThat(service.priceForOrder(quoteId, customerId, staffId, false, request)).isEqualTo(cod);
+        assertThat(service.previewOrderPricing(quoteId, staffId, false, PaymentMethod.PAYOS).priceToken())
+                .isNotEqualTo(cod.priceToken());
     }
 
     @Test
@@ -713,7 +796,7 @@ public class RequestQuoteServiceImplTest {
         RequestQuote q = quoteOf(customer, RequestQuoteStatus.IN_PROGRESS);
         q.setHandledBy(staffId);
         RequestQuoteResponse response = mock(RequestQuoteResponse.class);
-        when(repository.findWithDetailsById(quoteId)).thenReturn(Optional.of(q));
+        when(repository.findByIdForUpdate(quoteId)).thenReturn(Optional.of(q));
         stubCustomerUser();
         when(repository.save(any(RequestQuote.class))).thenAnswer(inv -> inv.getArgument(0));
         when(mapper.toResponse(any(RequestQuote.class), any(QuoteLookup.class))).thenReturn(response);
@@ -734,7 +817,7 @@ public class RequestQuoteServiceImplTest {
         RequestQuote q = quoteOf(customer, RequestQuoteStatus.IN_PROGRESS);
         q.setHandledBy(staffId);
         RequestQuoteResponse response = mock(RequestQuoteResponse.class);
-        when(repository.findWithDetailsById(quoteId)).thenReturn(Optional.of(q));
+        when(repository.findByIdForUpdate(quoteId)).thenReturn(Optional.of(q));
         stubCustomerUser();
         when(repository.save(any(RequestQuote.class))).thenAnswer(inv -> inv.getArgument(0));
         when(mapper.toResponse(any(RequestQuote.class), any(QuoteLookup.class))).thenReturn(response);
@@ -757,7 +840,7 @@ public class RequestQuoteServiceImplTest {
         UUID otherStaffId = UUID.randomUUID();
         RequestQuote q = quoteOf(customer, RequestQuoteStatus.IN_PROGRESS);
         q.setHandledBy(staffId);
-        when(repository.findWithDetailsById(quoteId)).thenReturn(Optional.of(q));
+        when(repository.findByIdForUpdate(quoteId)).thenReturn(Optional.of(q));
 
         assertThatThrownBy(() -> service.markOrdered(quoteId, otherStaffId, false,
                 new MarkOrderedRequest("note")))
@@ -773,7 +856,7 @@ public class RequestQuoteServiceImplTest {
     @Test
     void markOrdered_pendingQuote_shouldThrowInvalidTransition() {
         RequestQuote q = quoteOf(customer, RequestQuoteStatus.PENDING);
-        when(repository.findWithDetailsById(quoteId)).thenReturn(Optional.of(q));
+        when(repository.findByIdForUpdate(quoteId)).thenReturn(Optional.of(q));
 
         assertThatThrownBy(() -> service.markOrdered(quoteId, staffId, false,
                 new MarkOrderedRequest("note")))
@@ -788,7 +871,7 @@ public class RequestQuoteServiceImplTest {
     // UTCID06
     @Test
     void markOrdered_quoteNotFound_shouldThrowQuoteNotFound() {
-        when(repository.findWithDetailsById(quoteId)).thenReturn(Optional.empty());
+        when(repository.findByIdForUpdate(quoteId)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.markOrdered(quoteId, staffId, false,
                 new MarkOrderedRequest("note")))
@@ -808,7 +891,7 @@ public class RequestQuoteServiceImplTest {
         q.setHandledBy(staffId);
         q.setHandledAt(claimedAt);
         RequestQuoteResponse response = mock(RequestQuoteResponse.class);
-        when(repository.findWithDetailsById(quoteId)).thenReturn(Optional.of(q));
+        when(repository.findByIdForUpdate(quoteId)).thenReturn(Optional.of(q));
         stubCustomerUser();
         when(repository.save(any(RequestQuote.class))).thenAnswer(inv -> inv.getArgument(0));
         when(mapper.toResponse(any(RequestQuote.class), any(QuoteLookup.class))).thenReturn(response);
@@ -835,7 +918,7 @@ public class RequestQuoteServiceImplTest {
     void reject_pendingQuote_shouldRejectAndSetHandler() {
         RequestQuote q = quoteOf(customer, RequestQuoteStatus.PENDING);
         RequestQuoteResponse response = mock(RequestQuoteResponse.class);
-        when(repository.findWithDetailsById(quoteId)).thenReturn(Optional.of(q));
+        when(repository.findByIdForUpdate(quoteId)).thenReturn(Optional.of(q));
         stubCustomerUser();
         when(repository.save(any(RequestQuote.class))).thenAnswer(inv -> inv.getArgument(0));
         when(mapper.toResponse(any(RequestQuote.class), any(QuoteLookup.class))).thenReturn(response);
@@ -865,7 +948,7 @@ public class RequestQuoteServiceImplTest {
         q.setHandledBy(staffId);
         q.setHandledAt(LocalDateTime.of(2026, 11, 20, 9, 0));
         RequestQuoteResponse response = mock(RequestQuoteResponse.class);
-        when(repository.findWithDetailsById(quoteId)).thenReturn(Optional.of(q));
+        when(repository.findByIdForUpdate(quoteId)).thenReturn(Optional.of(q));
         stubCustomerUser();
         when(repository.save(any(RequestQuote.class))).thenAnswer(inv -> inv.getArgument(0));
         when(mapper.toResponse(any(RequestQuote.class), any(QuoteLookup.class))).thenReturn(response);
@@ -886,7 +969,7 @@ public class RequestQuoteServiceImplTest {
         UUID otherStaffId = UUID.randomUUID();
         RequestQuote q = quoteOf(customer, RequestQuoteStatus.IN_PROGRESS);
         q.setHandledBy(staffId);
-        when(repository.findWithDetailsById(quoteId)).thenReturn(Optional.of(q));
+        when(repository.findByIdForUpdate(quoteId)).thenReturn(Optional.of(q));
 
         assertThatThrownBy(() -> service.reject(quoteId, otherStaffId, false,
                 new RejectRequestQuoteRequest("reason")))
@@ -902,7 +985,7 @@ public class RequestQuoteServiceImplTest {
     @Test
     void reject_orderedQuote_shouldThrowInvalidTransition() {
         RequestQuote q = quoteOf(customer, RequestQuoteStatus.ORDERED);
-        when(repository.findWithDetailsById(quoteId)).thenReturn(Optional.of(q));
+        when(repository.findByIdForUpdate(quoteId)).thenReturn(Optional.of(q));
 
         assertThatThrownBy(() -> service.reject(quoteId, staffId, false,
                 new RejectRequestQuoteRequest("reason")))
@@ -917,7 +1000,7 @@ public class RequestQuoteServiceImplTest {
     // UTCID06
     @Test
     void reject_quoteNotFound_shouldThrowQuoteNotFound() {
-        when(repository.findWithDetailsById(quoteId)).thenReturn(Optional.empty());
+        when(repository.findByIdForUpdate(quoteId)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.reject(quoteId, staffId, false,
                 new RejectRequestQuoteRequest("reason")))
@@ -933,7 +1016,7 @@ public class RequestQuoteServiceImplTest {
     void reject_nullRequest_shouldThrowNullPointerException() {
         RequestQuote q = quoteOf(customer, RequestQuoteStatus.IN_PROGRESS);
         q.setHandledBy(staffId);
-        when(repository.findWithDetailsById(quoteId)).thenReturn(Optional.of(q));
+        when(repository.findByIdForUpdate(quoteId)).thenReturn(Optional.of(q));
 
         assertThatThrownBy(() -> service.reject(quoteId, staffId, false, null))
                 .isInstanceOf(NullPointerException.class);

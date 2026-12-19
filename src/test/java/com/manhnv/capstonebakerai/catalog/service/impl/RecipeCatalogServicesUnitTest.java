@@ -154,278 +154,334 @@ class RecipeCatalogServicesUnitTest {
         return page(count, i -> Ingredient.builder().id(UUID.randomUUID()).name("I" + i).build());
     }
 
+    // UTCID01
     @Test
-    void GetRecipeCategoryById_UTCID01() {
+    void getRecipeCategoryById_existingCategory_shouldReturnIt() {
         assertThat(categoryService.getById(c1.getId()).getName()).isEqualTo("Bánh ngọt");
     }
 
+    // UTCID02
     @Test
-    void GetRecipeCategoryById_UTCID02() {
+    void getRecipeCategoryById_unknownId_shouldThrowCategoryNotFound() {
         assertCode(() -> categoryService.getById(UUID.randomUUID()), RecipeCatalogErrorCode.CATEGORY_NOT_FOUND);
     }
 
+    // UTCID01
     @Test
-    void CreateRecipeCategory_UTCID01() {
+    void createRecipeCategory_newName_shouldCreateCategory() {
         assertThat(categoryService.create(new RecipeCategoryRequest("Bánh mì")).getName()).isEqualTo("Bánh mì");
     }
 
+    // UTCID02
     @Test
-    void CreateRecipeCategory_UTCID02() {
+    void createRecipeCategory_nameWithSurroundingSpaces_shouldTrimName() {
         assertThat(categoryService.create(new RecipeCategoryRequest("  Bánh mì  ")).getName()).isEqualTo("Bánh mì");
     }
 
+    // UTCID03
     @Test
-    void CreateRecipeCategory_UTCID03() {
+    void createRecipeCategory_oneCharacterName_shouldCreateCategory() {
         assertThat(categoryService.create(new RecipeCategoryRequest("A")).getName()).isEqualTo("A");
     }
 
+    // UTCID04
     @Test
-    void CreateRecipeCategory_UTCID04() {
+    void createRecipeCategory_nullName_shouldThrowNameRequired() {
         assertCode(() -> categoryService.create(new RecipeCategoryRequest(null)), RecipeCatalogErrorCode.NAME_REQUIRED);
         verify(categoryRepository, never()).saveAndFlush(any());
     }
 
+    // UTCID05
     @Test
-    void CreateRecipeCategory_UTCID05() {
+    void createRecipeCategory_blankName_shouldThrowNameRequired() {
         assertCode(() -> categoryService.create(new RecipeCategoryRequest("   ")), RecipeCatalogErrorCode.NAME_REQUIRED);
         verify(categoryRepository, never()).saveAndFlush(any());
     }
 
+    // UTCID06
     @Test
-    void CreateRecipeCategory_UTCID06() {
+    void createRecipeCategory_existingNameInLowercase_shouldThrowNameAlreadyExists() {
         assertCode(() -> categoryService.create(new RecipeCategoryRequest("bánh ngọt")), RecipeCatalogErrorCode.CATEGORY_NAME_ALREADY_EXISTS);
         verify(categoryRepository, never()).saveAndFlush(any());
     }
 
+    // UTCID07
     @Test
-    void CreateRecipeCategory_UTCID07() {
+    void createRecipeCategory_uniqueConstraintViolatedOnSave_shouldThrowNameAlreadyExists() {
         when(categoryRepository.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException("duplicate"));
         assertCode(() -> categoryService.create(new RecipeCategoryRequest("Bánh kem")), RecipeCatalogErrorCode.CATEGORY_NAME_ALREADY_EXISTS);
     }
 
+    // UTCID08
     @Test
-    void CreateRecipeCategory_UTCID08() {
+    void createRecipeCategory_exactExistingName_shouldThrowNameAlreadyExists() {
         assertCode(() -> categoryService.create(new RecipeCategoryRequest("Bánh ngọt")), RecipeCatalogErrorCode.CATEGORY_NAME_ALREADY_EXISTS);
         verify(categoryRepository, never()).saveAndFlush(any());
     }
 
+    // UTCID01
     @Test
-    void UpdateRecipeCategory_UTCID01() {
+    void updateRecipeCategory_newName_shouldRenameCategory() {
         assertThat(categoryService.update(c1.getId(), new RecipeCategoryRequest("Bánh ngọt Pháp")).getName()).isEqualTo("Bánh ngọt Pháp");
     }
 
+    // UTCID02
     @Test
-    void UpdateRecipeCategory_UTCID02() {
+    void updateRecipeCategory_sameName_shouldKeepName() {
         assertThat(categoryService.update(c1.getId(), new RecipeCategoryRequest("Bánh ngọt")).getName()).isEqualTo("Bánh ngọt");
     }
 
+    // UTCID03
     @Test
-    void UpdateRecipeCategory_UTCID03() {
+    void updateRecipeCategory_nameOfAnotherCategory_shouldThrowNameAlreadyExists() {
         assertCode(() -> categoryService.update(c1.getId(), new RecipeCategoryRequest("bánh mì")), RecipeCatalogErrorCode.CATEGORY_NAME_ALREADY_EXISTS);
         assertThat(c1.getName()).isEqualTo("Bánh ngọt");
     }
 
+    // UTCID04
     @Test
-    void UpdateRecipeCategory_UTCID04() {
+    void updateRecipeCategory_emptyName_shouldThrowNameRequired() {
         assertCode(() -> categoryService.update(c1.getId(), new RecipeCategoryRequest("")), RecipeCatalogErrorCode.NAME_REQUIRED);
         assertThat(c1.getName()).isEqualTo("Bánh ngọt");
     }
 
+    // UTCID05
     @Test
-    void UpdateRecipeCategory_UTCID05() {
+    void updateRecipeCategory_unknownId_shouldThrowCategoryNotFound() {
         assertCode(() -> categoryService.update(UUID.randomUUID(), new RecipeCategoryRequest("X")), RecipeCatalogErrorCode.CATEGORY_NOT_FOUND);
     }
 
+    // UTCID01
     @Test
-    void DeleteRecipeCategory_UTCID01() {
+    void deleteRecipeCategory_unusedCategory_shouldDeleteIt() {
         categoryService.delete(c1.getId());
         verify(categoryRepository).deleteById(c1.getId());
     }
 
+    // UTCID02
     @Test
-    void DeleteRecipeCategory_UTCID02() {
+    void deleteRecipeCategory_unknownId_shouldThrowCategoryNotFound() {
         assertCode(() -> categoryService.delete(UUID.randomUUID()), RecipeCatalogErrorCode.CATEGORY_NOT_FOUND);
         verify(categoryRepository, never()).deleteById(any());
     }
 
+    // UTCID03
     @Test
-    void GetAllRecipeCategories_UTCID01() {
+    void deleteRecipeCategory_usedByRecipes_shouldThrowCategoryInUse() {
+        when(categoryRepository.isUsedByRecipes(c1.getId())).thenReturn(true);
+        assertCode(() -> categoryService.delete(c1.getId()), RecipeCatalogErrorCode.CATEGORY_IN_USE);
+        verify(categoryRepository, never()).deleteById(any());
+    }
+
+    // UTCID01
+    @Test
+    void getAllRecipeCategories_noKeyword_shouldReturnAllCategories() {
         when(categoryRepository.findAll(any(Pageable.class))).thenReturn(categories(3));
         assertThat(categoryService.getAll(null, pageable).getTotalElements()).isEqualTo(3);
     }
 
+    // UTCID02
     @Test
-    void GetAllRecipeCategories_UTCID02() {
+    void getAllRecipeCategories_keyword_shouldSearchByName() {
         when(categoryRepository.findByNameContainingIgnoreCase(eq("BÁNH"), any())).thenReturn(categories(2));
         assertThat(categoryService.getAll("BÁNH", pageable).getContent()).hasSize(2);
     }
 
+    // UTCID03
     @Test
-    void GetAllRecipeCategories_UTCID03() {
+    void getAllRecipeCategories_blankKeyword_shouldReturnAllWithoutSearching() {
         when(categoryRepository.findAll(any(Pageable.class))).thenReturn(categories(3));
         assertThat(categoryService.getAll("  ", pageable).getContent()).hasSize(3);
         verify(categoryRepository, never()).findByNameContainingIgnoreCase(any(), any());
     }
 
+    // UTCID04
     @Test
-    void GetAllRecipeCategories_UTCID04() {
+    void getAllRecipeCategories_keywordWithoutMatch_shouldReturnEmptyPage() {
         when(categoryRepository.findByNameContainingIgnoreCase(eq("pizza"), any())).thenReturn(categories(0));
         assertThat(categoryService.getAll("pizza", pageable).getContent()).isEmpty();
     }
 
+    // UTCID01
     @Test
-    void GetAllTools_UTCID01() {
+    void getAllTools_noKeyword_shouldReturnPublishedTools() {
         when(toolRepository.findByStatus(eq(CatalogStatus.PUBLISHED), any(Pageable.class))).thenReturn(tools(3));
         assertThat(toolService.getAll(null, null, pageable).getContent()).hasSize(3);
     }
 
+    // UTCID02
     @Test
-    void GetAllTools_UTCID02() {
+    void getAllTools_keyword_shouldSearchPublishedToolsByName() {
         when(toolRepository.findByStatusAndNameContainingIgnoreCase(eq(CatalogStatus.PUBLISHED), eq("tô"), any())).thenReturn(tools(1));
         assertThat(toolService.getAll(null, "tô", pageable).getContent()).hasSize(1);
     }
 
+    // UTCID03
     @Test
-    void GetAllTools_UTCID03() {
+    void getAllTools_emptyKeyword_shouldReturnAllWithoutSearching() {
         when(toolRepository.findByStatus(eq(CatalogStatus.PUBLISHED), any(Pageable.class))).thenReturn(tools(3));
         assertThat(toolService.getAll(null, "", pageable).getContent()).hasSize(3);
         verify(toolRepository, never()).findByStatusAndNameContainingIgnoreCase(any(), any(), any());
     }
 
+    // UTCID04
     @Test
-    void GetAllTools_UTCID04() {
+    void getAllTools_keywordWithoutMatch_shouldReturnEmptyPage() {
         when(toolRepository.findByStatusAndNameContainingIgnoreCase(eq(CatalogStatus.PUBLISHED), eq("máy xay"), any())).thenReturn(tools(0));
         assertThat(toolService.getAll(null, "máy xay", pageable).getContent()).isEmpty();
     }
 
+    // UTCID01
     @Test
-    void GetToolById_UTCID01() {
+    void getToolById_existingTool_shouldReturnIt() {
         assertThat(toolService.getById(t1.getId()).getName()).isEqualTo("Tô trộn");
     }
 
+    // UTCID02
     @Test
-    void GetToolById_UTCID02() {
+    void getToolById_unknownId_shouldThrowToolNotFound() {
         assertCode(() -> toolService.getById(UUID.randomUUID()), RecipeCatalogErrorCode.TOOL_NOT_FOUND);
     }
 
+    // UTCID01
     @Test
-    void CreateTool_UTCID01() {
+    void createTool_newName_shouldCreateTool() {
         assertThat(toolService.create(new ToolRequest("Phới lồng")).getName()).isEqualTo("Phới lồng");
     }
 
+    // UTCID02
     @Test
-    void CreateTool_UTCID02() {
+    void createTool_nameWithSurroundingSpaces_shouldTrimName() {
         assertThat(toolService.create(new ToolRequest("  Phới lồng ")).getName()).isEqualTo("Phới lồng");
     }
 
+    // UTCID03
     @Test
-    void CreateTool_UTCID03() {
+    void createTool_nullName_shouldThrowNameRequired() {
         assertCode(() -> toolService.create(new ToolRequest(null)), RecipeCatalogErrorCode.NAME_REQUIRED);
         verify(toolRepository, never()).saveAndFlush(any());
     }
 
+    // UTCID04
     @Test
-    void CreateTool_UTCID04() {
+    void createTool_emptyName_shouldThrowNameRequired() {
         assertCode(() -> toolService.create(new ToolRequest("")), RecipeCatalogErrorCode.NAME_REQUIRED);
         verify(toolRepository, never()).saveAndFlush(any());
     }
 
+    // UTCID05
     @Test
-    void CreateTool_UTCID05() {
+    void createTool_existingNameInUppercase_shouldThrowNameAlreadyExists() {
         assertCode(() -> toolService.create(new ToolRequest("TÔ TRỘN")), RecipeCatalogErrorCode.TOOL_NAME_ALREADY_EXISTS);
         verify(toolRepository, never()).saveAndFlush(any());
     }
 
+    // UTCID06
     @Test
-    void CreateTool_UTCID06() {
+    void createTool_uniqueConstraintViolatedOnSave_shouldThrowNameAlreadyExists() {
         when(toolRepository.saveAndFlush(any())).thenThrow(new DataIntegrityViolationException("duplicate"));
         assertCode(() -> toolService.create(new ToolRequest("Khuôn")), RecipeCatalogErrorCode.TOOL_NAME_ALREADY_EXISTS);
     }
 
+    // UTCID01
     @Test
-    void UpdateTool_UTCID01() {
+    void updateTool_newName_shouldRenameTool() {
         assertThat(toolService.update(t1.getId(), new ToolRequest("Tô inox")).getName()).isEqualTo("Tô inox");
     }
 
+    // UTCID02
     @Test
-    void UpdateTool_UTCID02() {
+    void updateTool_sameName_shouldKeepName() {
         assertThat(toolService.update(t1.getId(), new ToolRequest("Tô trộn")).getName()).isEqualTo("Tô trộn");
     }
 
+    // UTCID03
     @Test
-    void UpdateTool_UTCID03() {
+    void updateTool_nameOfAnotherTool_shouldThrowNameAlreadyExists() {
         assertCode(() -> toolService.update(t1.getId(), new ToolRequest("phới lồng")), RecipeCatalogErrorCode.TOOL_NAME_ALREADY_EXISTS);
         assertThat(t1.getName()).isEqualTo("Tô trộn");
     }
 
+    // UTCID04
     @Test
-    void UpdateTool_UTCID04() {
+    void updateTool_blankName_shouldThrowNameRequired() {
         assertCode(() -> toolService.update(t1.getId(), new ToolRequest("   ")), RecipeCatalogErrorCode.NAME_REQUIRED);
         assertThat(t1.getName()).isEqualTo("Tô trộn");
     }
 
+    // UTCID05
     @Test
-    void UpdateTool_UTCID05() {
+    void updateTool_unknownId_shouldThrowToolNotFound() {
         assertCode(() -> toolService.update(UUID.randomUUID(), new ToolRequest("X")), RecipeCatalogErrorCode.TOOL_NOT_FOUND);
     }
 
+    // UTCID01
     @Test
-    void DeleteTool_UTCID01() {
+    void deleteTool_unusedTool_shouldDeleteIt() {
         toolService.delete(t1.getId());
         verify(toolRepository).delete(t1);
     }
 
+    // UTCID02
     @Test
-    void DeleteTool_UTCID02() {
+    void deleteTool_unknownId_shouldThrowToolNotFound() {
         assertCode(() -> toolService.delete(UUID.randomUUID()), RecipeCatalogErrorCode.TOOL_NOT_FOUND);
         verify(toolRepository, never()).delete(any());
     }
 
+    // UTCID03
     @Test
-    void DeleteTool_UTCID03() {
+    void deleteTool_usedByRecipes_shouldThrowToolInUse() {
         when(recipeToolRepository.countByToolIds(List.of(t1.getId())))
                 .thenReturn(List.<Object[]>of(new Object[]{t1.getId(), 3L}));
         assertCode(() -> toolService.delete(t1.getId()), RecipeCatalogErrorCode.TOOL_IN_USE);
         verify(toolRepository, never()).delete(any());
     }
 
+    // UTCID01
     @Test
-    void GetAllIngredients_UTCID01() {
+    void getAllIngredients_noKeyword_shouldReturnPublishedIngredients() {
         when(ingredientRepository.findByStatus(eq(CatalogStatus.PUBLISHED), any(Pageable.class))).thenReturn(ingredients(3));
         assertThat(ingredientService.getAll(null, null, null, false, pageable).getContent()).hasSize(3);
     }
 
+    // UTCID02
     @Test
-    void GetAllIngredients_UTCID02() {
+    void getAllIngredients_keyword_shouldSearchPublishedIngredientsByName() {
         when(ingredientRepository.findByStatusAndNameContainingIgnoreCase(eq(CatalogStatus.PUBLISHED), eq("bột"), any())).thenReturn(ingredients(1));
         assertThat(ingredientService.getAll(null, "bột", null, false, pageable).getContent()).hasSize(1);
     }
 
+    // UTCID03
     @Test
-    void GetAllIngredients_UTCID03() {
+    void getAllIngredients_blankKeyword_shouldReturnAllWithoutSearching() {
         when(ingredientRepository.findByStatus(eq(CatalogStatus.PUBLISHED), any(Pageable.class))).thenReturn(ingredients(3));
         assertThat(ingredientService.getAll(null, " ", null, false, pageable).getContent()).hasSize(3);
         verify(ingredientRepository, never()).findByStatusAndNameContainingIgnoreCase(any(), any(), any());
     }
 
+    // UTCID04
     @Test
-    void GetAllIngredients_UTCID04() {
+    void getAllIngredients_keywordWithoutMatch_shouldReturnEmptyPage() {
         when(ingredientRepository.findByStatusAndNameContainingIgnoreCase(eq(CatalogStatus.PUBLISHED), eq("phô mai"), any())).thenReturn(ingredients(0));
         assertThat(ingredientService.getAll(null, "phô mai", null, false, pageable).getContent()).isEmpty();
     }
 
+    // UTCID01
     @Test
-    void GetIngredientById_UTCID01() {
+    void getIngredientById_ingredientWithAliases_shouldReturnItsAliases() {
         assertThat(ingredientService.getById(i1.getId()).getAliases()).hasSize(2);
     }
 
+    // UTCID02
     @Test
-    void GetIngredientById_UTCID02() {
+    void getIngredientById_ingredientWithoutAliases_shouldReturnEmptyAliases() {
         assertThat(ingredientService.getById(i2.getId()).getAliases()).isEmpty();
     }
 
+    // UTCID03
     @Test
-    void GetIngredientById_UTCID03() {
+    void getIngredientById_unknownId_shouldThrowIngredientNotFound() {
         assertCode(() -> ingredientService.getById(UUID.randomUUID()), IngredientAliasErrorCode.INGREDIENT_NOT_FOUND);
     }
 
@@ -433,8 +489,9 @@ class RecipeCatalogServicesUnitTest {
         return new IngredientRequest(name, aliases, null);
     }
 
+    // UTCID01
     @Test
-    void CreateIngredient_UTCID01() {
+    void createIngredient_withAlias_shouldSaveIngredientAndAlias() {
         when(aliasRepository.findAllByIngredient_IdOrderByAliasAsc(any())).thenAnswer(inv -> List.of(
                 alias(Ingredient.builder().id(inv.getArgument(0)).build(), "almond flour", "almond flour")));
         IngredientResponse response = ingredientService.create(ingredient("Bột hạnh nhân", List.of(new SaveIngredientAliasRequest("almond flour", "en"))));
@@ -443,101 +500,116 @@ class RecipeCatalogServicesUnitTest {
         verify(aliasRepository).saveAndFlush(any());
     }
 
+    // UTCID02
     @Test
-    void CreateIngredient_UTCID02() {
+    void createIngredient_withoutAliases_shouldCreateWithEmptyAliases() {
         IngredientResponse response = ingredientService.create(ingredient("Đường nâu", null));
         assertThat(response.getName()).isEqualTo("Đường nâu");
         assertThat(response.getAliases()).isEmpty();
     }
 
+    // UTCID03
     @Test
-    void CreateIngredient_UTCID03() {
+    void createIngredient_nameOf150Characters_shouldBeAccepted() {
         String name = "B".repeat(150);
         IngredientResponse response = ingredientService.create(ingredient(name, null));
         assertThat(response.getName()).hasSize(150);
         assertThat(response.getAliases()).isEmpty();
     }
 
+    // UTCID04
     @Test
-    void CreateIngredient_UTCID04() {
+    void createIngredient_nameOf151Characters_shouldThrowInvalidIngredientName() {
         assertCode(() -> ingredientService.create(ingredient("B".repeat(151), null)), IngredientAliasErrorCode.INVALID_INGREDIENT_NAME);
         verify(ingredientRepository, never()).saveAndFlush(any());
     }
 
+    // UTCID05
     @Test
-    void CreateIngredient_UTCID05() {
+    void createIngredient_onlySymbols_shouldThrowInvalidIngredientName() {
         assertCode(() -> ingredientService.create(ingredient("!!!", null)), IngredientAliasErrorCode.INVALID_INGREDIENT_NAME);
         verify(ingredientRepository, never()).saveAndFlush(any());
     }
 
+    // UTCID06
     @Test
-    void CreateIngredient_UTCID06() {
+    void createIngredient_existingNameInUppercase_shouldThrowNameAlreadyInUse() {
         assertCode(() -> ingredientService.create(ingredient("BỘT MÌ", null)), IngredientAliasErrorCode.NAME_ALREADY_IN_USE);
         verify(ingredientRepository, never()).saveAndFlush(any());
     }
 
     @Test
-    void CreateIngredient_sameNameWithoutDiacritics_shouldCreateNewIngredient() {
+    void createIngredient_sameNameWithoutDiacritics_shouldCreateNewIngredient() {
         IngredientResponse response = ingredientService.create(ingredient("bot mi", null));
         assertThat(response.getName()).isEqualTo("bot mi");
         verify(ingredientRepository).saveAndFlush(any());
     }
 
+    // UTCID07
     @Test
-    void CreateIngredient_UTCID07() {
+    void createIngredient_aliasOfAnotherIngredient_shouldThrowNameAlreadyInUse() {
         assertCode(() -> ingredientService.create(ingredient("Flour", null)), IngredientAliasErrorCode.NAME_ALREADY_IN_USE);
         verify(ingredientRepository, never()).saveAndFlush(any());
     }
 
+    // UTCID08
     @Test
-    void CreateIngredient_UTCID08() {
+    void createIngredient_nullName_shouldThrowInvalidIngredientName() {
         assertCode(() -> ingredientService.create(ingredient(null, null)), IngredientAliasErrorCode.INVALID_INGREDIENT_NAME);
         verify(ingredientRepository, never()).saveAndFlush(any());
     }
 
+    // UTCID01
     @Test
-    void UpdateIngredient_UTCID01() {
+    void updateIngredient_newName_shouldRenameAndKeepAliases() {
         IngredientResponse response = ingredientService.update(i1.getId(), ingredient("Bột mì đa dụng", null));
         assertThat(response.getName()).isEqualTo("Bột mì đa dụng");
         assertThat(response.getAliases()).hasSize(2);
     }
 
+    // UTCID02
     @Test
-    void UpdateIngredient_UTCID02() {
+    void updateIngredient_ownAliasAsName_shouldBeAllowed() {
         assertThat(ingredientService.update(i1.getId(), ingredient("Flour", null)).getName()).isEqualTo("Flour");
     }
 
+    // UTCID03
     @Test
-    void UpdateIngredient_UTCID03() {
+    void updateIngredient_nameOfAnotherIngredient_shouldThrowNameAlreadyInUse() {
         assertCode(() -> ingredientService.update(i1.getId(), ingredient("đường", null)), IngredientAliasErrorCode.NAME_ALREADY_IN_USE);
         assertThat(i1.getName()).isEqualTo("Bột mì");
     }
 
+    // UTCID04
     @Test
-    void UpdateIngredient_UTCID04() {
+    void updateIngredient_emptyName_shouldThrowInvalidIngredientName() {
         assertCode(() -> ingredientService.update(i1.getId(), ingredient("", null)), IngredientAliasErrorCode.INVALID_INGREDIENT_NAME);
         assertThat(i1.getName()).isEqualTo("Bột mì");
     }
 
+    // UTCID05
     @Test
-    void UpdateIngredient_UTCID05() {
+    void updateIngredient_unknownId_shouldThrowIngredientNotFound() {
         assertCode(() -> ingredientService.update(UUID.randomUUID(), ingredient("X", null)), IngredientAliasErrorCode.INGREDIENT_NOT_FOUND);
     }
 
+    // UTCID01
     @Test
-    void DeleteIngredient_UTCID01() {
+    void deleteIngredient_unusedIngredient_shouldDeleteIt() {
         ingredientService.delete(i1.getId());
         verify(ingredientRepository).delete(i1);
     }
 
+    // UTCID02
     @Test
-    void DeleteIngredient_UTCID02() {
+    void deleteIngredient_unknownId_shouldThrowIngredientNotFound() {
         assertCode(() -> ingredientService.delete(UUID.randomUUID()), IngredientAliasErrorCode.INGREDIENT_NOT_FOUND);
         verify(ingredientRepository, never()).delete(any());
     }
 
+    // UTCID03
     @Test
-    void DeleteIngredient_UTCID03() {
+    void deleteIngredient_usedByRecipes_shouldThrowIngredientInUse() {
         when(recipeIngredientRepository.countByIngredientIds(List.of(i1.getId())))
                 .thenReturn(List.<Object[]>of(new Object[]{i1.getId(), 50L}));
         assertCode(() -> ingredientService.delete(i1.getId()), IngredientAliasErrorCode.INGREDIENT_IN_USE);
@@ -553,8 +625,9 @@ class RecipeCatalogServicesUnitTest {
         return new IngredientRequest(name, null, allergenIds);
     }
 
+    // UTCID09
     @Test
-    void CreateIngredient_UTCID09() {
+    void createIngredient_withAllergens_shouldReplaceAndReturnAllergens() {
         when(ingredientAllergenService.getByIngredientId(any())).thenReturn(List.of(gluten, milk));
 
         IngredientResponse response = ingredientService.create(ingredientWithAllergens("Bánh quy bơ", Set.of(gluten.id(), milk.id())));
@@ -563,8 +636,9 @@ class RecipeCatalogServicesUnitTest {
         assertThat(response.getAllergens()).containsExactly(gluten, milk);
     }
 
+    // UTCID10
     @Test
-    void CreateIngredient_UTCID10() {
+    void createIngredient_invalidAllergen_shouldThrowInvalidAllergenSelection() {
         doThrow(new AppException(AllergenErrorCode.INVALID_ALLERGEN_SELECTION))
                 .when(ingredientAllergenService).replace(any(), any());
 
@@ -572,8 +646,9 @@ class RecipeCatalogServicesUnitTest {
                 AllergenErrorCode.INVALID_ALLERGEN_SELECTION);
     }
 
+    // UTCID06
     @Test
-    void UpdateIngredient_UTCID06() {
+    void updateIngredient_allergensNotSent_shouldKeepExistingAllergens() {
         when(ingredientAllergenService.getByIngredientId(i1.getId())).thenReturn(List.of(gluten));
 
         IngredientResponse response = ingredientService.update(i1.getId(), ingredientWithAllergens("Bột mì", null));
@@ -582,15 +657,17 @@ class RecipeCatalogServicesUnitTest {
         assertThat(response.getAllergens()).containsExactly(gluten);
     }
 
+    // UTCID07
     @Test
-    void UpdateIngredient_UTCID07() {
+    void updateIngredient_emptyAllergenSet_shouldClearAllergens() {
         ingredientService.update(i1.getId(), ingredientWithAllergens("Bột mì", Set.of()));
 
         verify(ingredientAllergenService).replace(i1.getId(), Set.of());
     }
 
+    // UTCID04
     @Test
-    void DeleteIngredient_UTCID04() {
+    void deleteIngredient_withAllergens_shouldRemoveAllergensBeforeDeleting() {
         ingredientService.delete(i2.getId());
 
         var order = inOrder(ingredientAllergenService, ingredientRepository);
@@ -598,8 +675,9 @@ class RecipeCatalogServicesUnitTest {
         order.verify(ingredientRepository).delete(i2);
     }
 
+    // UTCID05
     @Test
-    void GetAllIngredients_UTCID05() {
+    void getAllIngredients_allergenFilterAndKeyword_shouldEscapeKeywordAndAttachAllergens() {
         Page<Ingredient> page = ingredients(2);
         Ingredient first = page.getContent().get(0);
         when(ingredientRepository.findByStatusAndAllergen(eq(CatalogStatus.PUBLISHED), eq("%bơ\\_50\\%%"), eq(gluten.id()), any()))
@@ -614,8 +692,9 @@ class RecipeCatalogServicesUnitTest {
         verify(ingredientRepository, never()).findByStatusAndNameContainingIgnoreCase(any(), any(), any());
     }
 
+    // UTCID06
     @Test
-    void GetAllIngredients_UTCID06() {
+    void getAllIngredients_missingAllergenInfo_shouldIgnoreAllergenFilter() {
         when(ingredientRepository.findByStatusWithoutAllergens(eq(CatalogStatus.PUBLISHED), eq("%"), any())).thenReturn(ingredients(3));
 
         assertThat(ingredientService.getAll(null, null, gluten.id(), true, pageable).getContent()).hasSize(3);
@@ -626,8 +705,9 @@ class RecipeCatalogServicesUnitTest {
         return new IngredientRequest(name, null, null, status);
     }
 
+    // UTCID11
     @Test
-    void CreateIngredient_UTCID11() {
+    void createIngredient_vegetarianStatusOrNull_shouldSaveTagOrUnknown() {
         IngredientResponse tagged = ingredientService.create(ingredientWithVegetarian("Gelatin", VegetarianStatus.NON_VEGETARIAN));
         IngredientResponse untagged = ingredientService.create(ingredientWithVegetarian("Vani", null));
 
@@ -635,8 +715,9 @@ class RecipeCatalogServicesUnitTest {
         assertThat(untagged.getVegetarianStatus()).isEqualTo(VegetarianStatus.UNKNOWN);
     }
 
+    // UTCID08
     @Test
-    void UpdateIngredient_UTCID08() {
+    void updateIngredient_vegetarianStatusNullOrValue_shouldKeepOrReplaceTag() {
         i1.setVegetarianStatus(VegetarianStatus.VEGETARIAN);
 
         // null keeps the tag; a value replaces it.
@@ -647,8 +728,9 @@ class RecipeCatalogServicesUnitTest {
         assertThat(i1.getVegetarianStatus()).isEqualTo(VegetarianStatus.NON_VEGETARIAN);
     }
 
+    // UTCID07
     @Test
-    void GetAllIngredients_UTCID07() {
+    void getAllIngredients_vegetarianFilter_shouldSearchByVegetarianStatus() {
         when(ingredientRepository.findByStatusAndVegetarianStatus(eq(CatalogStatus.PUBLISHED), eq("%bột%"),
                 eq(VegetarianStatus.UNKNOWN), any())).thenReturn(ingredients(2));
 
@@ -657,8 +739,9 @@ class RecipeCatalogServicesUnitTest {
         verify(ingredientRepository, never()).findByStatusAndNameContainingIgnoreCase(any(), any(), any());
     }
 
+    // UTCID08
     @Test
-    void GetAllIngredients_UTCID08() {
+    void getAllIngredients_missingAllergenInfoAndVegetarianFilter_shouldUseMissingAllergenInfo() {
         when(ingredientRepository.findByStatusWithoutAllergens(eq(CatalogStatus.PUBLISHED), eq("%"), any())).thenReturn(ingredients(1));
 
         // missingAllergenInfo wins over the vegetarian filter.
@@ -666,8 +749,9 @@ class RecipeCatalogServicesUnitTest {
         verify(ingredientRepository, never()).findByStatusAndVegetarianStatus(any(), any(), any(), any());
     }
 
+    // UTCID14
     @Test
-    void CreateIngredient_UTCID14() {
+    void createIngredient_newIngredient_shouldNotPublishRecommendationEvent() {
         // A brand-new ingredient is in no recipe yet: recommendations are left alone.
         ingredientService.create(ingredientWithVegetarian("Bột hạnh nhân", VegetarianStatus.VEGETARIAN));
         verify(eventPublisher, never()).publishEvent(any(RecommendationDataChangedEvent.class));
@@ -678,16 +762,18 @@ class RecipeCatalogServicesUnitTest {
         verify(eventPublisher).publishEvent(new RecommendationDataChangedEvent(ingredient.getId()));
     }
 
+    // UTCID09
     @Test
-    void UpdateIngredient_UTCID09() {
+    void updateIngredient_vegetarianTagChanged_shouldPublishRecommendationEvent() {
         // Its vegetarian tag changed: the recommender is told which ingredient (after the commit).
         i1.setVegetarianStatus(VegetarianStatus.VEGETARIAN);
         ingredientService.update(i1.getId(), ingredientWithVegetarian("Bột mì", VegetarianStatus.NON_VEGETARIAN));
         verifyEventFor(i1);
     }
 
+    // UTCID10
     @Test
-    void UpdateIngredient_UTCID10() {
+    void updateIngredient_unchangedForm_shouldNotPublishRecommendationEvent() {
         // Staff saves the form unchanged: same name, tag and allergens, nothing to tell.
         i1.setVegetarianStatus(VegetarianStatus.VEGETARIAN);
         when(ingredientAllergenService.getByIngredientId(i1.getId())).thenReturn(List.of(gluten));
@@ -695,16 +781,18 @@ class RecipeCatalogServicesUnitTest {
         verify(eventPublisher, never()).publishEvent(any(RecommendationDataChangedEvent.class));
     }
 
+    // UTCID11
     @Test
-    void UpdateIngredient_UTCID11() {
+    void updateIngredient_sameVegetarianTag_shouldNotPublishRecommendationEvent() {
         // The tag sent is the one it already has: nothing to tell.
         i1.setVegetarianStatus(VegetarianStatus.NON_VEGETARIAN);
         ingredientService.update(i1.getId(), ingredientWithVegetarian("Bột mì", VegetarianStatus.NON_VEGETARIAN));
         verify(eventPublisher, never()).publishEvent(any(RecommendationDataChangedEvent.class));
     }
 
+    // UTCID12
     @Test
-    void UpdateIngredient_UTCID12() {
+    void updateIngredient_differentAllergens_shouldReplaceAndPublishRecommendationEvent() {
         // Allergens count too: a different set is told, and the replace still runs.
         when(ingredientAllergenService.getByIngredientId(i1.getId())).thenReturn(List.of(gluten));
         ingredientService.update(i1.getId(), ingredientWithAllergens("Bột mì", Set.of(gluten.id(), milk.id())));
@@ -712,15 +800,17 @@ class RecipeCatalogServicesUnitTest {
         verifyEventFor(i1);
     }
 
+    // UTCID13
     @Test
-    void UpdateIngredient_UTCID13() {
+    void updateIngredient_onlyNameChanged_shouldPublishRecommendationEvent() {
         // Only the name changed: the recommender shows ingredient names, so it is told.
         ingredientService.update(i1.getId(), ingredientWithVegetarian("Bột mì đa dụng", null));
         verifyEventFor(i1);
     }
 
+    // UTCID14
     @Test
-    void UpdateIngredient_UTCID14() {
+    void updateIngredient_sameNameAndNothingElseSent_shouldNotPublishRecommendationEvent() {
         // Tag and allergens not sent (both kept) and the same name: nothing to tell, allergens untouched.
         ingredientService.update(i1.getId(), ingredientWithVegetarian("Bột mì", null));
         verify(ingredientAllergenService, never()).replace(any(), any());

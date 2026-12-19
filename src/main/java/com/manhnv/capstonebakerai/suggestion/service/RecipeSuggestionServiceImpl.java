@@ -50,6 +50,10 @@ public class RecipeSuggestionServiceImpl implements RecipeSuggestionService {
     static final String COVERAGE_WARNING = "Coverage compares ingredient types only; quantities are not checked.";
     static final String QUANTITY_WARNING = "Amounts are compared only between compatible units (g/kg, ml/l/spoons, "
             + "or the same count unit); grams and millilitres are not converted, so such amounts show as UNKNOWN_QUANTITY.";
+    // Score of an ingredient whose amount was sent in a unit that cannot be compared with the recipe's
+    // (2 eggs needed, "1 g" sent): counted as "has some" rather than "has enough", so a wrong unit does not
+    // rank a recipe above the same amount sent in the right unit.
+    static final double UNCOMPARABLE_UNIT_SCORE = 0.5;
 
     private final CustomerRepository customerRepository;
     private final IngredientRepository ingredientRepository;
@@ -263,12 +267,7 @@ public class RecipeSuggestionServiceImpl implements RecipeSuggestionService {
             Required need = required(linesByIngredient.get(ingredient.getId()));
             Checked checked = check(ingredient, need, have);
             checks.add(checked.check());
-            switch (checked.check().status()) {
-                case ENOUGH, UNKNOWN_QUANTITY -> scoreSum += 1;
-                case NOT_ENOUGH -> scoreSum += checked.ratio().doubleValue();
-                case MISSING -> {
-                }
-            }
+            scoreSum += checked.score();
             if (checked.ratio() != null) {
                 lowestRatio = lowestRatio == null ? checked.ratio() : lowestRatio.min(checked.ratio());
             }
@@ -305,8 +304,10 @@ public class RecipeSuggestionServiceImpl implements RecipeSuggestionService {
     }
 
     // The check shown to the customer, plus have/need unrounded (null unless both amounts are known),
-    // so scores and batch counts are not skewed by the rounding of the displayed amounts.
-    private record Checked(IngredientCheck check, BigDecimal ratio) {
+    // so scores and batch counts are not skewed by the rounding of the displayed amounts, and the
+    // ingredient's score in fulfillment: enough 1, not enough have/need, missing 0, unknown amount 1
+    // (or UNCOMPARABLE_UNIT_SCORE when the customer sent an amount in a unit that cannot be compared).
+    private record Checked(IngredientCheck check, BigDecimal ratio, double score) {
     }
 
     private Checked check(Ingredient ingredient, Required need, Available have) {
@@ -315,27 +316,29 @@ public class RecipeSuggestionServiceImpl implements RecipeSuggestionService {
         String unitName = need == null ? null : need.unit().getName();
         if (have == null) {
             return new Checked(new IngredientCheck(ingredient.getId(), ingredient.getName(), Status.MISSING,
-                    required, null, null, unitId, unitName), null);
+                    required, null, null, unitId, unitName), null, 0);
         }
         Optional<BigDecimal> converted = need == null || have.quantity() == null
                 ? Optional.empty()
                 : unitConverter.convert(have.quantity(), have.unit(), need.unit());
         if (converted.isEmpty()) {
+            // Not sent, or the recipe has no amount: nothing to hold against the customer.
+            boolean uncomparableUnit = need != null && have.quantity() != null;
             return new Checked(new IngredientCheck(ingredient.getId(), ingredient.getName(), Status.UNKNOWN_QUANTITY,
-                    required, null, null, unitId, unitName), null);
+                    required, null, null, unitId, unitName), null, uncomparableUnit ? UNCOMPARABLE_UNIT_SCORE : 1);
         }
         BigDecimal haveInRecipeUnit = converted.get();
         BigDecimal ratio = haveInRecipeUnit.divide(need.quantity(), MathContext.DECIMAL64);
         if (haveInRecipeUnit.compareTo(need.quantity()) >= 0) {
             return new Checked(new IngredientCheck(ingredient.getId(), ingredient.getName(), Status.ENOUGH,
                     required, display(haveInRecipeUnit, RoundingMode.HALF_UP), BigDecimal.ZERO, unitId, unitName),
-                    ratio);
+                    ratio, 1);
         }
         // Rounded so the shown numbers never claim more than the customer has or less than is missing.
         return new Checked(new IngredientCheck(ingredient.getId(), ingredient.getName(), Status.NOT_ENOUGH,
                 required, display(haveInRecipeUnit, RoundingMode.DOWN),
                 display(need.quantity().subtract(haveInRecipeUnit), RoundingMode.UP), unitId, unitName),
-                ratio);
+                ratio, ratio.doubleValue());
     }
 
     // Sum of the recipe's lines for one ingredient, or null when a line has no amount or the units cannot be added.

@@ -63,74 +63,87 @@ class RecipeHelpersUnitTest {
                 .satisfies(e -> assertThat(((AppException) e).getErrorCode()).isEqualTo(code));
     }
 
+    // UTCID01
     @Test
-    void ValidateContinuousStepNumbers_UTCID01() {
+    void validateContinuousStepNumbers_orderedFromOne_shouldPass() {
         assertThatCode(() -> mediaHelper.validateContinuousStepNumbers(List.of(1, 2, 3))).doesNotThrowAnyException();
     }
 
+    // UTCID02
     @Test
-    void ValidateContinuousStepNumbers_UTCID02() {
+    void validateContinuousStepNumbers_unorderedButContinuous_shouldPass() {
         assertThatCode(() -> mediaHelper.validateContinuousStepNumbers(List.of(3, 1, 2))).doesNotThrowAnyException();
     }
 
+    // UTCID03
     @Test
-    void ValidateContinuousStepNumbers_UTCID03() {
+    void validateContinuousStepNumbers_singleStepOne_shouldPass() {
         assertThatCode(() -> mediaHelper.validateContinuousStepNumbers(List.of(1))).doesNotThrowAnyException();
     }
 
+    // UTCID04
     @Test
-    void ValidateContinuousStepNumbers_UTCID04() {
+    void validateContinuousStepNumbers_null_shouldPass() {
         assertThatCode(() -> mediaHelper.validateContinuousStepNumbers(null)).doesNotThrowAnyException();
     }
 
+    // UTCID05
     @Test
-    void ValidateContinuousStepNumbers_UTCID05() {
+    void validateContinuousStepNumbers_emptyList_shouldPass() {
         assertThatCode(() -> mediaHelper.validateContinuousStepNumbers(List.of())).doesNotThrowAnyException();
     }
 
+    // UTCID06
     @Test
-    void ValidateContinuousStepNumbers_UTCID06() {
+    void validateContinuousStepNumbers_duplicateNumber_shouldThrowStepNumberExists() {
         assertThatThrownBy(() -> mediaHelper.validateContinuousStepNumbers(List.of(1, 2, 2))).hasMessage("Step number already exists in recipe");
     }
 
+    // UTCID07
     @Test
-    void ValidateContinuousStepNumbers_UTCID07() {
+    void validateContinuousStepNumbers_gapInNumbers_shouldThrowNotContinuous() {
         assertThatThrownBy(() -> mediaHelper.validateContinuousStepNumbers(List.of(1, 3))).hasMessage("Step number must be continuous starting from 1");
     }
 
+    // UTCID08
     @Test
-    void ValidateContinuousStepNumbers_UTCID08() {
+    void validateContinuousStepNumbers_notStartingAtOne_shouldThrowNotContinuous() {
         assertThatThrownBy(() -> mediaHelper.validateContinuousStepNumbers(List.of(2, 3))).hasMessage("Step number must be continuous starting from 1");
     }
 
     private final UUID m1 = UUID.randomUUID();
     private final UUID m2 = UUID.randomUUID();
 
+    // UTCID01
     @Test
-    void ValidateUniqueMediaIds_UTCID01() {
+    void validateUniqueMediaIds_distinctIds_shouldPass() {
         assertThatCode(() -> mediaHelper.validateUniqueMediaIds(List.of(m1, m2))).doesNotThrowAnyException();
     }
 
+    // UTCID02
     @Test
-    void ValidateUniqueMediaIds_UTCID02() {
+    void validateUniqueMediaIds_null_shouldPass() {
         assertThatCode(() -> mediaHelper.validateUniqueMediaIds(null)).doesNotThrowAnyException();
     }
 
+    // UTCID03
     @Test
-    void ValidateUniqueMediaIds_UTCID03() {
+    void validateUniqueMediaIds_emptyList_shouldPass() {
         assertThatCode(() -> mediaHelper.validateUniqueMediaIds(List.of())).doesNotThrowAnyException();
     }
 
+    // UTCID04
     @Test
-    void ValidateUniqueMediaIds_UTCID04() {
+    void validateUniqueMediaIds_nullId_shouldThrowNullValues() {
         assertThatThrownBy(() -> mediaHelper.validateUniqueMediaIds(Arrays.asList(m1, null)))
-                .isInstanceOf(IllegalArgumentException.class).hasMessage("Media IDs cannot contain null values");
+                .isInstanceOf(AppException.class).hasMessage("Media IDs cannot contain null values");
     }
 
+    // UTCID05
     @Test
-    void ValidateUniqueMediaIds_UTCID05() {
+    void validateUniqueMediaIds_duplicateId_shouldThrowDuplicates() {
         assertThatThrownBy(() -> mediaHelper.validateUniqueMediaIds(List.of(m1, m1)))
-                .isInstanceOf(IllegalArgumentException.class).hasMessage("Media IDs cannot contain duplicates");
+                .isInstanceOf(AppException.class).hasMessage("Media IDs cannot contain duplicates");
     }
 
     private Media media(UUID id, MediaType type, MediaStatus status) {
@@ -148,108 +161,124 @@ class RecipeHelpersUnitTest {
         });
     }
 
+    // UTCID01
     @Test
-    void LoadMediaMap_UTCID01() {
+    void loadMediaMap_existingIds_shouldMapEveryId() {
         stubMedia();
         assertThat(mediaHelper.loadMediaMap(Set.of(m1, m2))).containsOnlyKeys(m1, m2);
     }
 
+    // UTCID02
     @Test
-    void LoadMediaMap_UTCID02() {
+    void loadMediaMap_repeatedId_shouldMapItOnce() {
         stubMedia();
         assertThat(mediaHelper.loadMediaMap(List.of(m1, m1))).containsOnlyKeys(m1);
     }
 
+    // UTCID03
     @Test
-    void LoadMediaMap_UTCID03() {
+    void loadMediaMap_null_shouldReturnEmptyWithoutQuerying() {
         assertThat(mediaHelper.loadMediaMap(null)).isEmpty();
         verify(mediaRepository, never()).findAllById(any());
     }
 
+    // UTCID04
     @Test
-    void LoadMediaMap_UTCID04() {
+    void loadMediaMap_emptySet_shouldReturnEmptyWithoutQuerying() {
         assertThat(mediaHelper.loadMediaMap(Set.of())).isEmpty();
         verify(mediaRepository, never()).findAllById(any());
     }
 
+    // UTCID05
     @Test
-    void LoadMediaMap_UTCID05() {
+    void loadMediaMap_nullId_shouldThrowNullValues() {
         assertThatThrownBy(() -> mediaHelper.loadMediaMap(Arrays.asList(m1, null)))
-                .isInstanceOf(IllegalArgumentException.class).hasMessage("Media IDs cannot contain null values");
+                .isInstanceOf(AppException.class).hasMessage("Media IDs cannot contain null values");
     }
 
+    // UTCID06
     @Test
-    void LoadMediaMap_UTCID06() {
+    void loadMediaMap_unknownId_shouldThrowMediaNotFound() {
         stubMedia();
         UUID m9 = UUID.randomUUID();
         assertThatThrownBy(() -> mediaHelper.loadMediaMap(Set.of(m1, m9)))
-                .isInstanceOf(IllegalArgumentException.class).hasMessage("Media not found: [" + m9 + "]");
+                .isInstanceOf(AppException.class).hasMessage("Media not found: [" + m9 + "]");
     }
 
+    // UTCID01
     @Test
-    void ResolveMedia_UTCID01() {
+    void resolveMedia_tempMedia_shouldMarkAttached() {
         Map<UUID, Media> map = new HashMap<>(Map.of(m1, media(m1, MediaType.IMAGE, MediaStatus.TEMP)));
         Media result = mediaHelper.resolveMedia(m1, MediaType.IMAGE, map, Set.of());
         assertThat(result.getStatus()).isEqualTo(MediaStatus.ATTACHED);
         assertThat(result.getTempSince()).isNull();
     }
 
+    // UTCID02
     @Test
-    void ResolveMedia_UTCID02() {
+    void resolveMedia_mediaAlreadyOnThisResource_shouldStayAttached() {
         Map<UUID, Media> map = Map.of(m2, media(m2, MediaType.IMAGE, MediaStatus.ATTACHED));
         assertThat(mediaHelper.resolveMedia(m2, MediaType.IMAGE, map, Set.of(m2)).getStatus()).isEqualTo(MediaStatus.ATTACHED);
     }
 
+    // UTCID03
     @Test
-    void ResolveMedia_UTCID03() {
+    void resolveMedia_idNotInMap_shouldThrowMediaNotFound() {
         assertThatThrownBy(() -> mediaHelper.resolveMedia(m1, MediaType.IMAGE, Map.of(), Set.of()))
-                .isInstanceOf(IllegalArgumentException.class).hasMessage("Media not found: " + m1);
+                .isInstanceOf(AppException.class).hasMessage("Media not found: " + m1);
     }
 
+    // UTCID04
     @Test
-    void ResolveMedia_UTCID04() {
+    void resolveMedia_wrongType_shouldThrowWrongType() {
         Map<UUID, Media> map = Map.of(m1, media(m1, MediaType.IMAGE, MediaStatus.TEMP));
         assertThatThrownBy(() -> mediaHelper.resolveMedia(m1, MediaType.VIDEO, map, Set.of()))
-                .isInstanceOf(IllegalArgumentException.class).hasMessage("Media " + m1 + " must have type VIDEO");
+                .isInstanceOf(AppException.class).hasMessage("Media " + m1 + " must have type VIDEO");
     }
 
+    // UTCID05
     @Test
-    void ResolveMedia_UTCID05() {
+    void resolveMedia_attachedToAnotherResource_shouldThrowAlreadyAttached() {
         UUID m3 = UUID.randomUUID();
         Map<UUID, Media> map = Map.of(m3, media(m3, MediaType.IMAGE, MediaStatus.ATTACHED));
         assertThatThrownBy(() -> mediaHelper.resolveMedia(m3, MediaType.IMAGE, map, Set.of()))
-                .isInstanceOf(IllegalArgumentException.class).hasMessage("Media " + m3 + " is already attached to another resource");
+                .isInstanceOf(AppException.class).hasMessage("Media " + m3 + " is already attached to another resource");
     }
 
     private static RecipeStepEmbeddedRequest embedded(RecipeStepType type, Integer duration) {
         return RecipeStepEmbeddedRequest.builder().stepNumber(1).instruction("x").recipeStepType(type).durationMinutes(duration).build();
     }
 
+    // UTCID01
     @Test
-    void ValidateEmbeddedStepDurations_UTCID01() {
+    void validateEmbeddedStepDurations_durationsMatchRecipeTimes_shouldPass() {
         assertThatCode(() -> durationHelper.validateEmbeddedSteps(10, 20,
                 List.of(embedded(RecipeStepType.PREPARATION, 10), embedded(RecipeStepType.COOKING, 20)))).doesNotThrowAnyException();
     }
 
+    // UTCID02
     @Test
-    void ValidateEmbeddedStepDurations_UTCID02() {
+    void validateEmbeddedStepDurations_severalStepsAddUpToPrepTime_shouldPass() {
         assertThatCode(() -> durationHelper.validateEmbeddedSteps(15, 0,
                 List.of(embedded(RecipeStepType.PREPARATION, 5), embedded(RecipeStepType.PREPARATION, 10)))).doesNotThrowAnyException();
     }
 
+    // UTCID03
     @Test
-    void ValidateEmbeddedStepDurations_UTCID03() {
+    void validateEmbeddedStepDurations_noSteps_shouldPass() {
         assertThatCode(() -> durationHelper.validateEmbeddedSteps(10, 20, null)).doesNotThrowAnyException();
     }
 
+    // UTCID04
     @Test
-    void ValidateEmbeddedStepDurations_UTCID04() {
+    void validateEmbeddedStepDurations_noTimesAndNoDurations_shouldPass() {
         assertThatCode(() -> durationHelper.validateEmbeddedSteps(null, null,
                 List.of(embedded(RecipeStepType.PREPARATION, null), embedded(RecipeStepType.COOKING, null)))).doesNotThrowAnyException();
     }
 
+    // UTCID05
     @Test
-    void ValidateEmbeddedStepDurations_UTCID05() {
+    void validateEmbeddedStepDurations_prepTimeMismatch_shouldThrowDurationMismatch() {
         assertThatThrownBy(() -> durationHelper.validateEmbeddedSteps(10, null, List.of(embedded(RecipeStepType.PREPARATION, 5))))
                 .isInstanceOf(AppException.class)
                 .hasMessage("Total durationMinutes of PREPARATION steps (5) must equal prepTimeMinutes (10)")
@@ -265,8 +294,9 @@ class RecipeHelpersUnitTest {
                 });
     }
 
+    // UTCID06
     @Test
-    void ValidateEmbeddedStepDurations_UTCID06() {
+    void validateEmbeddedStepDurations_cookTimeMismatch_shouldThrowDurationMismatch() {
         assertThatThrownBy(() -> durationHelper.validateEmbeddedSteps(null, 30, List.of(embedded(RecipeStepType.COOKING, 20))))
                 .isInstanceOf(AppException.class)
                 .hasMessage("Total durationMinutes of COOKING steps (20) must equal cookTimeMinutes (30)")
@@ -292,58 +322,67 @@ class RecipeHelpersUnitTest {
                 .ingredients(ingredients).tools(tools).build();
     }
 
+    // UTCID01
     @Test
-    void ValidateEmbeddedRecipe_UTCID01() {
+    void validateEmbeddedRecipe_stepsSplitRecipeQuantities_shouldPass() {
         assertThatCode(() -> resourceHelper.validateEmbeddedRecipe(List.of(ing(flour, "200")), List.of(tool("2")),
                 List.of(stepWith(1, List.of(ing(flour, "150")), List.of(tool("2"))), stepWith(2, List.of(ing(flour, "50")), null))))
                 .doesNotThrowAnyException();
     }
 
+    // UTCID02
     @Test
-    void ValidateEmbeddedRecipe_UTCID02() {
+    void validateEmbeddedRecipe_oneStepUsesWholeQuantity_shouldPass() {
         assertThatCode(() -> resourceHelper.validateEmbeddedRecipe(List.of(ing(flour, "200")), List.of(tool("2")),
                 List.of(stepWith(1, List.of(ing(flour, "200")), null)))).doesNotThrowAnyException();
     }
 
+    // UTCID03
     @Test
-    void ValidateEmbeddedRecipe_UTCID03() {
+    void validateEmbeddedRecipe_noSteps_shouldPass() {
         assertThatCode(() -> resourceHelper.validateEmbeddedRecipe(List.of(ing(flour, "200")), List.of(tool("2")), null))
                 .doesNotThrowAnyException();
     }
 
+    // UTCID04
     @Test
-    void ValidateEmbeddedRecipe_UTCID04() {
+    void validateEmbeddedRecipe_decimalQuantitiesAddingUp_shouldPass() {
         assertThatCode(() -> resourceHelper.validateEmbeddedRecipe(List.of(ing(flour, "0.5")), null,
                 List.of(stepWith(1, List.of(ing(flour, "0.25")), null), stepWith(2, List.of(ing(flour, "0.25")), null))))
                 .doesNotThrowAnyException();
     }
 
+    // UTCID05
     @Test
-    void ValidateEmbeddedRecipe_UTCID05() {
+    void validateEmbeddedRecipe_stepsUseLessThanRecipe_shouldThrowQuantityMismatch() {
         assertCode(() -> resourceHelper.validateEmbeddedRecipe(List.of(ing(flour, "200")), List.of(tool("2")),
                 List.of(stepWith(1, List.of(ing(flour, "150")), null))), RecipeErrorCode.STEP_QUANTITY_MISMATCH);
     }
 
+    // UTCID06
     @Test
-    void ValidateEmbeddedRecipe_UTCID06() {
+    void validateEmbeddedRecipe_stepIngredientNotInRecipe_shouldThrowItemNotInRecipe() {
         assertCode(() -> resourceHelper.validateEmbeddedRecipe(List.of(ing(flour, "200")), List.of(tool("2")),
                 List.of(stepWith(1, List.of(ing(flour, "200"), ing(sugar, "10")), null))), RecipeErrorCode.STEP_ITEM_NOT_IN_RECIPE);
     }
 
+    // UTCID07
     @Test
-    void ValidateEmbeddedRecipe_UTCID07() {
+    void validateEmbeddedRecipe_stepToolAboveRecipe_shouldThrowQuantityExceedsRecipe() {
         assertCode(() -> resourceHelper.validateEmbeddedRecipe(List.of(ing(flour, "200")), List.of(tool("2")),
                 List.of(stepWith(1, List.of(ing(flour, "200")), List.of(tool("3"))))), RecipeErrorCode.STEP_QUANTITY_EXCEEDS_RECIPE);
     }
 
+    // UTCID08
     @Test
-    void ValidateEmbeddedRecipe_UTCID08() {
+    void validateEmbeddedRecipe_stepsUseMoreThanRecipe_shouldThrowQuantityMismatch() {
         assertCode(() -> resourceHelper.validateEmbeddedRecipe(List.of(ing(flour, "200")), List.of(tool("2")),
                 List.of(stepWith(1, List.of(ing(flour, "250")), null))), RecipeErrorCode.STEP_QUANTITY_MISMATCH);
     }
 
+    // UTCID09
     @Test
-    void ValidateEmbeddedRecipe_UTCID09() {
+    void validateEmbeddedRecipe_sameIngredientTwice_shouldThrowDuplicateItemIds() {
         assertCode(() -> resourceHelper.validateEmbeddedRecipe(List.of(ing(flour, "100"), ing(flour, "100")), null, null),
                 RecipeErrorCode.DUPLICATE_ITEM_IDS);
     }
@@ -367,49 +406,56 @@ class RecipeHelpersUnitTest {
         return new StepIngredientEmbeddedRequest(flourLink.getId(), new BigDecimal(qty));
     }
 
+    // UTCID01
     @Test
-    void ValidateStepAgainstRecipe_UTCID01() {
+    void validateStepAgainstRecipe_newStepWithinRemaining_shouldPass() {
         stubRecipeUsage();
         assertThatCode(() -> resourceHelper.validateStepAgainstRecipe(recipeId, null, 2, List.of(flourUse("30")), null))
                 .doesNotThrowAnyException();
     }
 
+    // UTCID02
     @Test
-    void ValidateStepAgainstRecipe_UTCID02() {
+    void validateStepAgainstRecipe_updatedStepReplacingItsOwnUsage_shouldPass() {
         stubRecipeUsage();
         assertThatCode(() -> resourceHelper.validateStepAgainstRecipe(recipeId, savedStep.getId(), 1, List.of(flourUse("180")), null))
                 .doesNotThrowAnyException();
     }
 
+    // UTCID03
     @Test
-    void ValidateStepAgainstRecipe_UTCID03() {
+    void validateStepAgainstRecipe_noResources_shouldPass() {
         stubRecipeUsage();
         assertThatCode(() -> resourceHelper.validateStepAgainstRecipe(recipeId, null, 2, null, null)).doesNotThrowAnyException();
     }
 
+    // UTCID04
     @Test
-    void ValidateStepAgainstRecipe_UTCID04() {
+    void validateStepAgainstRecipe_exactlyRemainingQuantity_shouldPass() {
         stubRecipeUsage();
         assertThatCode(() -> resourceHelper.validateStepAgainstRecipe(recipeId, null, 2, List.of(flourUse("50")), null))
                 .doesNotThrowAnyException();
     }
 
+    // UTCID05
     @Test
-    void ValidateStepAgainstRecipe_UTCID05() {
+    void validateStepAgainstRecipe_moreThanRemaining_shouldThrowQuantityExceedsRecipe() {
         stubRecipeUsage();
         assertCode(() -> resourceHelper.validateStepAgainstRecipe(recipeId, null, 2, List.of(flourUse("60")), null),
                 RecipeErrorCode.STEP_QUANTITY_EXCEEDS_RECIPE);
     }
 
+    // UTCID06
     @Test
-    void ValidateStepAgainstRecipe_UTCID06() {
+    void validateStepAgainstRecipe_ingredientNotInRecipe_shouldThrowItemNotInRecipe() {
         stubRecipeUsage();
         assertCode(() -> resourceHelper.validateStepAgainstRecipe(recipeId, null, 2,
                 List.of(new StepIngredientEmbeddedRequest(UUID.randomUUID(), BigDecimal.ONE)), null), RecipeErrorCode.STEP_ITEM_NOT_IN_RECIPE);
     }
 
+    // UTCID07
     @Test
-    void ValidateStepAgainstRecipe_UTCID07() {
+    void validateStepAgainstRecipe_toolAboveRecipe_shouldThrowQuantityExceedsRecipe() {
         stubRecipeUsage();
         assertCode(() -> resourceHelper.validateStepAgainstRecipe(recipeId, null, 2, null,
                 List.of(new StepToolEmbeddedRequest(bowlLink.getId(), new BigDecimal("2")))), RecipeErrorCode.STEP_QUANTITY_EXCEEDS_RECIPE);

@@ -13,11 +13,25 @@ public class VideoSlides {
     public static final int WIDTH = 1920;
     public static final int HEIGHT = 1080;
     public static final int INTRO_PHOTO_SIZE = 760;
-    public static final int STEP_PHOTO_WIDTH = 480;
-    public static final int STEP_PHOTO_HEIGHT = 660;
+
+    /** Where a step's AI clip plays over {@link #stepFrame}: 60% of the width, so 360p footage stays sharp enough. */
+    public static final int CLIP_WIDTH = 1152;
+    public static final int CLIP_HEIGHT = 648;
+    private static final int CLIP_LEFT = 700;
+    private static final int CLIP_TOP = 130;
+    public static final double CLIP_OFFSET_X = fraction((CLIP_LEFT + CLIP_WIDTH / 2.0 - WIDTH / 2.0) / WIDTH);
+    public static final double CLIP_OFFSET_Y = offsetY(CLIP_TOP + CLIP_HEIGHT / 2.0);
+
+    /** Shotstack offset (fraction of the height, up is positive) that centres a clip on {@code centerY} pixels. */
+    static double offsetY(double centerY) {
+        return fraction((HEIGHT / 2.0 - centerY) / HEIGHT);
+    }
+
+    private static double fraction(double value) {
+        return Math.round(value * 10000) / 10000.0;
+    }
 
     public record Row(String name, String quantity) { }
-
 
     private static final String BASE_CSS = "html,body{margin:0;width:1920px;height:1080px;overflow:hidden;background:{{CREAM}}}"
             + ".stage{position:relative;width:1920px;height:1080px;font-family:'Nunito','Segoe UI','Noto Sans',Arial,sans-serif;color:{{INK}}}"
@@ -176,8 +190,7 @@ public class VideoSlides {
 
     public Map<String, Object> step(VideoTheme theme, String kicker, int index, int total, String instruction,
                                     List<String> ingredients, List<String> tools, List<String> badges, String notes,
-                                    String icon, List<String> photos, double secondsPerPhoto) {
-        boolean hasPhotos = photos != null && !photos.isEmpty();
+                                    String icon) {
         int length = instruction.length();
         int insSize = length <= 110 ? 46 : length <= 190 ? 40 : length <= 280 ? 34 : 30;
         StringBuilder html = new StringBuilder("<div class='stage' id='stage'><div class='blob' id='b1'></div><div id='left'>")
@@ -190,8 +203,7 @@ public class VideoSlides {
         if (!tools.isEmpty()) html.append("<div class='pl'>DỤNG CỤ</div><div class='chips'>")
                 .append(chips(tools, "ct")).append("</div>");
         if (notes != null && !notes.isBlank()) html.append("<div id='note'><b>Lưu ý:</b> ").append(esc(truncate(notes, 140))).append("</div>");
-        html.append("</div><div id='panel'><div id='artbox'>")
-                .append(hasPhotos ? photoBox(photos) : VideoArt.icon(icon, 400)).append("</div>");
+        html.append("</div><div id='panel'><div id='artbox'>").append(VideoArt.icon(icon, 400)).append("</div>");
         if (!badges.isEmpty()) {
             html.append("<div class='badges'>");
             for (String badge : badges) html.append("<span class='badge'>").append(esc(badge)).append("</span>");
@@ -215,10 +227,7 @@ public class VideoSlides {
                 + "#note{margin-top:24px;font-size:26px;font-style:italic;opacity:.8}#note b{color:{{ACCENT}};font-style:normal}"
                 + "#panel{position:absolute;left:1220px;top:140px;width:560px;height:740px;background:#fff;border-radius:36px;"
                 + "box-shadow:0 20px 50px rgba(59,42,35,.08);box-sizing:border-box;display:flex;flex-direction:column;"
-                + "align-items:center;justify-content:center;gap:40px}"
-                + (hasPhotos ? "#artbox{width:480px;height:" + (badges.isEmpty() ? 660 : 540) + "px}" + PHOTO_CSS
-                        .replace("border-radius:40px", "border-radius:28px")
-                : "#artbox{width:400px;height:400px}")
+                + "align-items:center;justify-content:center;gap:40px}#artbox{width:400px;height:400px}"
                 + ".badges{display:flex;flex-wrap:wrap;justify-content:center;gap:16px;padding:0 30px}"
                 + ".badge{padding:12px 28px;border-radius:40px;background:{{INK}};color:#fff;font-size:28px;font-weight:800}"
                 + "#prog{position:absolute;left:140px;top:965px;width:1640px;display:flex;gap:12px}"
@@ -233,11 +242,59 @@ public class VideoSlides {
                 + ".from(gsap.utils.toArray('.pl'),{opacity:0,duration:0.4},0.9)"
                 + ".from(gsap.utils.toArray('.chip'),{opacity:0,scale:0.8,duration:0.4,ease:'back.out(2)',stagger:0.07},1.0)"
                 + ".from('#panel',{opacity:0,x:60,duration:0.6,ease:'power3.out'},0.4)"
-                + (hasPhotos ? photoJs(photos.size(), 0.6, secondsPerPhoto)
-                : ".from(gsap.utils.toArray('.pop'),{scale:0,opacity:0,transformOrigin:'50% 50%',duration:0.5,ease:'back.out(1.8)',stagger:0.12},0.8)")
+                + ".from(gsap.utils.toArray('.pop'),{scale:0,opacity:0,transformOrigin:'50% 50%',duration:0.5,ease:'back.out(1.8)',stagger:0.12},0.8)"
                 + ".from(gsap.utils.toArray('.badge'),{opacity:0,y:20,duration:0.5,ease:'back.out(2)',stagger:0.1},1.2)"
                 + ".from('#cur',{scaleX:0,transformOrigin:'0% 50%',duration:0.8,ease:'power3.out'},0.5)"
                 + (notes != null && !notes.isBlank() ? ".from('#note',{opacity:0,y:12,duration:0.5},1.4)" : "") + ";";
+        return asset(theme, html.toString(), css, js);
+    }
+
+    /** A step with AI clips: its text on the left and an empty card on the right that the clips play over. */
+    public Map<String, Object> stepFrame(VideoTheme theme, String kicker, int index, int total, String instruction,
+                                         List<String> ingredients, List<String> badges) {
+        int length = Math.min(instruction.length(), 220);
+        int insSize = length <= 90 ? 38 : length <= 150 ? 33 : 29;
+        StringBuilder html = new StringBuilder("<div class='stage' id='stage'><div class='blob' id='b1'></div><div id='left'>")
+                .append("<div class='kicker' id='kick'>").append(esc(kicker)).append("</div>")
+                .append("<div class='serif' id='num'>").append(String.format("%02d", index)).append("<span>/")
+                .append(String.format("%02d", total)).append("</span></div><div id='rule'></div>")
+                .append("<div id='ins'>").append(esc(truncate(instruction, 220))).append("</div>");
+        if (!ingredients.isEmpty()) html.append("<div class='pl'>NGUYÊN LIỆU</div><div class='chips'>")
+                .append(chips(ingredients.subList(0, Math.min(ingredients.size(), 4)), "ci")).append("</div>");
+        html.append("</div><div id='frame'></div>");
+        if (!badges.isEmpty()) {
+            html.append("<div class='badges'>");
+            for (String badge : badges) html.append("<span class='badge'>").append(esc(badge)).append("</span>");
+            html.append("</div>");
+        }
+        html.append("<div id='prog'>");
+        for (int i = 1; i <= total; i++) {
+            html.append(i < index ? "<div class='seg done'></div>" : i == index ? "<div class='seg'><i></i></div>" : "<div class='seg'></div>");
+        }
+        html.append("</div></div>");
+        String css = "#b1{width:700px;height:700px;left:-280px;bottom:-340px}"
+                + "#left{position:absolute;left:90px;top:114px;width:540px;height:820px;overflow:hidden}"
+                + "#num{font-size:120px;font-weight:800;line-height:1;color:{{ACCENT}};margin-top:14px;letter-spacing:-4px}"
+                + "#num span{font-size:44px;color:{{INK}};opacity:.3;margin-left:10px;letter-spacing:0}"
+                + "#rule{margin:16px 0 24px}"
+                + "#ins{font-size:" + insSize + "px;line-height:1.4;font-weight:600}"
+                + ".pl{font-size:20px;font-weight:800;letter-spacing:4px;opacity:.55;margin:24px 0 12px}"
+                + ".chips{display:flex;flex-wrap:wrap;gap:10px}"
+                + ".chip{padding:10px 20px;border-radius:40px;font-size:24px;font-weight:700}.ci{background:{{BLUSH}}}"
+                + "#frame{position:absolute;left:" + (CLIP_LEFT - 16) + "px;top:" + (CLIP_TOP - 16) + "px;width:" + (CLIP_WIDTH + 32)
+                + "px;height:" + (CLIP_HEIGHT + 32) + "px;background:#fff;border-radius:24px;box-shadow:0 20px 50px rgba(59,42,35,.14)}"
+                + ".badges{position:absolute;left:" + (CLIP_LEFT - 16) + "px;top:836px;width:" + (CLIP_WIDTH + 32)
+                + "px;display:flex;justify-content:center;gap:16px}"
+                + ".badge{padding:12px 28px;border-radius:40px;background:{{INK}};color:#fff;font-size:28px;font-weight:800}"
+                + "#prog{position:absolute;left:90px;top:965px;width:1762px;display:flex;gap:12px}"
+                + ".seg{position:relative;flex:1;height:10px;border-radius:5px;background:#EAD3C8;overflow:hidden}"
+                + ".seg.done{background:{{GOLD}}}"
+                + ".seg i{position:absolute;left:0;top:0;width:100%;height:100%;background:{{ACCENT}}}";
+        String js = "const tl=gsap.timeline();tl.from('#kick',{opacity:0,y:20,duration:0.5,ease:'power3.out'},0.1)"
+                + ".from('#num',{opacity:0,y:40,duration:0.5,ease:'power3.out'},0.2)"
+                + ".from('#ins',{opacity:0,y:16,duration:0.6,ease:'power3.out'},0.4)"
+                + (ingredients.isEmpty() ? "" : ".from(gsap.utils.toArray('.chip'),{opacity:0,scale:0.8,duration:0.4,ease:'back.out(2)',stagger:0.07},0.8)")
+                + ";";
         return asset(theme, html.toString(), css, js);
     }
 

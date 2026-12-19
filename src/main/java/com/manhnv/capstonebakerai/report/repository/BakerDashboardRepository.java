@@ -149,6 +149,77 @@ public interface BakerDashboardRepository extends Repository<Recipe, UUID> {
             """, nativeQuery = true)
     List<LevelTotal> countRecipesByDifficulty();
 
+    // Costs belong to whoever asked for the video; those without a video (library clips) only show in scope ALL.
+    String VIDEO_COST = """
+            with cost as (
+                select c.*, coalesce(c.credits, 0) as amount
+                from video_cost_entries c
+                where (:all = true or c.user_id = :userId) and c.created_at >= :from and c.created_at < :to
+            )
+            """;
+
+    String VIDEO_COST_SUMS = """
+                   sum(amount) as credits,
+                   coalesce(sum(amount) filter (where type = 'CLIP'), 0) as clip_credits,
+                   coalesce(sum(amount) filter (where type = 'VOICE'), 0) as voice_credits,
+                   coalesce(sum(amount) filter (where type = 'RENDER'), 0) as render_credits,
+                   coalesce(sum(amount) filter (where render_id is null), 0) as library_credits,
+                   count(*) filter (where type = 'CLIP' and render_id is not null) as new_clips,
+                   count(*) filter (where type = 'REUSED_CLIP') as reused_clips,
+                   count(*) filter (where credits is null) as unknown_items
+            """;
+
+    @Query(value = VIDEO_COST + "select cast(created_at at time zone 'Asia/Ho_Chi_Minh' as date) as cost_date,\n"
+            + VIDEO_COST_SUMS + "from cost group by 1", nativeQuery = true)
+    List<DailyVideoCost> findDailyVideoCost(@Param("userId") UUID userId, @Param("all") boolean all,
+                                            @Param("from") Instant from, @Param("to") Instant to);
+
+    /** One video's steps may be paid on two days, so the number of videos can't be summed from the days. */
+    @Query(value = VIDEO_COST + "select count(distinct render_id) from cost", nativeQuery = true)
+    long countVideosWithCost(@Param("userId") UUID userId, @Param("all") boolean all,
+                             @Param("from") Instant from, @Param("to") Instant to);
+
+    @Query(value = VIDEO_COST + """
+            select v.*, u.full_name as created_by, r.status
+            from (
+                select render_id, recipe_id, user_id, max(recipe_title) as recipe_title, min(created_at) as first_cost_at,
+            """ + VIDEO_COST_SUMS + """
+                from cost where render_id is not null
+                group by render_id, recipe_id, user_id
+            ) v
+            left join users u on u.id = v.user_id
+            left join recipe_video_renders r on r.id = v.render_id
+            order by v.credits desc, v.first_cost_at desc
+            limit :limit
+            """, nativeQuery = true)
+    List<VideoCostRow> findVideoCosts(@Param("userId") UUID userId, @Param("all") boolean all,
+                                      @Param("from") Instant from, @Param("to") Instant to,
+                                      @Param("limit") int limit);
+
+    interface VideoCostSums {
+        BigDecimal getCredits();
+        BigDecimal getClipCredits();
+        BigDecimal getVoiceCredits();
+        BigDecimal getRenderCredits();
+        BigDecimal getLibraryCredits();
+        long getNewClips();
+        long getReusedClips();
+        long getUnknownItems();
+    }
+
+    interface DailyVideoCost extends VideoCostSums {
+        LocalDate getCostDate();
+    }
+
+    interface VideoCostRow extends VideoCostSums {
+        UUID getRenderId();
+        UUID getRecipeId();
+        String getRecipeTitle();
+        String getCreatedBy();
+        String getStatus();
+        Instant getFirstCostAt();
+    }
+
     interface DailyEngagement {
         LocalDate getInteractionDate();
         long getViews();

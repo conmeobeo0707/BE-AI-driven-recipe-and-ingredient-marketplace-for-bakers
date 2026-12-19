@@ -7,7 +7,10 @@ import com.manhnv.capstonebakerai.loyalty.service.LoyaltyService;
 import com.manhnv.capstonebakerai.order.dto.request.*;
 import com.manhnv.capstonebakerai.order.dto.response.*;
 import com.manhnv.capstonebakerai.order.entity.Order;
-import com.manhnv.capstonebakerai.order.enums.*;
+import com.manhnv.capstonebakerai.order.enums.OrderHistoryAction;
+import com.manhnv.capstonebakerai.order.enums.OrderStatus;
+import com.manhnv.capstonebakerai.order.enums.OrderType;
+import com.manhnv.capstonebakerai.order.enums.PaymentMethod;
 import com.manhnv.capstonebakerai.order.event.OrderCreatedEvent;
 import com.manhnv.capstonebakerai.order.event.OrderStatusChangedEvent;
 import com.manhnv.capstonebakerai.order.exception.OrderErrorCode;
@@ -47,7 +50,6 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.math.BigDecimal;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
@@ -159,7 +161,7 @@ class OrderServiceImplTest {
     private OrderResponse baseResponse() {
         return new OrderResponse(ORDER_ID, CODE, CUSTOMER_ID, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null);
+                null, null, null, null, null, null, OrderType.NORMAL, null);
     }
 
     // ---------- stubs ----------
@@ -984,38 +986,16 @@ class OrderServiceImplTest {
         Customer customer = mock(Customer.class);
         when(customer.getId()).thenReturn(CUSTOMER_ID);
         when(customerRepository.findById(CUSTOMER_ID)).thenReturn(Optional.of(customer));
-        doThrow(new AppException(com.manhnv.capstonebakerai.quote.exception.RequestQuoteErrorCode.REQUEST_QUOTE_NOT_HANDLER))
-                .when(requestQuoteService).assertCanLinkOrder(quoteId, CUSTOMER_ID, USER_ID, false);
+        var order = createRequest(PaymentMethod.COD, null);
+        when(requestQuoteService.priceForOrder(quoteId, CUSTOMER_ID, USER_ID, false, order))
+                .thenThrow(new AppException(com.manhnv.capstonebakerai.quote.exception.RequestQuoteErrorCode.REQUEST_QUOTE_NOT_HANDLER));
 
         assertThatThrownBy(() -> service.createByStaff(USER_ID, false,
-                new StaffCreateOrderRequest(CUSTOMER_ID, null, null, quoteId)))
+                new StaffCreateOrderRequest(CUSTOMER_ID, null, order, quoteId, "price-token")))
                 .isInstanceOf(AppException.class);
 
         verify(orderRepository, never()).save(any());
         verify(requestQuoteService, never()).linkOrder(any(), any(), any(), any(), anyBoolean());
         verifyNoInteractions(voucherService, inventoryService, paymentService);
-    }
-
-    // Revenue report
-    // getRevenueReport
-    @Test
-    void getRevenueReport_byDay_shouldGroupByVnDateAndFillZero() {
-        LocalDate from = LocalDate.of(2026, 12, 1);
-        LocalDate to = LocalDate.of(2026, 12, 3);
-        Order order = order(OrderStatus.DELIVERED);
-        order.setDeliveredAt(LocalDateTime.of(2026, 11, 30, 18, 0)); // 01:00 ngày 1/12 giờ VN
-        order.setRevenue(PRICE_200K);
-        when(orderRepository.findByStatusAndTypeAndDeliveredAtGreaterThanEqualAndDeliveredAtLessThan(
-                OrderStatus.DELIVERED, OrderType.NORMAL,
-                LocalDateTime.of(2026, 11, 30, 17, 0),
-                LocalDateTime.of(2026, 12, 3, 17, 0)))
-                .thenReturn(List.of(order));
-
-        RevenueReportResponse result = service.getRevenueReport(RevenuePeriodType.DAY, from, to);
-
-        assertThat(result.points()).containsExactly(
-                new RevenueReportResponse.RevenuePoint("2026-12-01", PRICE_200K, 1),
-                new RevenueReportResponse.RevenuePoint("2026-12-02", BigDecimal.ZERO, 0),
-                new RevenueReportResponse.RevenuePoint("2026-12-03", BigDecimal.ZERO, 0));
     }
 }

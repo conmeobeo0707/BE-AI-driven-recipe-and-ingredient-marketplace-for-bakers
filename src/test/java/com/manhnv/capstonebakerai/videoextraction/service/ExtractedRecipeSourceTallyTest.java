@@ -49,7 +49,7 @@ class ExtractedRecipeSourceTallyTest {
     }
 
     @Test
-    void RecipeInfoUsesSourceAndNeedsEvidenceToBeStated() {
+    void of_recipeInfo_shouldUseSourceAndNeedEvidenceToBeStated() {
         RawExtractedRecipe raw = new RawExtractedRecipe(true, "Bánh bông lan", "Bánh bông lan trứng muối", "Mô tả",
                 "EASY", null, null, null, null, null, null, 4,
                 List.of(), List.of(), List.of(),
@@ -71,7 +71,7 @@ class ExtractedRecipeSourceTallyTest {
     }
 
     @Test
-    void MissingRecipeInfoIsMissing() {
+    void of_missingRecipeInfo_shouldBeMissing() {
         RawExtractedRecipe raw = new RawExtractedRecipe(true, null, " ", null, "unknown", null, null, null, null,
                 null, null, 0, List.of(), List.of(), List.of(),
                 "STATED", EV, "STATED", EV, "STATED", EV, "STATED", EV);
@@ -85,7 +85,7 @@ class ExtractedRecipeSourceTallyTest {
     }
 
     @Test
-    void IngredientTotalIsStatedEstimatedDerivedOrMissing() {
+    void of_ingredientTotal_shouldBeStatedEstimatedDerivedOrMissing() {
         RawExtractedRecipe raw = recipe(null, null, null, null, List.of(),
                 List.of(ingredient("a", "100", "STATED", "00:20 - 100g"),   // kept as the video gives it
                         ingredient("b", "50", "STATED", null),                // no evidence
@@ -107,7 +107,7 @@ class ExtractedRecipeSourceTallyTest {
     }
 
     @Test
-    void StepIngredientWithoutQuantityIsDerivedOnlyWhenUsedInOneStep() {
+    void of_stepIngredientWithoutQuantity_shouldBeDerivedOnlyWhenInOneStep() {
         RawExtractedRecipe raw = recipe(null, null, null, null, List.of(),
                 List.of(ingredient("a", "100", "STATED", EV), ingredient("b", "100", "STATED", EV)),
                 List.of(step(1, 5, "STATED", "PREPARATION", use("a", null, null, null), use("b", "60", "ESTIMATED", EV)),
@@ -120,7 +120,7 @@ class ExtractedRecipeSourceTallyTest {
     }
 
     @Test
-    void RecipeTimesAreStatedOnlyWhenTheVideoMatchesTheSteps() {
+    void of_recipeTimes_shouldBeStatedOnlyWhenVideoMatchesSteps() {
         RawExtractedRecipe raw = recipe(10, "00:05 - chuẩn bị 10 phút", 99, null, List.of(), List.of(),
                 List.of(step(1, 10, "STATED", "PREPARATION"), step(2, 30, "STATED", "COOKING")));
 
@@ -131,7 +131,7 @@ class ExtractedRecipeSourceTallyTest {
     }
 
     @Test
-    void RecipeTimesWithoutEvidenceOrDurations() {
+    void of_recipeTimesWithoutEvidenceOrDurations_shouldNotBeStated() {
         RawExtractedRecipe raw = recipe(10, null, null, 40, List.of(), List.of(),
                 List.of(step(1, 10, "STATED", "PREPARATION"), step(2, null, null, "COOKING")));
 
@@ -143,7 +143,7 @@ class ExtractedRecipeSourceTallyTest {
     }
 
     @Test
-    void RecipeTimesWithoutStepsComeFromTheVideo() {
+    void of_recipeTimesWithoutSteps_shouldComeFromVideo() {
         RawExtractedRecipe raw = recipe(15, "00:05 - 15 phút", null, null, List.of(), List.of(), List.of());
 
         SourceTally tally = sanitizer.sanitize(raw).sourceTally();
@@ -152,7 +152,7 @@ class ExtractedRecipeSourceTallyTest {
     }
 
     @Test
-    void StepsToolsAndNotesAreCountedOnlyWhenTheyExist() {
+    void of_stepsToolsAndNotes_shouldBeCountedOnlyWhenTheyExist() {
         RawExtractedRecipe raw = recipe(null, null, null, null,
                 List.of(new Tool("t1", "Tô", BigDecimal.ONE, "tô lớn", "STATED", EV, "ESTIMATED", EV),
                         new Tool("t2", "Phới", null, " ", null, null, null, null)),
@@ -178,7 +178,7 @@ class ExtractedRecipeSourceTallyTest {
     }
 
     @Test
-    void NotABakingRecipeHasNoSlots() {
+    void of_notABakingRecipe_shouldHaveNoSlots() {
         assertThat(sanitizer.sanitize(null).sourceTally().counts()).isEmpty();
     }
 }

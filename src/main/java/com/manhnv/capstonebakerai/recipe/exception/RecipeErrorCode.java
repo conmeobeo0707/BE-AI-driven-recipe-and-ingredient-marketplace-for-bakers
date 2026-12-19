@@ -31,7 +31,14 @@ public enum RecipeErrorCode implements ErrorCode {
     STEP_ITEM_NOT_IN_RECIPE("Step item is not part of the recipe", HttpStatus.BAD_REQUEST),
     RECIPE_ITEM_USED_BY_STEPS("Item is still used by steps of this recipe", HttpStatus.BAD_REQUEST),
     RECIPE_QUANTITY_BELOW_STEP_USAGE("Recipe quantity is less than the quantity used by steps", HttpStatus.BAD_REQUEST),
-    RECIPE_PDF_EXPORT_FAILED("Could not export recipe to PDF", HttpStatus.INTERNAL_SERVER_ERROR);
+    RECIPE_PDF_EXPORT_FAILED("Could not export recipe to PDF", HttpStatus.INTERNAL_SERVER_ERROR),
+    STEP_NUMBER_DUPLICATE("Step number already exists in recipe", HttpStatus.BAD_REQUEST),
+    STEP_NUMBER_NOT_CONTINUOUS("Step number must be continuous starting from 1", HttpStatus.BAD_REQUEST),
+    MEDIA_IDS_CONTAIN_NULL("Media IDs cannot contain null values", HttpStatus.BAD_REQUEST),
+    DUPLICATE_MEDIA_IDS("Media IDs cannot contain duplicates", HttpStatus.BAD_REQUEST),
+    MEDIA_NOT_FOUND("Media not found", HttpStatus.NOT_FOUND),
+    MEDIA_TYPE_MISMATCH("Media has the wrong type", HttpStatus.BAD_REQUEST),
+    MEDIA_ALREADY_ATTACHED("Media is already attached to another resource", HttpStatus.CONFLICT);
 
     private final String message;
     private final HttpStatus httpStatus;

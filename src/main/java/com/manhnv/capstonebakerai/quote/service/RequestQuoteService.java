@@ -1,8 +1,11 @@
 package com.manhnv.capstonebakerai.quote.service;
 
+import com.manhnv.capstonebakerai.order.dto.request.CreateOrderRequest;
+import com.manhnv.capstonebakerai.order.enums.PaymentMethod;
 import com.manhnv.capstonebakerai.quote.dto.request.MarkOrderedRequest;
 import com.manhnv.capstonebakerai.quote.dto.request.RejectRequestQuoteRequest;
 import com.manhnv.capstonebakerai.quote.dto.request.RequestQuoteRequest;
+import com.manhnv.capstonebakerai.quote.dto.response.RequestQuoteCheckoutPrice;
 import com.manhnv.capstonebakerai.quote.dto.response.RequestQuoteResponse;
 import com.manhnv.capstonebakerai.quote.dto.response.RequestQuoteStaffSummaryResponse;
 import com.manhnv.capstonebakerai.quote.dto.response.RequestQuoteSummaryResponse;
@@ -24,8 +27,11 @@ public interface RequestQuoteService {
     Page<RequestQuoteSummaryResponse> getAll(RequestQuoteStatus status, Pageable pageable);
     RequestQuoteResponse getForStaff(UUID id);
     RequestQuoteResponse claim(UUID id, UUID staffUserId);
-    /** Locks the quote and checks an order can be linked to it (IN_PROGRESS, same customer, caller is handler or manager). */
-    void assertCanLinkOrder(UUID id, UUID customerId, UUID staffUserId, boolean manager);
+    RequestQuoteCheckoutPrice previewOrderPricing(UUID id, UUID staffUserId, boolean manager, PaymentMethod paymentMethod);
+
+    /** Locks the quote through order creation and recomputes the price of its stored items. */
+    RequestQuoteCheckoutPrice priceForOrder(UUID id, UUID customerId, UUID staffUserId, boolean manager,
+            CreateOrderRequest request);
 
     /** Links a newly created order to an IN_PROGRESS quote and moves it to ORDERED. */
     void linkOrder(UUID id, UUID orderId, UUID customerId, UUID staffUserId, boolean manager);

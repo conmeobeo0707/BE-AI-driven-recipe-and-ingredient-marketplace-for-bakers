@@ -6,4 +6,10 @@ import java.util.UUID;
 
 public record ProductUnitResponse(UUID unitId, String unitName, BigDecimal conversionFactor,
         boolean base, boolean sale, BigDecimal sellingPrice, UnitStatus status, Integer weightGram,
-        BigDecimal availableQuantity) { }
+        BigDecimal availableQuantity, BigDecimal expiryDiscountQuantity, BigDecimal expiryDiscountUnitPrice) {
+    public ProductUnitResponse(UUID unitId, String unitName, BigDecimal conversionFactor, boolean base, boolean sale,
+            BigDecimal sellingPrice, UnitStatus status, Integer weightGram, BigDecimal availableQuantity) {
+        this(unitId, unitName, conversionFactor, base, sale, sellingPrice, status, weightGram, availableQuantity,
+                BigDecimal.ZERO, null);
+    }
+}

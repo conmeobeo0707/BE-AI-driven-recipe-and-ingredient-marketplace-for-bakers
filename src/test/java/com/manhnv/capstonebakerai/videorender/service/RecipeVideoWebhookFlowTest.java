@@ -12,6 +12,7 @@ import com.manhnv.capstonebakerai.recipe.helper.RecipeMediaHelper;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeRepository;
 import com.manhnv.capstonebakerai.videorender.repository.RecipeVideoRenderRepository;
 import com.manhnv.capstonebakerai.videorender.service.impl.RecipeVideoServiceImpl;
+import com.manhnv.capstonebakerai.videorender.service.VideoClipLibrary;
 import com.manhnv.capstonebakerai.videorender.composer.VideoPhotoEmbedder;
 import com.manhnv.capstonebakerai.videorender.composer.VideoSlides;
 import com.manhnv.capstonebakerai.videorender.composer.VideoThemeSelector;
@@ -38,17 +39,17 @@ class RecipeVideoWebhookFlowTest {
     private static final String STORED_URL = "https://cdn.test/media/videos/video.mp4";
 
     @Test
-    void verifiedCompletionIsStoredAndAttachedBeforeWebhookReturns() {
+    void handleWebhook_verifiedCompletion_shouldStoreAndAttachBeforeReturning() {
         runWebhook("done", null, true);
     }
 
     @Test
-    void providerFailureOverridesForgedSuccessInCallback() {
+    void handleWebhook_forgedSuccessButProviderFailed_shouldUseProviderFailure() {
         runWebhook("failed", "Render failed", false);
     }
 
     @Test
-    void hostingCopyWebhookIsAcknowledgedWithoutVerification() {
+    void handleWebhook_hostingCopyCallback_shouldAcknowledgeWithoutVerification() {
         var builder = RestClient.builder().baseUrl("https://shotstack.test");
         var server = MockRestServiceServer.bindTo(builder).build();
         var publisher = mock(org.springframework.context.ApplicationEventPublisher.class);
@@ -95,7 +96,11 @@ class RecipeVideoWebhookFlowTest {
             doReturn(videoBytes).when(shotstack).downloadOutput(VERIFIED_URL);
             var service = new RecipeVideoServiceImpl(shotstack, renders, recipes, mediaRepository,
                     storage, mediaHelper, transactionManager, mock(VideoThemeSelector.class), mock(VideoSlides.class),
-                    mock(VideoPhotoEmbedder.class), notifications);
+                    mock(VideoPhotoEmbedder.class), notifications, mock(VideoClipLibrary.class),
+                    new com.manhnv.capstonebakerai.videorender.config.VideoClipProperties(),
+                    tools.jackson.databind.json.JsonMapper.builder().build(),
+                    mock(com.manhnv.capstonebakerai.videorender.composer.VideoScriptWriter.class),
+                    mock(VideoRenderJobDispatcher.class), mock(VideoNarrator.class), mock(VideoCosts.class), mock(VideoMusic.class));
             context.registerBean(RecipeVideoService.class, () -> service);
             context.refresh();
             var callback = new ShotstackWebhookRequest();

@@ -260,8 +260,9 @@ class RecipeServiceImplUnitTest {
         return service.create(request);
     }
 
+    // UTCID01
     @Test
-    void GetRecipeById_UTCID01() {
+    void getRecipeById_publishedRecipe_shouldReturnItWithOwnerAndCountView() {
         Recipe recipe = stored(RecipeStatus.PUBLISHED, userA);
         TestAuth.login(userB, "ROLE_CUSTOMER");
         RecipeResponse response = service.getById(recipe.getId());
@@ -270,8 +271,9 @@ class RecipeServiceImplUnitTest {
         verify(repository).incrementViewCount(recipe.getId());
     }
 
+    // UTCID02
     @Test
-    void GetRecipeById_UTCID02() {
+    void getRecipeById_ownPersonalRecipe_shouldReturnIt() {
         Recipe recipe = stored(RecipeStatus.PERSONAL, userA);
         TestAuth.login(userA, "ROLE_CUSTOMER");
         RecipeResponse response = service.getById(recipe.getId());
@@ -279,8 +281,9 @@ class RecipeServiceImplUnitTest {
         verify(repository).incrementViewCount(recipe.getId());
     }
 
+    // UTCID03
     @Test
-    void GetRecipeById_UTCID03() {
+    void getRecipeById_draftRecipe_shouldBeVisibleOnlyToRecipeManagers() {
         Recipe recipe = stored(RecipeStatus.DRAFT, userA);
         TestAuth.login(userB, "ROLE_CUSTOMER");
         assertCode(() -> service.getById(recipe.getId()), RecipeErrorCode.RECIPE_NOT_FOUND);
@@ -291,8 +294,9 @@ class RecipeServiceImplUnitTest {
         assertThat(service.getById(recipe.getId()).getRecipeStatus()).isEqualTo(RecipeStatus.DRAFT);
     }
 
+    // UTCID04
     @Test
-    void GetRecipeById_UTCID04() {
+    void getRecipeById_hiddenRecipe_shouldBeVisibleOnlyToRecipeManagers() {
         Recipe recipe = stored(RecipeStatus.HIDDEN, userA);
         TestAuth.login(userA, "ROLE_CUSTOMER");
         assertCode(() -> service.getById(recipe.getId()), RecipeErrorCode.RECIPE_NOT_FOUND);
@@ -304,8 +308,9 @@ class RecipeServiceImplUnitTest {
         verify(repository, never()).incrementViewCount(any());
     }
 
+    // UTCID05
     @Test
-    void GetRecipeById_UTCID05() {
+    void getRecipeById_recipeWithoutOwner_shouldReturnNullUser() {
         Recipe recipe = stored(RecipeStatus.PUBLISHED, null);
         TestAuth.anonymous();
         RecipeResponse response = service.getById(recipe.getId());
@@ -313,58 +318,66 @@ class RecipeServiceImplUnitTest {
         verify(repository, never()).incrementViewCount(any());
     }
 
+    // UTCID06
     @Test
-    void GetRecipeById_UTCID06() {
+    void getRecipeById_personalRecipeOfAnotherCustomer_shouldThrowRecipeNotFound() {
         Recipe recipe = stored(RecipeStatus.PERSONAL, userA);
         TestAuth.login(userB, "ROLE_CUSTOMER");
         assertCode(() -> service.getById(recipe.getId()), RecipeErrorCode.RECIPE_NOT_FOUND);
         verify(repository, never()).incrementViewCount(any());
     }
 
+    // UTCID07
     @Test
-    void GetRecipeById_UTCID07() {
+    void getRecipeById_personalRecipeAsAnonymous_shouldThrowRecipeNotFound() {
         Recipe recipe = stored(RecipeStatus.PERSONAL, userA);
         TestAuth.anonymous();
         assertCode(() -> service.getById(recipe.getId()), RecipeErrorCode.RECIPE_NOT_FOUND);
         verify(repository, never()).incrementViewCount(any());
     }
 
+    // UTCID08
     @Test
-    void GetRecipeById_UTCID08() {
+    void getRecipeById_unknownId_shouldThrowRecipeNotFound() {
         TestAuth.login(userB, "ROLE_CUSTOMER");
         assertCode(() -> service.getById(UUID.randomUUID()), RecipeErrorCode.RECIPE_NOT_FOUND);
         verify(repository, never()).incrementViewCount(any());
     }
 
+    // UTCID01
     @Test
-    void GetRecipeDetail_UTCID01() {
+    void getRecipeDetail_publishedRecipe_shouldReturnOwnerSummary() {
         Recipe recipe = stored(RecipeStatus.PUBLISHED, userA);
         assertThat(service.getDetail(recipe.getId()).getUser()).isEqualTo(summaryA);
         verify(repository, never()).incrementViewCount(any());
     }
 
+    // UTCID02
     @Test
-    void GetRecipeDetail_UTCID02() {
+    void getRecipeDetail_personalRecipe_shouldReturnIt() {
         Recipe recipe = stored(RecipeStatus.PERSONAL, userA);
         assertThat(service.getDetail(recipe.getId()).getRecipeStatus()).isEqualTo(RecipeStatus.PERSONAL);
         verify(repository, never()).incrementViewCount(any());
     }
 
+    // UTCID03
     @Test
-    void GetRecipeDetail_UTCID03() {
+    void getRecipeDetail_recipeWithoutOwner_shouldReturnNullUser() {
         Recipe recipe = stored(RecipeStatus.PUBLISHED, null);
         assertThat(service.getDetail(recipe.getId()).getUser()).isNull();
         verify(repository, never()).incrementViewCount(any());
     }
 
+    // UTCID04
     @Test
-    void GetRecipeDetail_UTCID04() {
+    void getRecipeDetail_unknownId_shouldThrowRecipeNotFound() {
         assertCode(() -> service.getDetail(UUID.randomUUID()), RecipeErrorCode.RECIPE_NOT_FOUND);
         verify(repository, never()).incrementViewCount(any());
     }
 
+    // UTCID01
     @Test
-    void CreateRecipe_UTCID01() {
+    void createRecipe_publishedWithStepsAndResources_shouldSaveEverythingAndSetPublishedAt() {
         TestAuth.login(userA, "ROLE_CUSTOMER");
         RecipeResponse response = create(validRequest().recipeStatus(RecipeStatus.PUBLISHED).build());
         assertThat(response.getId()).isNotNull();
@@ -377,8 +390,9 @@ class RecipeServiceImplUnitTest {
         verify(stepIngredientRepository, times(3)).saveAll(anyList());
     }
 
+    // UTCID02
     @Test
-    void CreateRecipe_UTCID02() {
+    void createRecipe_withVideoAndImages_shouldAttachMediaInOrder() {
         TestAuth.login(userA, "ROLE_CUSTOMER");
         Media video = media(MediaType.VIDEO, MediaStatus.TEMP);
         Media image1 = media(MediaType.IMAGE, MediaStatus.TEMP);
@@ -399,8 +413,9 @@ class RecipeServiceImplUnitTest {
         assertThat(images.getValue()).extracting(RecipeImage::getSortOrder).containsExactly(1, 2);
     }
 
+    // UTCID03
     @Test
-    void CreateRecipe_UTCID03() {
+    void createRecipe_personalWithOnlyRequiredFields_shouldCreateRecipe() {
         TestAuth.login(userA, "ROLE_CUSTOMER");
         RecipeResponse response = create(RecipeRequest.builder().title("Trà sữa").difficulty(DifficultyEnum.EASY)
                 .recipeStatus(RecipeStatus.PERSONAL).build());
@@ -410,8 +425,9 @@ class RecipeServiceImplUnitTest {
         verify(categoryRepository, never()).findById(any());
     }
 
+    // UTCID04
     @Test
-    void CreateRecipe_UTCID04() {
+    void createRecipe_unknownUser_shouldThrowUserNotFound() {
         UUID unknown = UUID.randomUUID();
         TestAuth.login(unknown, "ROLE_CUSTOMER");
         assertCode(() -> create(RecipeRequest.builder().title("x").difficulty(DifficultyEnum.EASY)
@@ -419,15 +435,17 @@ class RecipeServiceImplUnitTest {
         verify(repository, never()).save(any());
     }
 
+    // UTCID05
     @Test
-    void CreateRecipe_UTCID05() {
+    void createRecipe_unknownCategory_shouldThrowCategoryNotFound() {
         TestAuth.login(userA, "ROLE_CUSTOMER");
         assertCode(() -> create(validRequest().categoryId(UUID.randomUUID()).build()), RecipeCatalogErrorCode.CATEGORY_NOT_FOUND);
         verify(repository, never()).save(any());
     }
 
+    // UTCID06
     @Test
-    void CreateRecipe_UTCID06() {
+    void createRecipe_stepNumberWithGap_shouldThrowNotContinuous() {
         TestAuth.login(userA, "ROLE_CUSTOMER");
         RecipeRequest request = validRequest().prepTimeMinutes(10).cookTimeMinutes(20).steps(List.of(
                 step(1, RecipeStepType.PREPARATION, 10, List.of(flour("100")), null),
@@ -436,8 +454,9 @@ class RecipeServiceImplUnitTest {
         verify(repository, never()).save(any());
     }
 
+    // UTCID07
     @Test
-    void CreateRecipe_UTCID07() {
+    void createRecipe_duplicateStepNumber_shouldThrowStepNumberExists() {
         TestAuth.login(userA, "ROLE_CUSTOMER");
         RecipeRequest request = validRequest().steps(List.of(
                 step(1, RecipeStepType.PREPARATION, 10, List.of(flour("100")), null),
@@ -446,16 +465,18 @@ class RecipeServiceImplUnitTest {
         verify(repository, never()).save(any());
     }
 
+    // UTCID08
     @Test
-    void CreateRecipe_UTCID08() {
+    void createRecipe_prepTimeMismatch_shouldThrowDurationMismatch() {
         TestAuth.login(userA, "ROLE_CUSTOMER");
         RecipeRequest request = validRequest().prepTimeMinutes(15).build();
         assertThatThrownBy(() -> create(request)).hasMessageStartingWith("Total durationMinutes of PREPARATION steps");
         verify(repository, never()).save(any());
     }
 
+    // UTCID09
     @Test
-    void CreateRecipe_UTCID09() {
+    void createRecipe_stepsUseLessThanRecipe_shouldThrowQuantityMismatch() {
         TestAuth.login(userA, "ROLE_CUSTOMER");
         RecipeRequest request = validRequest().steps(List.of(
                 step(1, RecipeStepType.PREPARATION, 10, List.of(flour("100")), null),
@@ -464,8 +485,9 @@ class RecipeServiceImplUnitTest {
         verify(repository, never()).save(any());
     }
 
+    // UTCID10
     @Test
-    void CreateRecipe_UTCID10() {
+    void createRecipe_stepIngredientNotInRecipe_shouldThrowItemNotInRecipe() {
         TestAuth.login(userA, "ROLE_CUSTOMER");
         IngredientEmbeddedRequest sugar = IngredientEmbeddedRequest.builder().ingredientId(sugarId)
                 .quantity(BigDecimal.TEN).unitId(gramId).build();
@@ -476,44 +498,49 @@ class RecipeServiceImplUnitTest {
         verify(repository, never()).save(any());
     }
 
+    // UTCID11
     @Test
-    void CreateRecipe_UTCID11() {
+    void createRecipe_sameIngredientTwice_shouldThrowDuplicateItemIds() {
         TestAuth.login(userA, "ROLE_CUSTOMER");
         RecipeRequest request = validRequest().ingredients(List.of(flour("100"), flour("100"))).build();
         assertCode(() -> create(request), RecipeErrorCode.DUPLICATE_ITEM_IDS);
         verify(repository, never()).save(any());
     }
 
+    // UTCID12
     @Test
-    void CreateRecipe_UTCID12() {
+    void createRecipe_unknownUnit_shouldThrowUnitNotFound() {
         TestAuth.login(userA, "ROLE_CUSTOMER");
         IngredientEmbeddedRequest unknownUnit = IngredientEmbeddedRequest.builder().ingredientId(flourId)
                 .quantity(new BigDecimal("200")).unitId(UUID.randomUUID()).build();
         assertCode(() -> create(validRequest().ingredients(List.of(unknownUnit)).build()), MeasurementUnitErrorCode.UNIT_NOT_FOUND);
     }
 
+    // UTCID13
     @Test
-    void CreateRecipe_UTCID13() {
+    void createRecipe_unknownTool_shouldThrowToolNotFound() {
         TestAuth.login(userA, "ROLE_CUSTOMER");
         when(toolRepository.findById(bowlId)).thenReturn(Optional.empty());
         assertCode(() -> create(validRequest().build()), RecipeCatalogErrorCode.TOOL_NOT_FOUND);
     }
 
+    // UTCID14
     @Test
-    void CreateRecipe_UTCID14() {
+    void createRecipe_duplicateImageIds_shouldThrowDuplicates() {
         TestAuth.login(userA, "ROLE_CUSTOMER");
         Media image = media(MediaType.IMAGE, MediaStatus.TEMP);
         assertThatThrownBy(() -> create(validRequest().imageIds(List.of(image.getId(), image.getId())).build()))
-                .isInstanceOf(IllegalArgumentException.class).hasMessage("Media IDs cannot contain duplicates");
+                .isInstanceOf(AppException.class).hasMessage("Media IDs cannot contain duplicates");
         verify(repository, never()).save(any());
     }
 
+    // UTCID15
     @Test
-    void CreateRecipe_UTCID15() {
+    void createRecipe_imageAttachedElsewhere_shouldThrowAlreadyAttached() {
         TestAuth.login(userA, "ROLE_CUSTOMER");
         Media image = media(MediaType.IMAGE, MediaStatus.ATTACHED);
         assertThatThrownBy(() -> create(validRequest().imageIds(List.of(image.getId())).build()))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("is already attached to another resource");
+                .isInstanceOf(AppException.class).hasMessageContaining("is already attached to another resource");
     }
 
     private UUID publishedUnit(String name) {
@@ -526,8 +553,9 @@ class RecipeServiceImplUnitTest {
         return IngredientEmbeddedRequest.builder().ingredientId(flourId).quantity(new BigDecimal(qty)).unitId(unitId).build();
     }
 
+    // UTCID16
     @Test
-    void CreateRecipe_UTCID16() {
+    void createRecipe_stepsInGramAndKilogram_shouldConvertToRecipeUnit() {
         // Recipe line in kg, steps in g and kg: steps are converted into kg before the totals are compared.
         TestAuth.login(userA, "ROLE_CUSTOMER");
         UUID kgId = publishedUnit("kg");
@@ -543,8 +571,9 @@ class RecipeServiceImplUnitTest {
         verify(repository).save(any(Recipe.class));
     }
 
+    // UTCID17
     @Test
-    void CreateRecipe_UTCID17() {
+    void createRecipe_stepQuantityTooSmallForRecipeUnit_shouldThrowTooSmallForUnit() {
         // 0.5 g is 0.0005 kg: more than 3 decimals, so it is refused instead of rounded.
         TestAuth.login(userA, "ROLE_CUSTOMER");
         UUID kgId = publishedUnit("kg");
@@ -559,8 +588,9 @@ class RecipeServiceImplUnitTest {
         verify(repository, never()).save(any());
     }
 
+    // UTCID18
     @Test
-    void CreateRecipe_UTCID18() {
+    void createRecipe_stepUnitNotConvertible_shouldThrowUnitNotConvertible() {
         // g and ml are never converted (density differs per ingredient).
         TestAuth.login(userA, "ROLE_CUSTOMER");
         UUID mlId = publishedUnit("ml");
@@ -596,8 +626,9 @@ class RecipeServiceImplUnitTest {
                 .recipeStatus(status).videoId(oldVideo.getId()).imageIds(List.of(oldImage1.getId(), oldImage2.getId()));
     }
 
+    // UTCID01
     @Test
-    void UpdateRecipe_UTCID01() {
+    void updateRecipe_ownDraft_shouldReplaceStepsAndImages() {
         Recipe recipe = existingForUpdate(RecipeStatus.DRAFT);
         TestAuth.login(userA, "ROLE_CUSTOMER");
         RecipeResponse response = service.update(recipe.getId(), updateRequest(RecipeStatus.DRAFT).build());
@@ -607,8 +638,9 @@ class RecipeServiceImplUnitTest {
         verify(recipeImageRepository).saveAll(anyList());
     }
 
+    // UTCID02
     @Test
-    void UpdateRecipe_UTCID02() {
+    void updateRecipe_draftToPublished_shouldSetPublishedAt() {
         Recipe recipe = existingForUpdate(RecipeStatus.DRAFT);
         TestAuth.login(userA, "ROLE_CUSTOMER");
         RecipeResponse response = service.update(recipe.getId(), updateRequest(RecipeStatus.PUBLISHED).build());
@@ -616,8 +648,9 @@ class RecipeServiceImplUnitTest {
         assertThat(response.getRecipeStatus()).isEqualTo(RecipeStatus.PUBLISHED);
     }
 
+    // UTCID03
     @Test
-    void UpdateRecipe_UTCID03() {
+    void updateRecipe_replacedImage_shouldAttachNewAndDeleteOld() {
         Recipe recipe = existingForUpdate(RecipeStatus.DRAFT);
         Media newImage = media(MediaType.IMAGE, MediaStatus.TEMP);
         TestAuth.login(userA, "ROLE_CUSTOMER");
@@ -629,8 +662,9 @@ class RecipeServiceImplUnitTest {
         verify(cleanupService).deleteIfTempOrDeleting(oldImage2.getId());
     }
 
+    // UTCID04
     @Test
-    void UpdateRecipe_UTCID04() {
+    void updateRecipe_publishedRecipeByStaff_shouldKeepPublishedAt() {
         Recipe recipe = existingForUpdate(RecipeStatus.PUBLISHED);
         LocalDateTime publishedAt = LocalDateTime.of(2026, 1, 1, 8, 0);
         recipe.setPublishedAt(publishedAt);
@@ -640,8 +674,9 @@ class RecipeServiceImplUnitTest {
         assertThat(response.getTitle()).isEqualTo("Bánh flan mới");
     }
 
+    // UTCID05
     @Test
-    void UpdateRecipe_UTCID05() {
+    void updateRecipe_draftToPersonal_shouldClearPublishedAt() {
         Recipe recipe = existingForUpdate(RecipeStatus.DRAFT);
         TestAuth.login(userA, "ROLE_CUSTOMER");
         RecipeResponse response = service.update(recipe.getId(), updateRequest(RecipeStatus.PERSONAL).build());
@@ -649,40 +684,45 @@ class RecipeServiceImplUnitTest {
         assertThat(response.getPublishedAt()).isNull();
     }
 
+    // UTCID06
     @Test
-    void UpdateRecipe_UTCID06() {
+    void updateRecipe_unknownId_shouldThrowRecipeNotFound() {
         existingForUpdate(RecipeStatus.DRAFT);
         TestAuth.login(userA, "ROLE_CUSTOMER");
         assertCode(() -> service.update(UUID.randomUUID(), updateRequest(RecipeStatus.DRAFT).build()), RecipeErrorCode.RECIPE_NOT_FOUND);
         verify(repository, never()).save(any());
     }
 
+    // UTCID07
     @Test
-    void UpdateRecipe_UTCID07() {
+    void updateRecipe_recipeOfAnotherCustomer_shouldThrowAccessDenied() {
         Recipe recipe = existingForUpdate(RecipeStatus.DRAFT);
         TestAuth.login(userB, "ROLE_CUSTOMER");
         assertCode(() -> service.update(recipe.getId(), updateRequest(RecipeStatus.DRAFT).build()), RecipeErrorCode.RECIPE_ACCESS_DENIED);
         verify(repository, never()).save(any());
     }
 
+    // UTCID08
     @Test
-    void UpdateRecipe_UTCID08() {
+    void updateRecipe_personalRecipeByStaff_shouldThrowAccessDenied() {
         Recipe recipe = existingForUpdate(RecipeStatus.PERSONAL);
         TestAuth.login(userB, "ROLE_STAFF");
         assertCode(() -> service.update(recipe.getId(), updateRequest(RecipeStatus.PERSONAL).build()), RecipeErrorCode.RECIPE_ACCESS_DENIED);
         verify(repository, never()).save(any());
     }
 
+    // UTCID09
     @Test
-    void UpdateRecipe_UTCID09() {
+    void updateRecipe_staffSettingPersonal_shouldThrowPersonalStatusLocked() {
         Recipe recipe = existingForUpdate(RecipeStatus.DRAFT);
         TestAuth.login(userB, "ROLE_STAFF");
         assertCode(() -> service.update(recipe.getId(), updateRequest(RecipeStatus.PERSONAL).build()), RecipeErrorCode.PERSONAL_STATUS_LOCKED);
         verify(repository, never()).save(any());
     }
 
+    // UTCID10
     @Test
-    void UpdateRecipe_UTCID10() {
+    void updateRecipe_unknownCategory_shouldThrowCategoryNotFound() {
         Recipe recipe = existingForUpdate(RecipeStatus.DRAFT);
         TestAuth.login(userA, "ROLE_CUSTOMER");
         assertCode(() -> service.update(recipe.getId(), updateRequest(RecipeStatus.DRAFT).categoryId(UUID.randomUUID()).build()),
@@ -690,18 +730,20 @@ class RecipeServiceImplUnitTest {
         verify(repository, never()).save(any());
     }
 
+    // UTCID11
     @Test
-    void UpdateRecipe_UTCID11() {
+    void updateRecipe_imageAttachedElsewhere_shouldThrowAlreadyAttached() {
         Recipe recipe = existingForUpdate(RecipeStatus.DRAFT);
         Media foreign = media(MediaType.IMAGE, MediaStatus.ATTACHED);
         TestAuth.login(userA, "ROLE_CUSTOMER");
         assertThatThrownBy(() -> service.update(recipe.getId(), updateRequest(RecipeStatus.DRAFT)
                 .imageIds(List.of(oldImage1.getId(), foreign.getId())).build()))
-                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("is already attached to another resource");
+                .isInstanceOf(AppException.class).hasMessageContaining("is already attached to another resource");
     }
 
+    // UTCID12
     @Test
-    void UpdateRecipe_UTCID12() {
+    void updateRecipe_stepNumberWithGap_shouldThrowNotContinuous() {
         Recipe recipe = existingForUpdate(RecipeStatus.DRAFT);
         TestAuth.login(userA, "ROLE_CUSTOMER");
         RecipeRequest request = updateRequest(RecipeStatus.DRAFT).steps(List.of(
@@ -715,7 +757,7 @@ class RecipeServiceImplUnitTest {
     private static final String DELETE_RECIPE_ROW = "delete from Recipe x where x.id = :recipeId";
 
     @Test
-    void UpdateRecipeStatus_ManagerHidesPublishedRecipeWithoutDeletingRows() {
+    void updateRecipeStatus_managerHidesPublishedRecipe_shouldNotDeleteRows() {
         Recipe recipe = stored(RecipeStatus.PUBLISHED, userA);
         TestAuth.login(userB, "ROLE_MANAGER");
         RecipeResponse response = service.updateStatus(recipe.getId(), RecipeStatus.HIDDEN);
@@ -726,7 +768,7 @@ class RecipeServiceImplUnitTest {
     }
 
     @Test
-    void UpdateRecipeStatus_BakerStaffPublishesDraftAndSetsPublishedAt() {
+    void updateRecipeStatus_bakerStaffPublishesDraft_shouldSetPublishedAt() {
         Recipe recipe = stored(RecipeStatus.DRAFT, userA);
         TestAuth.login(userB, "ROLE_BAKER_STAFF");
         service.updateStatus(recipe.getId(), RecipeStatus.PUBLISHED);
@@ -735,7 +777,7 @@ class RecipeServiceImplUnitTest {
     }
 
     @Test
-    void UpdateRecipeStatus_AdminMovesHiddenBackToDraft() {
+    void updateRecipeStatus_adminMovesHiddenToDraft_shouldChangeStatus() {
         Recipe recipe = stored(RecipeStatus.HIDDEN, userA);
         TestAuth.login(userB, "ROLE_ADMIN");
         service.updateStatus(recipe.getId(), RecipeStatus.DRAFT);
@@ -743,7 +785,7 @@ class RecipeServiceImplUnitTest {
     }
 
     @Test
-    void UpdateRecipeStatus_SameStatusIsNoOp() {
+    void updateRecipeStatus_sameStatus_shouldNotSave() {
         Recipe recipe = stored(RecipeStatus.HIDDEN, userA);
         TestAuth.login(userB, "ROLE_ADMIN");
         assertThat(service.updateStatus(recipe.getId(), RecipeStatus.HIDDEN).getRecipeStatus())
@@ -752,7 +794,7 @@ class RecipeServiceImplUnitTest {
     }
 
     @Test
-    void UpdateRecipeStatus_PersonalTargetIsRejected() {
+    void updateRecipeStatus_toPersonal_shouldThrowInvalidStatus() {
         Recipe recipe = stored(RecipeStatus.PUBLISHED, userA);
         TestAuth.login(userB, "ROLE_MANAGER");
         assertCode(() -> service.updateStatus(recipe.getId(), RecipeStatus.PERSONAL), RecipeErrorCode.INVALID_RECIPE_STATUS);
@@ -761,7 +803,7 @@ class RecipeServiceImplUnitTest {
     }
 
     @Test
-    void UpdateRecipeStatus_PersonalRecipeCannotBeChanged() {
+    void updateRecipeStatus_personalRecipe_shouldThrowAccessDenied() {
         Recipe personal = stored(RecipeStatus.PERSONAL, userA);
         TestAuth.login(userB, "ROLE_BAKER_STAFF");
         assertCode(() -> service.updateStatus(personal.getId(), RecipeStatus.PUBLISHED), RecipeErrorCode.RECIPE_ACCESS_DENIED);
@@ -770,7 +812,7 @@ class RecipeServiceImplUnitTest {
     }
 
     @Test
-    void UpdateRecipeStatus_CustomerAndStaffAreDenied() {
+    void updateRecipeStatus_customerOrStaff_shouldThrowAccessDenied() {
         Recipe recipe = stored(RecipeStatus.PUBLISHED, userA);
         TestAuth.login(userA, "ROLE_CUSTOMER");
         assertCode(() -> service.updateStatus(recipe.getId(), RecipeStatus.HIDDEN), RecipeErrorCode.RECIPE_ACCESS_DENIED);
@@ -781,13 +823,14 @@ class RecipeServiceImplUnitTest {
     }
 
     @Test
-    void UpdateRecipeStatus_MissingRecipeReturnsNotFound() {
+    void updateRecipeStatus_unknownId_shouldThrowRecipeNotFound() {
         TestAuth.login(userB, "ROLE_ADMIN");
         assertCode(() -> service.updateStatus(UUID.randomUUID(), RecipeStatus.HIDDEN), RecipeErrorCode.RECIPE_NOT_FOUND);
     }
 
+    // UTCID01
     @Test
-    void HardDeleteRecipe_UTCID01() {
+    void hardDeleteRecipe_ownPersonalRecipe_shouldDeleteRecipeRowsLast() {
         Recipe recipe = stored(RecipeStatus.PERSONAL, userA);
         TestAuth.login(userA, "ROLE_CUSTOMER");
         service.hardDelete(recipe.getId());
@@ -797,7 +840,7 @@ class RecipeServiceImplUnitTest {
     }
 
     @Test
-    void HardDeleteRecipe_PublishesDeletingEventBeforeDeletingRecipeRows() {
+    void hardDeleteRecipe_anyRecipe_shouldPublishDeletingEventFirst() {
         // Listeners in other modules (extraction discrepancies, video renders) must run before
         // RecipeIngredient / Recipe rows are deleted, or their foreign keys would block the delete.
         Recipe recipe = stored(RecipeStatus.PERSONAL, userA);
@@ -809,55 +852,62 @@ class RecipeServiceImplUnitTest {
         assertThat(executedStatements).noneMatch(s -> s.contains("RecipeExtractionDiscrepancy") || s.contains("RecipeVideoRender"));
     }
 
+    // UTCID02
     @Test
-    void HardDeleteRecipe_UTCID02() {
+    void hardDeleteRecipe_publishedRecipeByAdmin_shouldDeleteIt() {
         Recipe recipe = stored(RecipeStatus.PUBLISHED, userA);
         TestAuth.login(userB, "ROLE_ADMIN");
         service.hardDelete(recipe.getId());
         assertThat(executedStatements).contains(DELETE_RECIPE_ROW);
     }
 
+    // UTCID03
     @Test
-    void HardDeleteRecipe_UTCID03() {
+    void hardDeleteRecipe_personalRecipeByBakerStaff_shouldDeleteIt() {
         Recipe recipe = stored(RecipeStatus.PERSONAL, userA);
         TestAuth.login(userB, "ROLE_BAKER_STAFF");
         service.hardDelete(recipe.getId());
         assertThat(executedStatements).contains(DELETE_RECIPE_ROW);
     }
 
+    // UTCID04
     @Test
-    void HardDeleteRecipe_UTCID04() {
+    void hardDeleteRecipe_unknownId_shouldThrowRecipeNotFound() {
         TestAuth.login(userA, "ROLE_CUSTOMER");
         assertCode(() -> service.hardDelete(UUID.randomUUID()), RecipeErrorCode.RECIPE_NOT_FOUND);
         assertThat(executedStatements).isEmpty();
     }
 
+    // UTCID05
     @Test
-    void HardDeleteRecipe_UTCID05() {
+    void hardDeleteRecipe_ownPublishedRecipeByCustomer_shouldThrowAccessDenied() {
         Recipe recipe = stored(RecipeStatus.PUBLISHED, userA);
         TestAuth.login(userA, "ROLE_CUSTOMER");
         assertCode(() -> service.hardDelete(recipe.getId()), RecipeErrorCode.RECIPE_ACCESS_DENIED);
         assertThat(executedStatements).isEmpty();
     }
 
+    // UTCID06
     @Test
-    void HardDeleteRecipe_UTCID06() {
+    void hardDeleteRecipe_personalRecipeOfAnotherCustomer_shouldThrowRecipeNotFound() {
         Recipe recipe = stored(RecipeStatus.PERSONAL, userA);
         TestAuth.login(userB, "ROLE_CUSTOMER");
         assertCode(() -> service.hardDelete(recipe.getId()), RecipeErrorCode.RECIPE_NOT_FOUND);
         assertThat(executedStatements).isEmpty();
     }
 
+    // UTCID07
     @Test
-    void HardDeleteRecipe_UTCID07() {
+    void hardDeleteRecipe_publishedRecipeByStaff_shouldThrowAccessDenied() {
         Recipe recipe = stored(RecipeStatus.PUBLISHED, userA);
         TestAuth.login(userB, "ROLE_STAFF");
         assertCode(() -> service.hardDelete(recipe.getId()), RecipeErrorCode.RECIPE_ACCESS_DENIED);
         assertThat(executedStatements).isEmpty();
     }
 
+    // UTCID08
     @Test
-    void HardDeleteRecipe_UTCID08() {
+    void hardDeleteRecipe_recipeWithMedia_shouldDeleteMediaAfterCommit() {
         Recipe recipe = stored(RecipeStatus.PUBLISHED, userA);
         Media video = media(MediaType.VIDEO, MediaStatus.ATTACHED);
         Media image = media(MediaType.IMAGE, MediaStatus.ATTACHED);
@@ -911,8 +961,9 @@ class RecipeServiceImplUnitTest {
         return result;
     }
 
+    // UTCID01
     @Test
-    void SearchRecipes_UTCID01() {
+    void searchRecipes_adminWithoutFilters_shouldReturnEveryRecipe() {
         TestAuth.login(userB, "ROLE_ADMIN");
         PageResponse<RecipeSummaryResponse> result = search(null, null, null, null, null, 5);
         assertThat(result.getContent()).hasSize(5);
@@ -925,7 +976,7 @@ class RecipeServiceImplUnitTest {
     }
 
     @Test
-    void SearchRecipes_CustomerSeesPublishedOrOwnPersonal() {
+    void searchRecipes_customer_shouldSeePublishedOrOwnPersonal() {
         TestAuth.login(userA, "ROLE_CUSTOMER");
         search(null, null, null, null, null, 1);
         verify(cb).equal(any(Expression.class), eq(RecipeStatus.PUBLISHED));
@@ -935,7 +986,7 @@ class RecipeServiceImplUnitTest {
     }
 
     @Test
-    void SearchRecipes_AnonymousSeesOnlyPublished() {
+    void searchRecipes_anonymous_shouldSeeOnlyPublished() {
         search(null, null, null, null, null, 1);
         verify(cb).equal(any(Expression.class), eq(RecipeStatus.PUBLISHED));
         verify(cb, never()).equal(any(Expression.class), eq(RecipeStatus.PERSONAL));
@@ -943,7 +994,7 @@ class RecipeServiceImplUnitTest {
     }
 
     @Test
-    void SearchRecipes_CustomerCannotSeeOtherUsersPersonal() {
+    void searchRecipes_personalRecipesOfAnotherUser_shouldStillFilterByCurrentUser() {
         TestAuth.login(userA, "ROLE_CUSTOMER");
         search(userB, null, null, null, RecipeStatus.PERSONAL, 0);
         verify(cb).equal(any(Expression.class), eq(userA));
@@ -951,35 +1002,39 @@ class RecipeServiceImplUnitTest {
     }
 
     @Test
-    void SearchRecipes_HiddenIncludedForRecipeManagers() {
+    void searchRecipes_recipeManager_shouldIncludeHiddenRecipes() {
         TestAuth.login(userB, "ROLE_ADMIN");
         search(null, null, null, null, null, 1);
         verify(cb, never()).notEqual(any(Expression.class), any(Object.class));
     }
 
+    // UTCID02
     @Test
-    void SearchRecipes_UTCID02() {
+    void searchRecipes_userFilter_shouldFilterByUser() {
         PageResponse<RecipeSummaryResponse> result = search(userA, null, null, null, null, 2);
         assertThat(result.getContent()).hasSize(2);
         verify(cb, times(1)).equal(any(Expression.class), eq(userA));
     }
 
+    // UTCID03
     @Test
-    void SearchRecipes_UTCID03() {
+    void searchRecipes_categoryFilter_shouldFilterByCategory() {
         PageResponse<RecipeSummaryResponse> result = search(null, categoryId, null, null, null, 3);
         assertThat(result.getContent()).hasSize(3);
         verify(cb, times(1)).equal(any(Expression.class), eq(categoryId));
     }
 
+    // UTCID04
     @Test
-    void SearchRecipes_UTCID04() {
+    void searchRecipes_keywordWithSpacesAndUppercase_shouldSearchLowercaseTrimmedKeyword() {
         PageResponse<RecipeSummaryResponse> result = search(null, null, "  BÁNH mì ", null, null, 1);
         assertThat(result.getContent()).hasSize(1);
         verify(cb).like(any(), eq("%bánh mì%"));
     }
 
+    // UTCID05
     @Test
-    void SearchRecipes_UTCID05() {
+    void searchRecipes_difficultyAndStatus_shouldFilterByBoth() {
         TestAuth.login(userB, "ROLE_ADMIN");
         PageResponse<RecipeSummaryResponse> result = search(null, null, null, DifficultyEnum.EASY, RecipeStatus.PUBLISHED, 1);
         assertThat(result.getContent()).hasSize(1);
@@ -987,8 +1042,9 @@ class RecipeServiceImplUnitTest {
         verify(cb).equal(any(Expression.class), eq(RecipeStatus.PUBLISHED));
     }
 
+    // UTCID06
     @Test
-    void SearchRecipes_UTCID06() {
+    void searchRecipes_userAndCategoryWithoutMatch_shouldReturnEmptyPage() {
         TestAuth.login(userB, "ROLE_ADMIN");
         PageResponse<RecipeSummaryResponse> result = search(userA, categoryId, null, null, null, 0);
         assertThat(result.getContent()).isEmpty();
@@ -996,15 +1052,17 @@ class RecipeServiceImplUnitTest {
         verify(cb, times(2)).equal(any(Expression.class), any(Object.class));
     }
 
+    // UTCID07
     @Test
-    void SearchRecipes_UTCID07() {
+    void searchRecipes_emptyKeyword_shouldNotSearchByKeyword() {
         PageResponse<RecipeSummaryResponse> result = search(null, null, "", null, null, 5);
         assertThat(result.getContent()).hasSize(5);
         verify(cb, never()).like(any(), anyString());
     }
 
+    // UTCID09
     @Test
-    void SearchRecipes_UTCID09() {
+    void searchRecipes_resultPage_shouldLoadStepCountsAndImagesInOneQueryEach() {
         Recipe withData = Recipe.builder().id(UUID.randomUUID()).title("A").user(User.builder().userId(userA).build()).build();
         Recipe empty = Recipe.builder().id(UUID.randomUUID()).title("B").user(User.builder().userId(userA).build()).build();
         Media image = media(MediaType.IMAGE, MediaStatus.ATTACHED);
@@ -1028,8 +1086,9 @@ class RecipeServiceImplUnitTest {
         verify(recipeImageRepository, times(1)).findByRecipeIdsWithMedia(anyCollection());
     }
 
+    // UTCID08
     @Test
-    void SearchRecipes_UTCID08() {
+    void searchRecipes_keywordWithoutMatch_shouldReturnEmptyPage() {
         PageResponse<RecipeSummaryResponse> result = search(null, null, "xyz", null, null, 0);
         assertThat(result.getContent()).isEmpty();
         assertThat(result.getTotalElements()).isZero();
@@ -1043,7 +1102,7 @@ class RecipeServiceImplUnitTest {
     private final AllergenResponse milk = new AllergenResponse(UUID.randomUUID(), "Sữa", null, true);
 
     @Test
-    void GetRecipeById_AllergensAndWarningsForCustomer() {
+    void getRecipeById_customerWithAllergens_shouldWarnAboutMatchingAllergens() {
         Recipe recipe = stored(RecipeStatus.PUBLISHED, userA);
         TestAuth.login(userB, "ROLE_CUSTOMER");
         when(recipeAllergenService.getByRecipeId(recipe.getId())).thenReturn(List.of(gluten, milk));
@@ -1054,7 +1113,7 @@ class RecipeServiceImplUnitTest {
     }
 
     @Test
-    void GetRecipeById_NoWarningsWithoutCustomerAllergens() {
+    void getRecipeById_noCustomerAllergens_shouldNotWarn() {
         Recipe recipe = stored(RecipeStatus.PUBLISHED, userA);
         when(recipeAllergenService.getByRecipeId(recipe.getId())).thenReturn(List.of(gluten));
         when(recipeAllergenService.currentCustomerAllergenIds()).thenReturn(Set.of());
@@ -1064,7 +1123,7 @@ class RecipeServiceImplUnitTest {
     }
 
     @Test
-    void GetRecipeDetail_RecipeWithoutAllergens() {
+    void getRecipeDetail_recipeWithoutAllergens_shouldNotWarn() {
         Recipe recipe = stored(RecipeStatus.PUBLISHED, userA);
         when(recipeAllergenService.getByRecipeId(recipe.getId())).thenReturn(List.of());
         when(recipeAllergenService.currentCustomerAllergenIds()).thenReturn(Set.of(gluten.id()));
@@ -1074,7 +1133,7 @@ class RecipeServiceImplUnitTest {
     }
 
     @Test
-    void SearchRecipes_MarksRecipesContainingMyAllergens() {
+    void searchRecipes_customerWithAllergens_shouldMarkRecipesContainingThem() {
         TestAuth.login(userB, "ROLE_CUSTOMER");
         when(recipeAllergenService.currentCustomerAllergenIds()).thenReturn(Set.of(milk.id()));
         when(recipeAllergenService.getAllergenIdsByRecipeIds(anyCollection())).thenAnswer(inv -> {
@@ -1087,7 +1146,7 @@ class RecipeServiceImplUnitTest {
     }
 
     @Test
-    void SearchRecipes_SkipsAllergenLookupWithoutCustomerAllergens() {
+    void searchRecipes_noCustomerAllergens_shouldSkipAllergenLookup() {
         when(recipeAllergenService.currentCustomerAllergenIds()).thenReturn(Set.of());
         List<RecipeSummaryResponse> content = search(null, null, null, null, null, true, 2).getContent();
         assertThat(content).noneMatch(RecipeSummaryResponse::isContainsMyAllergens);
@@ -1096,7 +1155,7 @@ class RecipeServiceImplUnitTest {
     }
 
     @Test
-    void SearchRecipes_ExcludeMyAllergensAddsNotExists() {
+    void searchRecipes_excludeMyAllergens_shouldAddNotExistsFilter() {
         TestAuth.login(userB, "ROLE_CUSTOMER");
         Set<UUID> mine = Set.of(milk.id());
         when(recipeAllergenService.currentCustomerAllergenIds()).thenReturn(mine);
@@ -1111,7 +1170,7 @@ class RecipeServiceImplUnitTest {
     // ---- Vegetarian ----
 
     @Test
-    void SearchRecipes_VegetarianOnlyNeedsIngredientsAndNoneThatIsNotVegetarian() {
+    void searchRecipes_vegetarianOnly_shouldNeedIngredientsAndNoNonVegetarianOne() {
         when(recipeDietService.getStatusByRecipeIds(anyCollection())).thenReturn(Map.of());
         search(null, null, null, null, null, false, true, 1);
         verify(cb).notEqual(any(Expression.class), eq(VegetarianStatus.VEGETARIAN));
@@ -1120,7 +1179,7 @@ class RecipeServiceImplUnitTest {
     }
 
     @Test
-    void SearchRecipes_MarksVegetarianStatusWithoutFiltering() {
+    void searchRecipes_vegetarianOnlyFalse_shouldMarkStatusWithoutFiltering() {
         when(recipeDietService.getStatusByRecipeIds(anyCollection())).thenAnswer(inv -> {
             List<UUID> ids = new ArrayList<>((Collection<UUID>) inv.getArgument(0));
             return Map.of(ids.get(0), VegetarianStatus.VEGETARIAN, ids.get(1), VegetarianStatus.NON_VEGETARIAN,
@@ -1133,7 +1192,7 @@ class RecipeServiceImplUnitTest {
     }
 
     @Test
-    void GetRecipeById_ShowsVegetarianStatusFromIngredients() {
+    void getRecipeById_anyRecipe_shouldShowVegetarianStatusFromIngredients() {
         Recipe recipe = stored(RecipeStatus.PUBLISHED, userA);
         when(recipeDietService.getStatusByRecipeId(recipe.getId())).thenReturn(VegetarianStatus.NON_VEGETARIAN);
 
@@ -1144,7 +1203,7 @@ class RecipeServiceImplUnitTest {
     // ---------- recommendations are rebuilt when a published recipe changes ----------
 
     @Test
-    void UpdateRecipeStatus_PublishingOrHidingRebuildsRecommendations() {
+    void updateRecipeStatus_publishingOrHiding_shouldPublishRecommendationEvent() {
         Recipe draft = stored(RecipeStatus.DRAFT, userA);
         TestAuth.login(userB, "ROLE_BAKER_STAFF");
         service.updateStatus(draft.getId(), RecipeStatus.PUBLISHED);
@@ -1153,7 +1212,7 @@ class RecipeServiceImplUnitTest {
     }
 
     @Test
-    void UpdateRecipeStatus_ChangesAwayFromPublishedRecipesLeaveRecommendationsAlone() {
+    void updateRecipeStatus_notTouchingPublished_shouldNotPublishRecommendationEvent() {
         Recipe hidden = stored(RecipeStatus.HIDDEN, userA);
         TestAuth.login(userB, "ROLE_ADMIN");
         service.updateStatus(hidden.getId(), RecipeStatus.DRAFT);
@@ -1162,7 +1221,7 @@ class RecipeServiceImplUnitTest {
     }
 
     @Test
-    void CreateRecipe_OnlyAPublishedRecipeRebuildsRecommendations() {
+    void createRecipe_publishedOnly_shouldPublishRecommendationEvent() {
         TestAuth.login(userA, "ROLE_CUSTOMER");
         create(validRequest().recipeStatus(RecipeStatus.DRAFT).build());
         verify(eventPublisher, never()).publishEvent(any(RecommendationDataChangedEvent.class));
@@ -1171,7 +1230,7 @@ class RecipeServiceImplUnitTest {
     }
 
     @Test
-    void UpdateRecipe_PublishedRecipeRebuildsRecommendationsDraftDoesNot() {
+    void updateRecipe_publishedOnly_shouldPublishRecommendationEvent() {
         Recipe draft = existingForUpdate(RecipeStatus.DRAFT);
         TestAuth.login(userA, "ROLE_CUSTOMER");
         service.update(draft.getId(), updateRequest(RecipeStatus.DRAFT).build());
@@ -1184,7 +1243,7 @@ class RecipeServiceImplUnitTest {
     }
 
     @Test
-    void HardDeleteRecipe_PublishedRecipeRebuildsRecommendationsPersonalDoesNot() {
+    void hardDeleteRecipe_publishedOnly_shouldPublishRecommendationEvent() {
         Recipe personal = stored(RecipeStatus.PERSONAL, userA);
         TestAuth.login(userA, "ROLE_CUSTOMER");
         service.hardDelete(personal.getId());

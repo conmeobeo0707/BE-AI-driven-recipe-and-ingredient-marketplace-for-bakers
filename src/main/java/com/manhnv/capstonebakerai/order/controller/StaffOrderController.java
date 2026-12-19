@@ -3,6 +3,7 @@ package com.manhnv.capstonebakerai.order.controller;
 import com.manhnv.capstonebakerai.common.response.ApiResponse;
 import com.manhnv.capstonebakerai.common.security.SecurityUtils;
 import com.manhnv.capstonebakerai.order.dto.request.CancelOrderRequest;
+import com.manhnv.capstonebakerai.order.dto.request.QuoteShippingRatesRequest;
 import com.manhnv.capstonebakerai.order.dto.request.StaffCreateOrderRequest;
 import com.manhnv.capstonebakerai.order.dto.request.UpdateOrderStatusRequest;
 import com.manhnv.capstonebakerai.order.dto.response.OrderHistoryStaffResponse;
@@ -14,6 +15,7 @@ import com.manhnv.capstonebakerai.order.enums.OrderStatus;
 import com.manhnv.capstonebakerai.order.enums.PaymentMethod;
 import com.manhnv.capstonebakerai.order.enums.RevenuePeriodType;
 import com.manhnv.capstonebakerai.order.service.OrderService;
+import com.manhnv.capstonebakerai.shipment.dto.response.ShippingRateResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.ExampleObject;
@@ -42,11 +44,16 @@ public class StaffOrderController {
 
     private final OrderService service;
 
-    @Operation(summary = "API tạo đơn hàng cho customer, trong trường hợp khách đặt sỉ", description = "Cần truyền customerId và discountPercent. requestQuoteId (không bắt buộc): yêu cầu phải đang IN_PROGRESS, cùng customer, và do người gọi xử lý (hoặc manager); tạo đơn xong yêu cầu tự chuyển ORDERED, không cần gọi /ordered")
+    @Operation(summary = "Tạo đơn hàng cho khách", description = "Với requestQuoteId, gửi priceToken từ bản xem trước và giữ nguyên các dòng của Quote. Đơn tạo thành công sẽ liên kết với Quote.")
     @PostMapping
     public ResponseEntity<ApiResponse<OrderResponse>> create(@Valid @RequestBody StaffCreateOrderRequest request) {
         return ResponseEntity.ok(ApiResponse.success(
                 service.createByStaff(SecurityUtils.getCurrentUserId(), isManager(), request)));
+    }
+
+    @PostMapping("/quote-shipping-rates")
+    public ApiResponse<List<ShippingRateResponse>> quoteShippingRates(@Valid @RequestBody QuoteShippingRatesRequest request) {
+        return ApiResponse.success(service.previewQuoteShippingRates(SecurityUtils.getCurrentUserId(), isManager(), request));
     }
 
     private boolean isManager() {
