@@ -90,8 +90,9 @@ class CatalogExcelImportUnitTest {
         when(categoryRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
     }
 
+    // UTCID01
     @Test
-    void IngredientTemplate_UTCID01() throws IOException {
+    void buildIngredientTemplate_existingIngredients_shouldListThemInProtectedSheet() throws IOException {
         try (Workbook workbook = open(ingredientService.buildTemplate())) {
             assertThat(sheetNames(workbook)).containsExactly(
                     CatalogExcelSupport.SHEET_GUIDE, CatalogExcelSupport.SHEET_INPUT, CatalogExcelSupport.SHEET_EXISTING);
@@ -107,8 +108,9 @@ class CatalogExcelImportUnitTest {
         }
     }
 
+    // UTCID01
     @Test
-    void ToolTemplate_UTCID01() throws IOException {
+    void buildToolTemplate_existingTools_shouldListThemWithStatus() throws IOException {
         try (Workbook workbook = open(toolService.buildTemplate())) {
             assertThat(rowValues(workbook.getSheet(CatalogExcelSupport.SHEET_INPUT).getRow(0)))
                     .containsExactly(CatalogExcelSupport.HEADER_NAME);
@@ -117,8 +119,9 @@ class CatalogExcelImportUnitTest {
         }
     }
 
+    // UTCID01
     @Test
-    void CategoryTemplate_UTCID01() throws IOException {
+    void buildCategoryTemplate_existingCategories_shouldListTheirNames() throws IOException {
         try (Workbook workbook = open(categoryService.buildTemplate())) {
             Sheet existing = workbook.getSheet(CatalogExcelSupport.SHEET_EXISTING);
             assertThat(rowValues(existing.getRow(0))).containsExactly(CatalogExcelSupport.HEADER_NAME);
@@ -126,8 +129,9 @@ class CatalogExcelImportUnitTest {
         }
     }
 
+    // UTCID01
     @Test
-    void ImportIngredient_UTCID01() throws IOException {
+    void importIngredients_newExistingAndPendingNames_shouldCreateSkipPublishAndAddAliases() throws IOException {
         CatalogImportResultResponse result = ingredientService.importFile(file(
                 row("Bơ", "butter; bơ lạt"),
                 row("BỘT MÌ", "all purpose flour; flour"),
@@ -155,8 +159,9 @@ class CatalogExcelImportUnitTest {
         assertThat(aliases.get(2).getIngredient()).isSameAs(flour);
     }
 
+    // UTCID02
     @Test
-    void ImportIngredient_UTCID02() throws IOException {
+    void importIngredients_dryRun_shouldReportWithoutSaving() throws IOException {
         CatalogImportResultResponse result = ingredientService.importFile(file(row("Bơ", "butter")), true);
 
         assertThat(result.dryRun()).isTrue();
@@ -165,8 +170,9 @@ class CatalogExcelImportUnitTest {
         verify(ingredientAliasRepository, never()).saveAll(anyIterable());
     }
 
+    // UTCID03
     @Test
-    void ImportIngredient_UTCID03() {
+    void importIngredients_invalidRows_shouldReportEveryRowErrorAndSaveNothing() {
         assertErrors(() -> ingredientService.importFile(file(
                         row("Bơ", null),
                         row("BƠ", null),
@@ -186,23 +192,26 @@ class CatalogExcelImportUnitTest {
         verify(ingredientRepository, never()).saveAndFlush(any());
     }
 
+    // UTCID04
     @Test
-    void ImportIngredient_UTCID04() {
+    void importIngredients_missingName_shouldThrowBeforeLockingRegistry() {
         assertErrors(() -> ingredientService.importFile(file(row(null, "butter"), row("Bơ", null)), false),
                 "NhapLieu:2:A:Thiếu tên nguyên liệu");
         verify(ingredientAliasRepository, never()).lockNameRegistry();
     }
 
+    // UTCID05
     @Test
-    void ImportIngredient_UTCID05() {
+    void importIngredients_concurrentDuplicateOnSave_shouldThrowConcurrentChange() {
         doThrow(new DataIntegrityViolationException("duplicate")).when(ingredientRepository).saveAndFlush(any());
 
         assertErrors(() -> ingredientService.importFile(file(row("Bơ", null)), false),
                 "null:null:null:Dữ liệu vừa bị thay đổi bởi người khác nên chưa lưu được, hãy thử lại");
     }
 
+    // UTCID01
     @Test
-    void ImportFile_UTCID01() {
+    void importFile_notXlsxEmptyOrCorrupted_shouldThrowInvalidFile() {
         assertErrors(() -> ingredientService.importFile(new MockMultipartFile("file", "a.xls", null, new byte[]{1}), false),
                 "null:null:null:Chỉ hỗ trợ file Excel định dạng .xlsx");
         assertErrors(() -> ingredientService.importFile(new MockMultipartFile("file", "a.xlsx", null, new byte[0]), false),
@@ -211,8 +220,9 @@ class CatalogExcelImportUnitTest {
                 "null:null:null:File không đúng định dạng Excel (.xlsx) hoặc đã bị hỏng");
     }
 
+    // UTCID02
     @Test
-    void ImportFile_UTCID02() throws IOException {
+    void importFile_missingInputSheetOrNoDataRows_shouldThrowInvalidSheet() throws IOException {
         MockMultipartFile wrongSheet = workbookFile("Sheet1", List.of());
         assertErrors(() -> ingredientService.importFile(wrongSheet, false),
                 "null:null:null:Không tìm thấy sheet 'NhapLieu', hãy dùng file mẫu tải từ hệ thống");
@@ -220,8 +230,9 @@ class CatalogExcelImportUnitTest {
                 "null:null:null:Sheet 'NhapLieu' chưa có dòng dữ liệu nào");
     }
 
+    // UTCID03
     @Test
-    void ImportFile_UTCID03() {
+    void importFile_moreRowsThanMax_shouldThrowTooManyRows() {
         Object[][] rows = new Object[CatalogExcelSupport.MAX_ROWS + 1][];
         for (int i = 0; i < rows.length; i++) {
             rows[i] = row("Nguyên liệu " + i, null);
@@ -230,8 +241,9 @@ class CatalogExcelImportUnitTest {
                 "null:null:null:Mỗi lần chỉ nhập tối đa " + CatalogExcelSupport.MAX_ROWS + " dòng");
     }
 
+    // UTCID01
     @Test
-    void ImportUnit_UTCID01() throws IOException {
+    void importUnits_newAndExistingNames_shouldCreateSkipAndAddAliases() throws IOException {
         CatalogImportResultResponse result = unitService.importFile(file(
                 row("ml", "mililit; ML"),
                 row("G", "gam")), false);
@@ -247,15 +259,17 @@ class CatalogExcelImportUnitTest {
                 .satisfies(alias -> assertThat(alias.getUnit()).isSameAs(gram));
     }
 
+    // UTCID02
     @Test
-    void ImportUnit_UTCID02() {
+    void importUnits_aliasOfAnotherUnitOrNameTooLong_shouldReportRowErrors() {
         assertErrors(() -> unitService.importFile(file(row("ly", "cốc"), row("x".repeat(51), null)), false),
                 "NhapLieu:2:B:Alias 'cốc' đã thuộc về đơn vị 'cốc'",
                 "NhapLieu:3:A:Tên '" + "x".repeat(51) + "' không hợp lệ: phải có chữ hoặc số và tối đa 50 ký tự");
     }
 
+    // UTCID01
     @Test
-    void ImportTool_UTCID01() throws IOException {
+    void importTools_newExistingAndPendingNames_shouldCreateSkipAndPublish() throws IOException {
         CatalogImportResultResponse result = toolService.importFile(file(
                 row("Khuôn tròn", "ignored"),
                 row("TÔ TRỘN", null),
@@ -269,8 +283,9 @@ class CatalogExcelImportUnitTest {
         assertThat(saved.getAllValues()).allMatch(tool -> tool.getStatus() == CatalogStatus.PUBLISHED);
     }
 
+    // UTCID01
     @Test
-    void ImportCategory_UTCID01() throws IOException {
+    void importCategories_newAndExistingNames_shouldCreateAndSkip() throws IOException {
         CatalogImportResultResponse result = categoryService.importFile(file(
                 row("Bánh quy", null),
                 row("BÁNH MÌ", null)), false);
@@ -282,16 +297,18 @@ class CatalogExcelImportUnitTest {
         assertThat(saved.getValue().getName()).isEqualTo("Bánh quy");
     }
 
+    // UTCID02
     @Test
-    void ImportCategory_UTCID02() {
+    void importCategories_concurrentDuplicateOnSave_shouldThrowConcurrentChange() {
         doThrow(new DataIntegrityViolationException("duplicate")).when(categoryRepository).saveAndFlush(any());
 
         assertErrors(() -> categoryService.importFile(file(row("Bánh quy", null)), false),
                 "null:null:null:Dữ liệu vừa bị thay đổi bởi người khác nên chưa lưu được, hãy thử lại");
     }
 
+    // UTCID01
     @Test
-    void SplitAliases_UTCID01() {
+    void splitAliases_extraSeparatorsOrNull_shouldReturnTrimmedNonEmptyAliases() {
         assertThat(CatalogExcelSupport.splitAliases(" a ;; b ; ")).containsExactly("a", "b");
         assertThat(CatalogExcelSupport.splitAliases(null)).isEmpty();
     }

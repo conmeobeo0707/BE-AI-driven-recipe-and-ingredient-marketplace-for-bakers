@@ -36,6 +36,13 @@ public class RecipeVideoRender {
     @Column(name = "error_message", length = 2000)
     private String errorMessage;
 
+    /**
+     * The video plan (theme and per-step action clips) chosen when the render was requested, kept so a
+     * render that waits for its AI clips (GENERATING_CLIPS, after PLANNING) can be built later with the same design.
+     */
+    @Column(name = "design_json", columnDefinition = "TEXT")
+    private String designJson;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 

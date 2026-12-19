@@ -99,7 +99,7 @@ class RecipeVideoExtractionChargeTest {
     }
 
     @Test
-    void chargesRecipeVideoAndReturnsSavedRecipe() {
+    void submit_bakingVideo_shouldChargeAndReturnSavedRecipe() {
         UUID recipeId = givenSavedRecipe();
         when(geminiClient.extractRecipe(any(), eq("video/mp4"), anyString())).thenReturn(recipe(true));
 
@@ -112,7 +112,7 @@ class RecipeVideoExtractionChargeTest {
     }
 
     @Test
-    void submitReturnsPendingJobBeforeAiRuns() {
+    void submit_newVideo_shouldReturnPendingJobBeforeAiRuns() {
         jobs.runImmediately = false;
 
         RecipeVideoExtractionJobResponse response = service.submit(mediaId);
@@ -125,7 +125,7 @@ class RecipeVideoExtractionChargeTest {
     }
 
     @Test
-    void resubmittingWhileRunningReturnsSameJobWithoutChargingAgain() {
+    void submit_jobStillRunning_shouldReturnSameJobWithoutChargingAgain() {
         jobs.runImmediately = false;
 
         RecipeVideoExtractionJobResponse first = service.submit(mediaId);
@@ -140,7 +140,7 @@ class RecipeVideoExtractionChargeTest {
     }
 
     @Test
-    void resubmittingAfterSuccessReturnsSameRecipe() {
+    void submit_afterSuccess_shouldReturnSameRecipe() {
         UUID recipeId = givenSavedRecipe();
         when(geminiClient.extractRecipe(any(), any(), any())).thenReturn(recipe(true));
 
@@ -155,7 +155,7 @@ class RecipeVideoExtractionChargeTest {
     }
 
     @Test
-    void resubmittingAfterRecipeWasDeletedStartsNewJob() {
+    void submit_afterRecipeWasDeleted_shouldStartNewJob() {
         UUID recipeId = givenSavedRecipe();
         when(geminiClient.extractRecipe(any(), any(), any())).thenReturn(recipe(true));
         RecipeVideoExtractionJobResponse first = service.submit(mediaId);
@@ -168,7 +168,7 @@ class RecipeVideoExtractionChargeTest {
     }
 
     @Test
-    void resubmittingAfterFailureStartsNewJob() {
+    void submit_afterFailure_shouldStartNewJob() {
         when(geminiClient.extractRecipe(any(), any(), any()))
                 .thenThrow(new AppException(RecipeVideoExtractionErrorCode.AI_TIMEOUT));
 
@@ -181,7 +181,7 @@ class RecipeVideoExtractionChargeTest {
     }
 
     @Test
-    void refundsWhenAiFails() {
+    void submit_aiFails_shouldRefund() {
         when(geminiClient.extractRecipe(any(), any(), any()))
                 .thenThrow(new AppException(RecipeVideoExtractionErrorCode.AI_UNAVAILABLE));
 
@@ -195,7 +195,7 @@ class RecipeVideoExtractionChargeTest {
     }
 
     @Test
-    void keepsPointsWhenVideoIsNotARecipe() {
+    void submit_videoNotARecipe_shouldKeepPoints() {
         when(geminiClient.extractRecipe(any(), any(), any())).thenReturn(recipe(false));
 
         assertThatThrownBy(() -> RecipeVideoExtractionJobFixture.extractAndSave(service, mediaId))
@@ -207,7 +207,7 @@ class RecipeVideoExtractionChargeTest {
     }
 
     @Test
-    void doesNotChargeForAnInvalidVideo() {
+    void submit_invalidVideo_shouldNotCharge() {
         givenVideo("videos/cake.avi");
 
         assertThatThrownBy(() -> service.submit(mediaId)).isInstanceOf(AppException.class);
@@ -218,7 +218,7 @@ class RecipeVideoExtractionChargeTest {
     }
 
     @Test
-    void insufficientPointsFailsSynchronouslyAndLeavesNoJob() {
+    void submit_insufficientPoints_shouldFailAtOnceAndLeaveNoJob() {
         when(loyaltyService.chargeForAi(customerId, AiFeature.RECIPE_VIDEO))
                 .thenThrow(new AppException(LoyaltyErrorCode.INSUFFICIENT_POINTS));
 
@@ -231,7 +231,7 @@ class RecipeVideoExtractionChargeTest {
     }
 
     @Test
-    void refundsWhenSavingFails() {
+    void submit_savingFails_shouldRefund() {
         when(geminiClient.extractRecipe(any(), any(), any())).thenReturn(recipe(true));
         when(persister.save(any(), any(), any())).thenThrow(new IllegalStateException("db down"));
 
@@ -243,7 +243,7 @@ class RecipeVideoExtractionChargeTest {
     }
 
     @Test
-    void refundsAndRejectsWhenQueueIsFull() {
+    void submit_queueFull_shouldRefundAndReject() {
         doThrow(new RejectedExecutionException("full")).when(jobs.dispatcher).dispatch(any());
 
         assertThatThrownBy(() -> service.submit(mediaId))
@@ -257,7 +257,7 @@ class RecipeVideoExtractionChargeTest {
     }
 
     @Test
-    void getJobHidesOtherUsersJobs() {
+    void getJob_jobOfAnotherUser_shouldThrowJobNotFound() {
         jobs.runImmediately = false;
         UUID jobId = service.submit(mediaId).jobId();
         security.when(SecurityUtils::getCurrentUserId).thenReturn(UUID.randomUUID());
@@ -268,7 +268,7 @@ class RecipeVideoExtractionChargeTest {
     }
 
     @Test
-    void staleJobsAreFailedAndRefundedOnce() {
+    void failStaleJobs_staleJob_shouldFailAndRefundOnce() {
         jobs.runImmediately = false;
         properties.setJobTimeout(Duration.ofMinutes(30));
         service.submit(mediaId);
@@ -284,7 +284,7 @@ class RecipeVideoExtractionChargeTest {
     }
 
     @Test
-    void freshJobsAreNotSwept() {
+    void failStaleJobs_freshJob_shouldStayPending() {
         jobs.runImmediately = false;
         service.submit(mediaId);
 
@@ -295,7 +295,7 @@ class RecipeVideoExtractionChargeTest {
     }
 
     @Test
-    void lateWorkerDoesNotSaveRecipeAfterJobWasSwept() {
+    void failStaleJobs_lateWorkerAfterSweep_shouldNotSaveRecipe() {
         jobs.runImmediately = false;
         when(geminiClient.extractRecipe(any(), any(), any())).thenReturn(recipe(true));
         when(persister.save(any(), any(), any())).thenReturn(UUID.randomUUID());

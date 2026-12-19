@@ -34,7 +34,7 @@ class RecipePdfRendererTest {
             Clock.fixed(Instant.parse("2026-12-02T03:00:00Z"), ZoneOffset.UTC));
 
     @Test
-    void rendersVietnameseRecipeWithImages() throws IOException {
+    void render_vietnameseRecipeWithImages_shouldProducePdf() throws IOException {
         RecipePdfModel model = RecipePdfDataLoader.toModel(RecipePdfTestData.recipe(RecipeStatus.PUBLISHED));
         Map<String, String> dataUris = new HashMap<>();
         dataUris.put(model.coverImage(), dataUri(new Color(0xF5, 0x9E, 0x0B), RecipePdfImageLoader.COVER_WIDTH));
@@ -58,7 +58,7 @@ class RecipePdfRendererTest {
     }
 
     @Test
-    void rendersRecipeWithoutOptionalData() throws IOException {
+    void render_recipeWithoutOptionalData_shouldProducePdf() throws IOException {
         RecipePdfModel model = new RecipePdfModel("Công thức trống", null, null, null, null,
                 java.util.List.of(), java.util.List.of(), java.util.List.of(), java.util.List.of());
 
@@ -74,7 +74,7 @@ class RecipePdfRendererTest {
     }
 
     @Test
-    void escapesUserContentInHtml() {
+    void renderHtml_userContentWithHtml_shouldEscapeIt() {
         RecipePdfModel model = new RecipePdfModel("<script>alert(1)</script> & co", null, null, null, null,
                 java.util.List.of(), java.util.List.of(), java.util.List.of(), java.util.List.of());
 

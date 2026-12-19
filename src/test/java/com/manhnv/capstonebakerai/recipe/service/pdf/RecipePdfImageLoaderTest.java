@@ -26,7 +26,7 @@ import static org.mockito.Mockito.when;
 class RecipePdfImageLoaderTest {
 
     @Test
-    void cropsToFourByThreeAndLimitsWidth() {
+    void cropAndScale_portraitImage_shouldCropToFourByThreeAndLimitWidth() {
         BufferedImage portrait = new BufferedImage(1000, 2000, BufferedImage.TYPE_INT_ARGB);
 
         BufferedImage result = RecipePdfImageLoader.cropAndScale(portrait, 480);
@@ -36,7 +36,7 @@ class RecipePdfImageLoaderTest {
     }
 
     @Test
-    void doesNotUpscaleSmallImages() {
+    void cropAndScale_smallImage_shouldNotUpscale() {
         BufferedImage small = new BufferedImage(200, 100, BufferedImage.TYPE_INT_RGB);
 
         BufferedImage result = RecipePdfImageLoader.cropAndScale(small, 720);
@@ -46,7 +46,7 @@ class RecipePdfImageLoaderTest {
     }
 
     @Test
-    void loadsOnlyPublicStorageImagesAndSkipsBrokenOnes() throws IOException {
+    void load_mixedUrls_shouldLoadOnlyPublicStorageImagesAndSkipBrokenOnes() throws IOException {
         R2StorageService storage = mock(R2StorageService.class);
         when(storage.publicObjectKey("https://cdn.test/a.png")).thenReturn(Optional.of("a.png"));
         when(storage.publicObjectKey("https://cdn.test/broken.png")).thenReturn(Optional.of("broken.png"));

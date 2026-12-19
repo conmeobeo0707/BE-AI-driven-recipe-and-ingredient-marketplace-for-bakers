@@ -201,16 +201,18 @@ class RecipeExcelImportUnitTest {
         return workbook;
     }
 
+    // UTCID01
     @Test
-    void ImportRecipesFromExcel_UTCID01() throws IOException {
+    void importRecipesFromExcel_dryRun_shouldCountRecipesWithoutSaving() throws IOException {
         ImportResultResponse result = importService.importRecipes(xlsx(twoRecipes()), true);
         assertThat(result.dryRun()).isTrue();
         assertThat(result.importedCount()).isEqualTo(2);
         verify(recipeService, never()).create(any());
     }
 
+    // UTCID02
     @Test
-    void ImportRecipesFromExcel_UTCID02() throws IOException {
+    void importRecipesFromExcel_twoValidRecipes_shouldSaveBothAsDraft() throws IOException {
         ImportResultResponse result = importService.importRecipes(xlsx(twoRecipes()), false);
         assertThat(result.dryRun()).isFalse();
         assertThat(result.importedCount()).isEqualTo(2);
@@ -219,8 +221,9 @@ class RecipeExcelImportUnitTest {
         assertThat(requests.getAllValues()).allSatisfy(r -> assertThat(r.getRecipeStatus()).isEqualTo(RecipeStatus.DRAFT));
     }
 
+    // UTCID03
     @Test
-    void ImportRecipesFromExcel_UTCID03() throws IOException {
+    void importRecipesFromExcel_oneValidRecipe_shouldSaveIt() throws IOException {
         XSSFWorkbook workbook = new XSSFWorkbook();
         validSheet(workbook, "Flan", "Bánh flan");
         ImportResultResponse result = importService.importRecipes(xlsx(workbook), false);
@@ -228,8 +231,9 @@ class RecipeExcelImportUnitTest {
         verify(recipeService).create(any());
     }
 
+    // UTCID04
     @Test
-    void ImportRecipesFromExcel_UTCID04() throws IOException {
+    void importRecipesFromExcel_fileOfExactlyMaxSize_shouldBeAccepted() throws IOException {
         XSSFWorkbook workbook = new XSSFWorkbook();
         validSheet(workbook, "Flan", "Bánh flan");
         ImportResultResponse result = importService.importRecipes(sized(workbook, ExcelImportLimits.MAX_FILE_SIZE_BYTES), true);
@@ -237,16 +241,18 @@ class RecipeExcelImportUnitTest {
         verify(recipeService, never()).create(any());
     }
 
+    // UTCID05
     @Test
-    void ImportRecipesFromExcel_UTCID05() {
+    void importRecipesFromExcel_emptyOrNullFile_shouldThrowFileRequired() {
         assertThat(messages(() -> importService.importRecipes(new MockMultipartFile("file", "recipes.xlsx", null, new byte[0]), false)))
                 .containsExactly("File rỗng hoặc chưa được chọn");
         assertThat(messages(() -> importService.importRecipes(null, false))).containsExactly("File rỗng hoặc chưa được chọn");
         verify(recipeService, never()).create(any());
     }
 
+    // UTCID06
     @Test
-    void ImportRecipesFromExcel_UTCID06() throws IOException {
+    void importRecipesFromExcel_xlsFile_shouldThrowOnlyXlsxSupported() throws IOException {
         XSSFWorkbook workbook = new XSSFWorkbook();
         validSheet(workbook, "Flan", "Bánh flan");
         MultipartFile file = new MockMultipartFile("file", "recipes.xls", null, bytes(workbook));
@@ -254,8 +260,9 @@ class RecipeExcelImportUnitTest {
         verify(recipeService, never()).create(any());
     }
 
+    // UTCID07
     @Test
-    void ImportRecipesFromExcel_UTCID07() throws IOException {
+    void importRecipesFromExcel_fileOverMaxSize_shouldThrowFileTooLarge() throws IOException {
         XSSFWorkbook workbook = new XSSFWorkbook();
         validSheet(workbook, "Flan", "Bánh flan");
         MultipartFile file = sized(workbook, ExcelImportLimits.MAX_FILE_SIZE_BYTES + 1);
@@ -263,16 +270,18 @@ class RecipeExcelImportUnitTest {
         verify(recipeService, never()).create(any());
     }
 
+    // UTCID08
     @Test
-    void ImportRecipesFromExcel_UTCID08() {
+    void importRecipesFromExcel_notAnExcelFile_shouldThrowInvalidFormat() {
         MultipartFile file = new MockMultipartFile("file", "recipes.xlsx", null, "not an excel file".getBytes());
         assertThat(messages(() -> importService.importRecipes(file, false)))
                 .containsExactly("File không đúng định dạng Excel (.xlsx) hoặc đã bị hỏng");
         verify(recipeService, never()).create(any());
     }
 
+    // UTCID09
     @Test
-    void ImportRecipesFromExcel_UTCID09() throws IOException {
+    void importRecipesFromExcel_missingTitleAndUnknownCategory_shouldReportBothErrors() throws IOException {
         XSSFWorkbook workbook = new XSSFWorkbook();
         recipeSheet(workbook, "Loi", null, "Pizza", "EASY", 4, VALID_STEPS);
         MultipartFile file = xlsx(workbook);
@@ -281,8 +290,9 @@ class RecipeExcelImportUnitTest {
         verify(recipeService, never()).create(any());
     }
 
+    // UTCID10
     @Test
-    void ImportRecipesFromExcel_UTCID10() throws IOException {
+    void importRecipesFromExcel_sameTitleOnTwoSheets_shouldThrowDuplicateTitle() throws IOException {
         XSSFWorkbook workbook = new XSSFWorkbook();
         validSheet(workbook, "Flan1", "Bánh flan");
         validSheet(workbook, "Flan2", "Bánh flan");
@@ -292,8 +302,9 @@ class RecipeExcelImportUnitTest {
         verify(recipeService, never()).create(any());
     }
 
+    // UTCID11
     @Test
-    void ImportRecipesFromExcel_UTCID11() throws IOException {
+    void importRecipesFromExcel_saveFailsMidway_shouldThrowSaveError() throws IOException {
         org.mockito.Mockito.doAnswer(inv -> RecipeResponse.builder().title("ok").build())
                 .doThrow(new DataAccessResourceFailureException("db down"))
                 .when(recipeService).create(any());
@@ -302,8 +313,9 @@ class RecipeExcelImportUnitTest {
                 .containsExactly("Không lưu được công thức: lỗi dữ liệu khi lưu, hãy thử lại");
     }
 
+    // UTCID12
     @Test
-    void ImportRecipesFromExcel_UTCID12() throws IOException {
+    void importRecipesFromExcel_titleOfExistingOwnRecipe_shouldThrowTitleAlreadyOwned() throws IOException {
         when(recipeRepository.findTitlesByUserId(userId)).thenReturn(List.of(" bánh FLAN "));
         MultipartFile file = xlsx(twoRecipes());
         assertThat(messages(() -> importService.importRecipes(file, false))).containsExactly("Bạn đã có công thức tên 'Bánh flan'");
@@ -318,8 +330,9 @@ class RecipeExcelImportUnitTest {
         return result.errors().stream().map(ImportError::message).toList();
     }
 
+    // UTCID01
     @Test
-    void ParseRecipeWorkbook_UTCID01() {
+    void parseRecipeWorkbook_validSheetWithSystemSheets_shouldParseRecipeAndTimes() {
         XSSFWorkbook workbook = new XSSFWorkbook();
         systemSheets(workbook);
         validSheet(workbook, "Flan", "Bánh flan");
@@ -330,8 +343,9 @@ class RecipeExcelImportUnitTest {
         assertThat(result.recipes().get(0).cookTimeMinutes()).isEqualTo(20);
     }
 
+    // UTCID02
     @Test
-    void ParseRecipeWorkbook_UTCID02() {
+    void parseRecipeWorkbook_twoValidSheets_shouldParseBoth() {
         XSSFWorkbook workbook = new XSSFWorkbook();
         validSheet(workbook, "A", "Bánh A");
         validSheet(workbook, "B", "Bánh B");
@@ -340,8 +354,9 @@ class RecipeExcelImportUnitTest {
         assertThat(result.recipes()).hasSize(2);
     }
 
+    // UTCID03
     @Test
-    void ParseRecipeWorkbook_UTCID03() {
+    void parseRecipeWorkbook_fiftySheets_shouldParseAll() {
         XSSFWorkbook workbook = new XSSFWorkbook();
         for (int i = 1; i <= 50; i++) validSheet(workbook, "R" + i, "Bánh " + i);
         RecipeExcelParser.ParseResult result = parse(workbook);
@@ -349,8 +364,9 @@ class RecipeExcelImportUnitTest {
         assertThat(result.recipes()).hasSize(50);
     }
 
+    // UTCID04
     @Test
-    void ParseRecipeWorkbook_UTCID04() {
+    void parseRecipeWorkbook_ingredientAlias_shouldResolveToIngredient() {
         XSSFWorkbook workbook = new XSSFWorkbook();
         recipeSheet(workbook, "Flan", "Bánh flan", "Bánh ngọt", "EASY", 4,
                 List.<Object[]>of(row(1, "Trộn", 10, "PREPARATION", null, "flour", 200, "g")));
@@ -359,8 +375,9 @@ class RecipeExcelImportUnitTest {
         assertThat(result.recipes().get(0).ingredients().get(0).ingredient().getName()).isEqualTo("Bột mì");
     }
 
+    // UTCID05
     @Test
-    void ParseRecipeWorkbook_UTCID05() {
+    void parseRecipeWorkbook_onlySystemSheets_shouldReportNoRecipe() {
         XSSFWorkbook workbook = new XSSFWorkbook();
         systemSheets(workbook);
         RecipeExcelParser.ParseResult result = parse(workbook);
@@ -368,8 +385,9 @@ class RecipeExcelImportUnitTest {
         assertThat(errors(result)).containsExactly("File không có công thức nào để import");
     }
 
+    // UTCID06
     @Test
-    void ParseRecipeWorkbook_UTCID06() {
+    void parseRecipeWorkbook_fiftyOneSheets_shouldReportTooManyRecipes() {
         XSSFWorkbook workbook = new XSSFWorkbook();
         for (int i = 1; i <= 51; i++) validSheet(workbook, "R" + i, "Bánh " + i);
         RecipeExcelParser.ParseResult result = parse(workbook);
@@ -377,45 +395,51 @@ class RecipeExcelImportUnitTest {
         assertThat(errors(result)).containsExactly("File có 51 công thức, mỗi lần chỉ import tối đa 50 công thức");
     }
 
+    // UTCID07
     @Test
-    void ParseRecipeWorkbook_UTCID07() {
+    void parseRecipeWorkbook_unknownCategory_shouldReportCategoryNotFound() {
         XSSFWorkbook workbook = new XSSFWorkbook();
         recipeSheet(workbook, "Flan", "Bánh flan", "Pizza", "EASY", 4, VALID_STEPS);
         assertThat(errors(parse(workbook))).contains("Danh mục 'Pizza' không tồn tại trong hệ thống");
     }
 
+    // UTCID08
     @Test
-    void ParseRecipeWorkbook_UTCID08() {
+    void parseRecipeWorkbook_invalidDifficulty_shouldReportInvalidDifficulty() {
         XSSFWorkbook workbook = new XSSFWorkbook();
         recipeSheet(workbook, "Flan", "Bánh flan", "Bánh ngọt", "RẤT KHÓ", 4, VALID_STEPS);
         assertThat(errors(parse(workbook))).anyMatch(m -> m.startsWith("Độ khó 'RẤT KHÓ' không hợp lệ"));
     }
 
+    // UTCID09
     @Test
-    void ParseRecipeWorkbook_UTCID09() {
+    void parseRecipeWorkbook_zeroServings_shouldReportInvalidServings() {
         XSSFWorkbook workbook = new XSSFWorkbook();
         recipeSheet(workbook, "Flan", "Bánh flan", "Bánh ngọt", "EASY", 0, VALID_STEPS);
         assertThat(errors(parse(workbook))).contains("Khẩu phần phải là số nguyên lớn hơn 0");
     }
 
+    // UTCID10
     @Test
-    void ParseRecipeWorkbook_UTCID10() {
+    void parseRecipeWorkbook_gapInStepNumbers_shouldReportNotContinuous() {
         XSSFWorkbook workbook = new XSSFWorkbook();
         recipeSheet(workbook, "Flan", "Bánh flan", "Bánh ngọt", "EASY", 4, List.of(
                 row(1, "Trộn", 10, "PREPARATION"), row(3, "Nướng", 20, "COOKING")));
         assertThat(errors(parse(workbook))).anyMatch(m -> m.startsWith("Số bước phải liên tục và tăng dần từ 1"));
     }
 
+    // UTCID11
     @Test
-    void ParseRecipeWorkbook_UTCID11() {
+    void parseRecipeWorkbook_unknownIngredient_shouldReportIngredientNotFound() {
         XSSFWorkbook workbook = new XSSFWorkbook();
         recipeSheet(workbook, "Flan", "Bánh flan", "Bánh ngọt", "EASY", 4, List.<Object[]>of(
                 row(1, "Trộn", 10, "PREPARATION", null, "Phô mai", 100, "g")));
         assertThat(errors(parse(workbook))).contains("Nguyên liệu 'Phô mai' không tồn tại trong hệ thống");
     }
 
+    // UTCID12
     @Test
-    void ParseRecipeWorkbook_UTCID12() {
+    void parseRecipeWorkbook_gramAndKilogramOfOneIngredient_shouldConvertToGram() {
         // 200 g and 0.3 kg of one ingredient: the recipe line takes the smaller unit (g) and the steps follow it.
         XSSFWorkbook workbook = new XSSFWorkbook();
         recipeSheet(workbook, "Flan", "Bánh flan", "Bánh ngọt", "EASY", 4, List.of(
@@ -430,8 +454,9 @@ class RecipeExcelImportUnitTest {
         assertThat(recipe.steps().get(1).ingredients().get(0).unit()).isSameAs(gram);
     }
 
+    // UTCID13
     @Test
-    void ParseRecipeWorkbook_UTCID13() {
+    void parseRecipeWorkbook_sameUnitEverywhere_shouldKeepThatUnit() {
         // The same unit everywhere is kept as it is, even a large one.
         XSSFWorkbook workbook = new XSSFWorkbook();
         recipeSheet(workbook, "Flan", "Bánh flan", "Bánh ngọt", "EASY", 4, List.of(
@@ -443,8 +468,9 @@ class RecipeExcelImportUnitTest {
         assertThat(result.recipes().get(0).ingredients().get(0).unit()).isSameAs(kilogram);
     }
 
+    // UTCID14
     @Test
-    void ParseRecipeWorkbook_UTCID14() {
+    void parseRecipeWorkbook_unitsThatCannotConvert_shouldReportIncompatibleUnits() {
         // g and ml cannot be added up.
         XSSFWorkbook workbook = new XSSFWorkbook();
         recipeSheet(workbook, "Flan", "Bánh flan", "Bánh ngọt", "EASY", 4, List.of(
@@ -483,8 +509,9 @@ class RecipeExcelImportUnitTest {
         return r == null || r.getCell(column) == null ? null : r.getCell(column).toString();
     }
 
+    // UTCID01
     @Test
-    void BuildRecipeExcelTemplate_UTCID01() throws IOException {
+    void buildRecipeExcelTemplate_always_shouldHaveGuideTemplateAndHiddenMasterData() throws IOException {
         when(categoryRepository.findAllByOrderByNameAscIdAsc()).thenReturn(List.of(cake));
         try (XSSFWorkbook workbook = open(templateService.buildTemplate())) {
             assertThat(workbook.getNumberOfSheets()).isEqualTo(3);
@@ -497,8 +524,9 @@ class RecipeExcelImportUnitTest {
         }
     }
 
+    // UTCID02
     @Test
-    void BuildRecipeExcelTemplate_UTCID02() throws IOException {
+    void buildRecipeExcelTemplate_masterData_shouldListPublishedCatalogItems() throws IOException {
         when(categoryRepository.findAllByOrderByNameAscIdAsc()).thenReturn(List.of(cake));
         try (XSSFWorkbook workbook = open(templateService.buildTemplate())) {
             assertThat(masterColumn(workbook, 0)).containsExactly("Bánh ngọt");
@@ -513,8 +541,9 @@ class RecipeExcelImportUnitTest {
         verify(unitRepository).findAllByStatusOrderByNameAscIdAsc(CatalogStatus.PUBLISHED);
     }
 
+    // UTCID03
     @Test
-    void BuildRecipeExcelTemplate_UTCID03() throws IOException {
+    void buildRecipeExcelTemplate_catalogItems_shouldPrefillSampleRows() throws IOException {
         when(categoryRepository.findAllByOrderByNameAscIdAsc()).thenReturn(List.of(cake));
         when(ingredientRepository.findAllByStatusOrderByNameAscIdAsc(CatalogStatus.PUBLISHED)).thenReturn(List.of(flour, sugar));
         when(toolRepository.findAllByStatusOrderByNameAscIdAsc(CatalogStatus.PUBLISHED)).thenReturn(List.of(bowl, oven));
@@ -528,8 +557,9 @@ class RecipeExcelImportUnitTest {
         }
     }
 
+    // UTCID04
     @Test
-    void BuildRecipeExcelTemplate_UTCID04() throws IOException {
+    void buildRecipeExcelTemplate_emptyCatalog_shouldLeaveSampleCellsEmpty() throws IOException {
         when(categoryRepository.findAllByOrderByNameAscIdAsc()).thenReturn(List.of());
         when(ingredientRepository.findAllByStatusOrderByNameAscIdAsc(CatalogStatus.PUBLISHED)).thenReturn(List.of());
         when(toolRepository.findAllByStatusOrderByNameAscIdAsc(CatalogStatus.PUBLISHED)).thenReturn(List.of());
@@ -546,8 +576,9 @@ class RecipeExcelImportUnitTest {
         }
     }
 
+    // UTCID05
     @Test
-    void BuildRecipeExcelTemplate_UTCID05() throws IOException {
+    void buildRecipeExcelTemplate_guideSheet_shouldListNumberedInstructions() throws IOException {
         when(categoryRepository.findAllByOrderByNameAscIdAsc()).thenReturn(List.of(cake));
         try (XSSFWorkbook workbook = open(templateService.buildTemplate())) {
             Sheet guide = workbook.getSheet(RecipeSheetLayout.SHEET_GUIDE);

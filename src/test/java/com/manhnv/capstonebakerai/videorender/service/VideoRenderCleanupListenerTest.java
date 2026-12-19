@@ -12,7 +12,7 @@ import static org.mockito.Mockito.verify;
 class VideoRenderCleanupListenerTest {
 
     @Test
-    void OnRecipeDeleting_DeletesRendersOfThatRecipe() {
+    void onRecipeDeleting_recipeDeletingEvent_shouldDeleteItsRenders() {
         RecipeVideoRenderRepository repository = mock(RecipeVideoRenderRepository.class);
         UUID recipeId = UUID.randomUUID();
 

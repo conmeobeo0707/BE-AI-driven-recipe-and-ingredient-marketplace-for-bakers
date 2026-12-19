@@ -238,6 +238,9 @@ public class SecurityConfig {
                                 HttpMethod.DELETE, "/api/v1/recipes/{recipeId}/videos/render"
                         ).hasAnyRole("ADMIN", "MANAGER", "BAKER_STAFF")
                         .requestMatchers(
+                                HttpMethod.GET, "/api/v1/recipes/{recipeId}/videos/render"
+                        ).hasAnyRole("ADMIN", "MANAGER", "BAKER_STAFF")
+                        .requestMatchers(
                                 HttpMethod.GET, "/api/v1/recipes/{recipeId}/export-pdf"
                         ).authenticated()
                         .requestMatchers(

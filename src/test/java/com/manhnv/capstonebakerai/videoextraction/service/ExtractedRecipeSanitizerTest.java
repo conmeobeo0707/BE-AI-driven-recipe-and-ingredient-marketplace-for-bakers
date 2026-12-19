@@ -22,7 +22,7 @@ class ExtractedRecipeSanitizerTest {
     private final ExtractedRecipeSanitizer sanitizer = new ExtractedRecipeSanitizer();
 
     @Test
-    void notRecipeKeepsEveryFieldNullOrEmpty() {
+    void sanitize_notRecipe_shouldKeepEveryFieldNullOrEmpty() {
         RawExtractedRecipe raw = recipe(false, 1, 2, null, List.of(), List.of());
 
         ExtractedRecipe result = sanitizer.sanitize(raw);
@@ -35,7 +35,7 @@ class ExtractedRecipeSanitizerTest {
     }
 
     @Test
-    void stepsReferenceOnlyKnownKeysAndAreRenumbered() {
+    void sanitize_steps_shouldReferenceOnlyKnownKeysAndBeRenumbered() {
         RawExtractedRecipe raw = new RawExtractedRecipe(true, " Bánh mì ", "  Bánh mì chảo ", "Ngon", "medium",
                 null, null, null, null, null, null, 0,
                 List.of(new Tool("t1", "Chảo", BigDecimal.ONE, " chống dính ", null, null, null, null), new Tool("t1", "Tô", null, null, null, null, null, null),
@@ -78,7 +78,7 @@ class ExtractedRecipeSanitizerTest {
     }
 
     @Test
-    void missingTotalsAreFilledFromStepsWithoutDiscrepancy() {
+    void sanitize_missingTotals_shouldBeFilledFromStepsWithoutDiscrepancy() {
         RawExtractedRecipe raw = recipe(true, null, null, null,
                 List.of(ingredient("i1", null, null)),
                 List.of(step(1, 10, "STATED", "PREPARATION", stated("i1", "100")),
@@ -93,7 +93,7 @@ class ExtractedRecipeSanitizerTest {
     }
 
     @Test
-    void stepsAboveTotalRaiseTotalAndBlameVideoWhenEverythingIsStated() {
+    void sanitize_stepsAboveStatedTotal_shouldRaiseTotalAndBlameVideo() {
         RawExtractedRecipe raw = recipe(true, null, null, null,
                 List.of(new Ingredient("i1", "Bột mì", "g", new BigDecimal("200"), "STATED", "00:30 - 200g bột", null, null, null)),
                 List.of(step(1, 10, "STATED", "PREPARATION",
@@ -116,7 +116,7 @@ class ExtractedRecipeSanitizerTest {
     }
 
     @Test
-    void totalAboveStepsIsKeptAndBlamesAiWhenAnyNumberIsEstimated() {
+    void sanitize_totalAboveEstimatedSteps_shouldKeepTotalAndBlameAi() {
         RawExtractedRecipe raw = recipe(true, null, null, null,
                 List.of(ingredient("i1", "200", "STATED")),
                 List.of(step(1, 10, "STATED", "PREPARATION", stated("i1", "100")),
@@ -133,7 +133,7 @@ class ExtractedRecipeSanitizerTest {
     }
 
     @Test
-    void exactMatchIsNotReportedEvenWithDifferentScale() {
+    void sanitize_exactMatchWithDifferentScale_shouldNotReportDiscrepancy() {
         RawExtractedRecipe raw = recipe(true, 15, null, 15,
                 List.of(ingredient("i1", "150.00", "STATED")),
                 List.of(step(1, 10, "STATED", "PREPARATION", stated("i1", "100")),
@@ -143,7 +143,7 @@ class ExtractedRecipeSanitizerTest {
     }
 
     @Test
-    void ingredientUsedInOneStepWithoutQuantityMeansWholeAmount() {
+    void sanitize_ingredientInOneStepWithoutQuantity_shouldUseWholeAmount() {
         RawExtractedRecipe raw = recipe(true, null, null, null,
                 List.of(ingredient("i1", "200", "STATED")),
                 List.of(step(1, 10, "STATED", "PREPARATION", new IngredientRef("i1", null, null, null))));
@@ -155,7 +155,7 @@ class ExtractedRecipeSanitizerTest {
     }
 
     @Test
-    void ingredientSplitAcrossStepsWithMissingQuantityIsMissingData() {
+    void sanitize_ingredientSplitWithMissingQuantity_shouldReportMissingData() {
         RawExtractedRecipe raw = recipe(true, null, null, null,
                 List.of(ingredient("i1", "100", "STATED")),
                 List.of(step(1, 10, "STATED", "PREPARATION", stated("i1", "150")),
@@ -173,7 +173,7 @@ class ExtractedRecipeSanitizerTest {
     }
 
     @Test
-    void statedTimesAreComparedExactlyAndSavedFromSteps() {
+    void sanitize_statedTimes_shouldBeComparedExactlyAndSavedFromSteps() {
         RawExtractedRecipe raw = new RawExtractedRecipe(true, null, "Món", null, null,
                 20, "00:10 - chuẩn bị 20 phút", 30, null, 90, "00:05 - tổng 1 tiếng rưỡi", null,
                 List.of(), List.of(),
@@ -199,7 +199,7 @@ class ExtractedRecipeSanitizerTest {
     }
 
     @Test
-    void missingStepDurationSkipsComparisonOfThatTypeOnly() {
+    void sanitize_missingStepDuration_shouldSkipComparisonOfThatTypeOnly() {
         RawExtractedRecipe raw = recipe(true, 99, 15, 99,
                 List.of(), List.of(step(1, null, null, "PREPARATION"), step(2, 20, "STATED", "COOKING")));
 
@@ -213,7 +213,7 @@ class ExtractedRecipeSanitizerTest {
     }
 
     @Test
-    void statedTimeWithoutStepsOfThatTypeBlamesAi() {
+    void sanitize_statedTimeWithoutStepsOfThatType_shouldBlameAi() {
         RawExtractedRecipe raw = recipe(true, 15, null, null, List.of(), List.of(step(1, 20, "STATED", "COOKING")));
 
         ExtractedRecipe result = sanitizer.sanitize(raw);
@@ -227,7 +227,7 @@ class ExtractedRecipeSanitizerTest {
     }
 
     @Test
-    void withoutStepsStatedTimesAreUsed() {
+    void sanitize_noSteps_shouldUseStatedTimes() {
         RawExtractedRecipe raw = recipe(true, 15, 30, null, List.of(), List.of());
 
         ExtractedRecipe result = sanitizer.sanitize(raw);

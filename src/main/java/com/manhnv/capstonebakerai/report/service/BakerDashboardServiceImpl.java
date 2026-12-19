@@ -9,13 +9,16 @@ import com.manhnv.capstonebakerai.report.dto.response.ContentGapResponse;
 import com.manhnv.capstonebakerai.report.dto.response.RatingSummaryResponse;
 import com.manhnv.capstonebakerai.report.dto.response.RecipeEngagementResponse;
 import com.manhnv.capstonebakerai.report.dto.response.RecipePerformanceResponse;
+import com.manhnv.capstonebakerai.report.dto.response.VideoCostResponse;
 import com.manhnv.capstonebakerai.report.enums.BakerTodoKey;
 import com.manhnv.capstonebakerai.report.enums.DashboardScope;
 import com.manhnv.capstonebakerai.report.repository.BakerDashboardRepository;
 import com.manhnv.capstonebakerai.report.repository.BakerDashboardRepository.DailyEngagement;
+import com.manhnv.capstonebakerai.report.repository.BakerDashboardRepository.DailyVideoCost;
 import com.manhnv.capstonebakerai.report.repository.BakerDashboardRepository.LevelTotal;
 import com.manhnv.capstonebakerai.report.repository.BakerDashboardRepository.ScoreTotal;
 import com.manhnv.capstonebakerai.report.repository.BakerDashboardRepository.TodoCounts;
+import com.manhnv.capstonebakerai.report.repository.BakerDashboardRepository.VideoCostSums;
 import com.manhnv.capstonebakerai.report.support.Percentages;
 import com.manhnv.capstonebakerai.report.support.VnDateRange;
 import lombok.RequiredArgsConstructor;
@@ -134,6 +137,54 @@ public class BakerDashboardServiceImpl implements BakerDashboardService {
                         Stream.concat(Arrays.stream(SkillLevel.values()).map(Enum::name), Stream.of(UNKNOWN_LEVEL))),
                 countEveryLevel(repository.countRecipesByDifficulty(),
                         Arrays.stream(DifficultyEnum.values()).map(Enum::name)));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public VideoCostResponse getVideoCosts(UUID currentUserId, DashboardScope scope,
+                                           LocalDate from, LocalDate to, int limit) {
+        VnDateRange range = VnDateRange.ofSeries(from, to);
+        boolean all = scope == DashboardScope.ALL;
+        List<DailyVideoCost> daily = repository.findDailyVideoCost(
+                currentUserId, all, range.startInstant(), range.endInstant());
+        Map<LocalDate, DailyVideoCost> byDay = daily.stream()
+                .collect(Collectors.toMap(DailyVideoCost::getCostDate, Function.identity()));
+
+        BigDecimal credits = sum(daily, VideoCostSums::getCredits);
+        BigDecimal libraryCredits = sum(daily, VideoCostSums::getLibraryCredits);
+        long videos = repository.countVideosWithCost(currentUserId, all, range.startInstant(), range.endInstant());
+        return new VideoCostResponse(range.from(), range.to(),
+                new VideoCostResponse.Totals(
+                        credits,
+                        sum(daily, VideoCostSums::getClipCredits),
+                        sum(daily, VideoCostSums::getVoiceCredits),
+                        sum(daily, VideoCostSums::getRenderCredits),
+                        libraryCredits, videos,
+                        videos == 0 ? null : credits.subtract(libraryCredits)
+                                .divide(BigDecimal.valueOf(videos), 2, RoundingMode.HALF_UP),
+                        daily.stream().mapToLong(VideoCostSums::getNewClips).sum(),
+                        daily.stream().mapToLong(VideoCostSums::getReusedClips).sum(),
+                        daily.stream().mapToLong(VideoCostSums::getUnknownItems).sum()),
+                range.days()
+                        .map(day -> {
+                            DailyVideoCost row = byDay.get(day);
+                            return row == null
+                                    ? new VideoCostResponse.Point(day, BigDecimal.ZERO, BigDecimal.ZERO,
+                                    BigDecimal.ZERO, BigDecimal.ZERO)
+                                    : new VideoCostResponse.Point(day, row.getCredits(), row.getClipCredits(),
+                                    row.getVoiceCredits(), row.getRenderCredits());
+                        })
+                        .toList(),
+                repository.findVideoCosts(currentUserId, all, range.startInstant(), range.endInstant(), limit).stream()
+                        .map(row -> new VideoCostResponse.Video(row.getRenderId(), row.getRecipeId(),
+                                row.getRecipeTitle(), row.getCreatedBy(), row.getStatus(), row.getFirstCostAt(),
+                                row.getCredits(), row.getClipCredits(), row.getVoiceCredits(), row.getRenderCredits(),
+                                row.getNewClips(), row.getReusedClips(), row.getUnknownItems()))
+                        .toList());
+    }
+
+    private static BigDecimal sum(List<DailyVideoCost> rows, Function<VideoCostSums, BigDecimal> amount) {
+        return rows.stream().map(amount).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     private static List<ContentGapResponse.KeyCount> countEveryLevel(List<LevelTotal> rows, Stream<String> levels) {

@@ -5,6 +5,7 @@ import com.manhnv.capstonebakerai.report.dto.response.ContentGapResponse;
 import com.manhnv.capstonebakerai.report.dto.response.RatingSummaryResponse;
 import com.manhnv.capstonebakerai.report.dto.response.RecipeEngagementResponse;
 import com.manhnv.capstonebakerai.report.dto.response.RecipePerformanceResponse;
+import com.manhnv.capstonebakerai.report.dto.response.VideoCostResponse;
 import com.manhnv.capstonebakerai.report.enums.DashboardScope;
 
 import java.time.LocalDate;
@@ -21,4 +22,6 @@ public interface BakerDashboardService {
     RatingSummaryResponse getRatingSummary(UUID currentUserId, DashboardScope scope);
 
     ContentGapResponse getContentGap();
+
+    VideoCostResponse getVideoCosts(UUID currentUserId, DashboardScope scope, LocalDate from, LocalDate to, int limit);
 }

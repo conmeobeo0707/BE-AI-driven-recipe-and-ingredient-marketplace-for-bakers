@@ -4,7 +4,6 @@ import com.manhnv.capstonebakerai.videoextraction.config.RecipeVideoExtractionPr
 import com.manhnv.capstonebakerai.videoextraction.dto.RecipeSourceStatsResponse;
 import com.manhnv.capstonebakerai.videoextraction.enums.InfoSource;
 import com.manhnv.capstonebakerai.videoextraction.enums.SourceStatsLeaf;
-import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -52,9 +51,9 @@ class SourceStatsCalculatorTest {
         node.children().forEach(SourceStatsCalculatorTest::assertAddsUpTo100Everywhere);
     }
 
+    // UTCID01
     @Test
-    @DisplayName("LeafIsTheShareOfEachSourceAmongItsSlots")
-    void CalculateRecipeSourceStats_UTCID01() {
+    void calculateRecipeSourceStats_leaf_shouldBeShareOfEachSourceAmongItsSlots() {
         SourceTally.Builder tally = tally();
         add(tally, SourceStatsLeaf.INGREDIENT_QUANTITY, InfoSource.STATED, 3);
         add(tally, SourceStatsLeaf.INGREDIENT_QUANTITY, InfoSource.DERIVED, 1);
@@ -66,9 +65,9 @@ class SourceStatsCalculatorTest {
         assertThat(values(quantity)).containsExactly(pct("75.0"), pct("0.0"), pct("25.0"), pct("0.0"));
     }
 
+    // UTCID02
     @Test
-    @DisplayName("EmptyLeafAndEmptyBranchGiveTheirBudgetToSiblings")
-    void CalculateRecipeSourceStats_UTCID02() {
+    void calculateRecipeSourceStats_emptyLeafOrBranch_shouldGiveBudgetToSiblings() {
         SourceTally.Builder tally = tally();
         tally.add(SourceStatsLeaf.TITLE, InfoSource.STATED);
         tally.add(SourceStatsLeaf.STEP_INSTRUCTION, InfoSource.ESTIMATED);
@@ -86,9 +85,9 @@ class SourceStatsCalculatorTest {
         assertThat(values(root)).containsExactly(pct("21.4"), pct("78.6"), pct("0.0"), pct("0.0"));
     }
 
+    // UTCID03
     @Test
-    @DisplayName("RoundingAlwaysAddsUpTo100")
-    void CalculateRecipeSourceStats_UTCID03() {
+    void calculateRecipeSourceStats_tiedRemainders_shouldAlwaysAddUpTo100() {
         SourceTally.Builder tally = tally();
         tally.add(SourceStatsLeaf.STEP_DURATION, InfoSource.STATED);
         tally.add(SourceStatsLeaf.STEP_DURATION, InfoSource.ESTIMATED);
@@ -106,9 +105,9 @@ class SourceStatsCalculatorTest {
         assertAddsUpTo100Everywhere(root);
     }
 
+    // UTCID04
     @Test
-    @DisplayName("MatchesHandCalculation")
-    void CalculateRecipeSourceStats_UTCID04() {
+    void calculateRecipeSourceStats_mixedSources_shouldMatchHandCalculation() {
         SourceTally.Builder tally = tally();
         tally.add(SourceStatsLeaf.TITLE, InfoSource.STATED);
         tally.add(SourceStatsLeaf.SERVINGS, InfoSource.MISSING);
@@ -142,9 +141,9 @@ class SourceStatsCalculatorTest {
         assertThat(child(root, "steps").formulaVersion()).isNull();
     }
 
+    // UTCID05
     @Test
-    @DisplayName("BudgetsComeFromConfiguration")
-    void CalculateRecipeSourceStats_UTCID05() {
+    void calculateRecipeSourceStats_configuredBudgets_shouldOverrideDefaults() {
         properties.setSourceBudget(Map.of(SourceStatsLeaf.TITLE, BigDecimal.ZERO, SourceStatsLeaf.SERVINGS, BigDecimal.ONE));
         SourceStatsCalculator configured = new SourceStatsCalculator(properties);
         SourceTally.Builder tally = tally();
@@ -158,9 +157,9 @@ class SourceStatsCalculatorTest {
         assertThat(recipeInfo.budget()).isEqualByComparingTo("9"); // 0 + 2 + 2 + 1 + 4
     }
 
+    // UTCID06
     @Test
-    @DisplayName("RejectsNegativeOrZeroBudgets")
-    void CalculateRecipeSourceStats_UTCID06() {
+    void calculateRecipeSourceStats_negativeOrZeroBudgets_shouldRejectConfiguration() {
         properties.setSourceBudget(Map.of(SourceStatsLeaf.TITLE, new BigDecimal("-1")));
         assertThatThrownBy(() -> new SourceStatsCalculator(properties)).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("TITLE");
@@ -174,7 +173,7 @@ class SourceStatsCalculatorTest {
     }
 
     @Test
-    void SurvivesTheJsonColumn() {
+    void sourceStatsJson_writeThenRead_shouldKeepStatsAndIgnoreInvalidJson() {
         SourceTally.Builder tally = tally();
         tally.add(SourceStatsLeaf.TITLE, InfoSource.STATED);
         tally.add(SourceStatsLeaf.STEP_DURATION, InfoSource.MISSING);
@@ -192,7 +191,7 @@ class SourceStatsCalculatorTest {
     }
 
     @Test
-    void LargestRemainderHandsOutMissingTenths() {
+    void roundTo100_missingTenths_shouldGoToLargestRemainders() {
         List<BigDecimal> rounded = new ArrayList<>(List.of(SourceStatsCalculator.roundTo100(
                 new double[]{100.0 / 7 * 2, 100.0 / 7 * 2, 100.0 / 7 * 2, 100.0 / 7})));
         // 28.571 × 3 + 14.286: floors 285 × 3 + 142 = 997; the 3 tenths go to the largest remainders:

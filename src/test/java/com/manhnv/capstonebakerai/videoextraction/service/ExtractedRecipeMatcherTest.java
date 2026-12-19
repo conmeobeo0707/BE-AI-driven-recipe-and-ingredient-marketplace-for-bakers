@@ -58,7 +58,7 @@ class ExtractedRecipeMatcherTest {
     }
 
     @Test
-    void matchesByNameAndAliasAndLeavesTheRestUnmatched() {
+    void match_namesAndAliases_shouldMatchKnownAndLeaveRestUnmatched() {
         when(categoryRepository.findAll()).thenReturn(List.of(cake));
 
         RecipeVideoExtractionResponse result = matcher.match(UUID.randomUUID(), recipe("cake"), true);
@@ -81,7 +81,7 @@ class ExtractedRecipeMatcherTest {
     }
 
     @Test
-    void unknownCategoryFallsBackToOtherAndCreatesItWhenAllowed() {
+    void match_unknownCategory_shouldFallBackToOtherAndCreateItWhenAllowed() {
         when(categoryRepository.findAll()).thenReturn(List.of(cake));
         RecipeCategory other = RecipeCategory.builder().id(UUID.randomUUID()).name("Khác").build();
         when(categoryRepository.save(any())).thenReturn(other);
@@ -95,7 +95,7 @@ class ExtractedRecipeMatcherTest {
     }
 
     @Test
-    void existingOtherCategoryIsReusedIgnoringCase() {
+    void match_existingOtherCategoryInAnyCase_shouldReuseIt() {
         RecipeCategory other = RecipeCategory.builder().id(UUID.randomUUID()).name("KHÁC").build();
         when(categoryRepository.findAll()).thenReturn(List.of(cake, other));
 

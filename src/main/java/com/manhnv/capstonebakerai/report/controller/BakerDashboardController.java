@@ -8,6 +8,7 @@ import com.manhnv.capstonebakerai.report.dto.response.ContentGapResponse;
 import com.manhnv.capstonebakerai.report.dto.response.RatingSummaryResponse;
 import com.manhnv.capstonebakerai.report.dto.response.RecipeEngagementResponse;
 import com.manhnv.capstonebakerai.report.dto.response.RecipePerformanceResponse;
+import com.manhnv.capstonebakerai.report.dto.response.VideoCostResponse;
 import com.manhnv.capstonebakerai.report.enums.DashboardScope;
 import com.manhnv.capstonebakerai.report.service.BakerDashboardService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -117,5 +118,29 @@ public class BakerDashboardController {
     )
     public ApiResponse<ContentGapResponse> getContentGap() {
         return ApiResponse.success(service.getContentGap());
+    }
+
+    @GetMapping("/video-costs")
+    @Operation(
+            summary = "Lấy chi phí tạo video AI",
+            description = """
+                    Credit Shotstack đã tốn cho video công thức, ước tính theo báo giá của Shotstack, có từ khi bật tính năng này. \
+                    from, to như API engagement. limit từ 1 đến 100, mặc định 20.
+                    scope = MINE (mặc định): video do người đang đăng nhập yêu cầu tạo. scope = ALL: mọi video.
+                    - totals: credits gồm clipCredits (clip AI mới), voiceCredits (giọng đọc), renderCredits (render). \
+                    libraryCredits: phần của clip làm cho thư viện chung, không thuộc video nào, đã nằm trong clipCredits, \
+                    chỉ có ở scope ALL. averageCredits: trung bình mỗi video, không tính libraryCredits; null khi chưa có video.
+                    - newClips, reusedClips: số clip phải tạo mới và số clip dùng lại miễn phí.
+                    - unknownItems: số khoản không lấy được giá, đang tính là 0 trong tổng.
+                    - points: đủ mọi ngày, ngày trống trả 0.
+                    - videos: tốn nhất trước. Video huỷ hoặc lỗi vẫn tính phần đã tạo. status null khi công thức đã bị xoá.
+                    """
+    )
+    public ApiResponse<VideoCostResponse> getVideoCosts(
+            @RequestParam(defaultValue = "MINE") DashboardScope scope,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(DashboardThresholds.VIDEO_COST_MAX_LIMIT) int limit) {
+        return ApiResponse.success(service.getVideoCosts(SecurityUtils.getCurrentUserId(), scope, from, to, limit));
     }
 }

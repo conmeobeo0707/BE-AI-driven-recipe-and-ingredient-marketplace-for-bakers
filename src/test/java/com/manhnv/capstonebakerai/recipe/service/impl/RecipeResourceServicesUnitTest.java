@@ -130,7 +130,7 @@ class RecipeResourceServicesUnitTest {
     }
 
     @Test
-    void ChildRows_PersonalRecipe_AreLocked() {
+    void recipeChildRows_personalRecipe_shouldThrowAccessDenied() {
         recipe.setRecipeStatus(RecipeStatus.PERSONAL);
         assertCode(() -> ingredientService.create(new RecipeIngredientRequest(recipe.getId(), flour.getId(),
                 BigDecimal.ONE, null, null)), RecipeErrorCode.RECIPE_ACCESS_DENIED);
@@ -145,7 +145,7 @@ class RecipeResourceServicesUnitTest {
     }
 
     @Test
-    void ReadChildRows_CustomerAndGuest_OnlyPublishedRecipes() {
+    void readRecipeChildRows_customerOrGuest_shouldSeeOnlyPublishedRecipes() {
         RecipeStepIngredient stepFlour = RecipeStepIngredient.builder().id(UUID.randomUUID()).recipeStep(step1)
                 .recipeIngredient(flourLink).quantity(BigDecimal.ONE).build();
         RecipeStepTool stepBowl = RecipeStepTool.builder().id(UUID.randomUUID()).recipeStep(step1)
@@ -179,7 +179,7 @@ class RecipeResourceServicesUnitTest {
     }
 
     @Test
-    void ReadChildRows_GetAll_FiltersByRole() {
+    void getAllRecipeChildRows_eachRole_shouldFilterByRecipeStatus() {
         when(recipeIngredientRepository.findAll()).thenReturn(List.of(flourLink, sugarLink));
         when(recipeIngredientRepository.findByRecipe_RecipeStatus(RecipeStatus.PUBLISHED)).thenReturn(List.of(flourLink));
         when(recipeToolRepository.findByRecipe_RecipeStatus(RecipeStatus.PUBLISHED)).thenReturn(List.of());
@@ -199,7 +199,7 @@ class RecipeResourceServicesUnitTest {
     }
 
     @Test
-    void ReadChildRows_Staff_SeeEveryStatus() {
+    void readRecipeChildRows_staff_shouldSeeEveryStatus() {
         for (String role : List.of("ROLE_ADMIN", "ROLE_MANAGER", "ROLE_BAKER_STAFF")) {
             TestAuth.login(UUID.randomUUID(), role);
             for (RecipeStatus status : RecipeStatus.values()) {
@@ -212,7 +212,7 @@ class RecipeResourceServicesUnitTest {
     }
 
     @Test
-    void ChildRows_ManagerOnPublishedRecipe_IsAllowed() {
+    void deleteRecipeIngredient_managerOnPublishedRecipe_shouldBeAllowed() {
         TestAuth.login(UUID.randomUUID(), "ROLE_MANAGER");
         recipe.setRecipeStatus(RecipeStatus.PUBLISHED);
         ingredientService.delete(sugarLink.getId());
@@ -246,21 +246,24 @@ class RecipeResourceServicesUnitTest {
                         .recipeStep(step1).recipeTool(bowlLink).quantity(new BigDecimal(q)).build()).toList());
     }
 
+    // UTCID01
     @Test
-    void GetRecipeIngredientById_UTCID01() {
+    void getRecipeIngredientById_existingRow_shouldReturnNameQuantityAndUnit() {
         RecipeIngredientResponse response = ingredientService.getById(flourLink.getId());
         assertThat(response.getIngredientName()).isEqualTo("Flour");
         assertThat(response.getQuantity()).isEqualByComparingTo("200");
         assertThat(response.getUnitName()).isEqualTo("g");
     }
 
+    // UTCID02
     @Test
-    void GetRecipeIngredientById_UTCID02() {
+    void getRecipeIngredientById_unknownId_shouldThrowNotFound() {
         assertThatThrownBy(() -> ingredientService.getById(UUID.randomUUID())).hasMessage("RecipeIngredient not found");
     }
 
+    // UTCID01
     @Test
-    void CreateRecipeIngredient_UTCID01() {
+    void createRecipeIngredient_withUnitAndNote_shouldCreateRow() {
         RecipeIngredientResponse response = ingredientService.create(new RecipeIngredientRequest(recipe.getId(), flour.getId(),
                 new BigDecimal("200"), gram.getId(), "rây trước"));
         assertThat(response.getUnitName()).isEqualTo("g");
@@ -268,70 +271,79 @@ class RecipeResourceServicesUnitTest {
         assertThat(response.getNote()).isEqualTo("rây trước");
     }
 
+    // UTCID02
     @Test
-    void CreateRecipeIngredient_UTCID02() {
+    void createRecipeIngredient_withoutNote_shouldCreateRow() {
         RecipeIngredientResponse response = ingredientService.create(new RecipeIngredientRequest(recipe.getId(), flour.getId(),
                 new BigDecimal("200"), gram.getId(), null));
         assertThat(response.getUnitName()).isEqualTo("g");
         assertThat(response.getIngredientName()).isEqualTo("Flour");
     }
 
+    // UTCID03
     @Test
-    void CreateRecipeIngredient_UTCID03() {
+    void createRecipeIngredient_withoutUnit_shouldCreateRowWithoutUnit() {
         RecipeIngredientResponse response = ingredientService.create(new RecipeIngredientRequest(recipe.getId(), flour.getId(),
                 new BigDecimal("200"), null, null));
         assertThat(response.getUnitId()).isNull();
         assertThat(response.getUnitName()).isNull();
     }
 
+    // UTCID09
     @Test
-    void CreateRecipeIngredient_UTCID09() {
+    void createRecipeIngredient_unpublishedIngredient_shouldThrowNotPublished() {
         flour.setStatus(CatalogStatus.AI_GENERATED);
         assertCode(() -> ingredientService.create(new RecipeIngredientRequest(recipe.getId(), flour.getId(),
                 new BigDecimal("200"), gram.getId(), null)), RecipeCatalogErrorCode.NOT_PUBLISHED);
         verify(recipeIngredientRepository, never()).save(any());
     }
 
+    // UTCID10
     @Test
-    void CreateRecipeIngredient_UTCID10() {
+    void createRecipeIngredient_unpublishedUnit_shouldThrowNotPublished() {
         gram.setStatus(CatalogStatus.AI_GENERATED);
         assertCode(() -> ingredientService.create(new RecipeIngredientRequest(recipe.getId(), flour.getId(),
                 new BigDecimal("200"), gram.getId(), null)), RecipeCatalogErrorCode.NOT_PUBLISHED);
         verify(recipeIngredientRepository, never()).save(any());
     }
 
+    // UTCID04
     @Test
-    void CreateRecipeIngredient_UTCID04() {
+    void createRecipeIngredient_ingredientAlreadyInRecipe_shouldThrowAlreadyExists() {
         when(recipeIngredientRepository.existsByRecipe_IdAndIngredient_Id(recipe.getId(), flour.getId())).thenReturn(true);
         assertBadRequest(() -> ingredientService.create(new RecipeIngredientRequest(recipe.getId(), flour.getId(),
                 new BigDecimal("200"), gram.getId(), null)), "Ingredient already exists in recipe");
         verify(recipeIngredientRepository, never()).save(any());
     }
 
+    // UTCID05
     @Test
-    void CreateRecipeIngredient_UTCID05() {
+    void createRecipeIngredient_unknownRecipe_shouldThrowRecipeNotFound() {
         assertThatThrownBy(() -> ingredientService.create(new RecipeIngredientRequest(UUID.randomUUID(), flour.getId(),
                 new BigDecimal("200"), gram.getId(), null))).hasMessage("Recipe not found");
         verify(recipeIngredientRepository, never()).save(any());
     }
 
+    // UTCID06
     @Test
-    void CreateRecipeIngredient_UTCID06() {
+    void createRecipeIngredient_unknownIngredient_shouldThrowIngredientNotFound() {
         assertThatThrownBy(() -> ingredientService.create(new RecipeIngredientRequest(recipe.getId(), UUID.randomUUID(),
                 new BigDecimal("200"), gram.getId(), null))).hasMessage("Ingredient not found");
         verify(recipeIngredientRepository, never()).save(any());
     }
 
+    // UTCID01
     @Test
-    void UpdateRecipeIngredient_UTCID01() {
+    void updateRecipeIngredient_quantityAboveStepUsage_shouldUpdateQuantity() {
         flourUsedBySteps("150");
         RecipeIngredientResponse response = ingredientService.update(flourLink.getId(), new RecipeIngredientRequest(recipe.getId(),
                 flour.getId(), new BigDecimal("250"), gram.getId(), null));
         assertThat(response.getQuantity()).isEqualByComparingTo("250");
     }
 
+    // UTCID02
     @Test
-    void UpdateRecipeIngredient_UTCID02() {
+    void updateRecipeIngredient_newNote_shouldUpdateNote() {
         flourUsedBySteps("150");
         RecipeIngredientResponse response = ingredientService.update(flourLink.getId(), new RecipeIngredientRequest(recipe.getId(),
                 flour.getId(), new BigDecimal("200"), gram.getId(), "ghi chú mới"));
@@ -339,183 +351,209 @@ class RecipeResourceServicesUnitTest {
         assertThat(response.getNote()).isEqualTo("ghi chú mới");
     }
 
+    // UTCID03
     @Test
-    void UpdateRecipeIngredient_UTCID03() {
+    void updateRecipeIngredient_quantityEqualToStepUsage_shouldUpdateQuantity() {
         flourUsedBySteps("150");
         RecipeIngredientResponse response = ingredientService.update(flourLink.getId(), new RecipeIngredientRequest(recipe.getId(),
                 flour.getId(), new BigDecimal("150"), gram.getId(), null));
         assertThat(response.getQuantity()).isEqualByComparingTo("150");
     }
 
+    // UTCID04
     @Test
-    void UpdateRecipeIngredient_UTCID04() {
+    void updateRecipeIngredient_unusedRowToAnotherRecipe_shouldMoveRow() {
         RecipeIngredientResponse response = ingredientService.update(sugarLink.getId(), new RecipeIngredientRequest(recipe2.getId(),
                 sugar.getId(), new BigDecimal("50"), gram.getId(), null));
         assertThat(response.getRecipeId()).isEqualTo(recipe2.getId());
     }
 
+    // UTCID05
     @Test
-    void UpdateRecipeIngredient_UTCID05() {
+    void updateRecipeIngredient_rowUsedByStepsToAnotherRecipe_shouldThrowUsedBySteps() {
         flourUsedBySteps("150");
         assertCode(() -> ingredientService.update(flourLink.getId(), new RecipeIngredientRequest(recipe2.getId(),
                 flour.getId(), new BigDecimal("200"), gram.getId(), null)), RecipeErrorCode.RECIPE_ITEM_USED_BY_STEPS);
         verify(recipeIngredientRepository, never()).save(any());
     }
 
+    // UTCID06
     @Test
-    void UpdateRecipeIngredient_UTCID06() {
+    void updateRecipeIngredient_ingredientAlreadyInRecipe_shouldThrowAlreadyExists() {
         when(recipeIngredientRepository.existsByRecipe_IdAndIngredient_Id(recipe.getId(), flour.getId())).thenReturn(true);
         assertBadRequest(() -> ingredientService.update(sugarLink.getId(), new RecipeIngredientRequest(recipe.getId(),
                 flour.getId(), new BigDecimal("50"), gram.getId(), null)), "Ingredient already exists in recipe");
         verify(recipeIngredientRepository, never()).save(any());
     }
 
+    // UTCID07
     @Test
-    void UpdateRecipeIngredient_UTCID07() {
+    void updateRecipeIngredient_quantityBelowStepUsage_shouldThrowBelowStepUsage() {
         flourUsedBySteps("150");
         assertCode(() -> ingredientService.update(flourLink.getId(), new RecipeIngredientRequest(recipe.getId(),
                 flour.getId(), new BigDecimal("100"), gram.getId(), null)), RecipeErrorCode.RECIPE_QUANTITY_BELOW_STEP_USAGE);
         verify(recipeIngredientRepository, never()).save(any());
     }
 
+    // UTCID08
     @Test
-    void UpdateRecipeIngredient_UTCID08() {
+    void updateRecipeIngredient_unknownId_shouldThrowNotFound() {
         assertThatThrownBy(() -> ingredientService.update(UUID.randomUUID(), new RecipeIngredientRequest(recipe.getId(),
                 flour.getId(), new BigDecimal("100"), gram.getId(), null))).hasMessage("RecipeIngredient not found");
     }
 
+    // UTCID01
     @Test
-    void DeleteRecipeIngredient_UTCID01() {
+    void deleteRecipeIngredient_unusedRow_shouldDeleteIt() {
         ingredientService.delete(sugarLink.getId());
         verify(recipeIngredientRepository).delete(sugarLink);
     }
 
+    // UTCID02
     @Test
-    void DeleteRecipeIngredient_UTCID02() {
+    void deleteRecipeIngredient_rowUsedBySteps_shouldThrowUsedBySteps() {
         flourUsedBySteps("150");
         assertCode(() -> ingredientService.delete(flourLink.getId()), RecipeErrorCode.RECIPE_ITEM_USED_BY_STEPS);
         verify(recipeIngredientRepository, never()).delete(any());
     }
 
+    // UTCID03
     @Test
-    void DeleteRecipeIngredient_UTCID03() {
+    void deleteRecipeIngredient_unknownId_shouldThrowNotFound() {
         assertThatThrownBy(() -> ingredientService.delete(UUID.randomUUID())).hasMessage("RecipeIngredient not found");
         verify(recipeIngredientRepository, never()).delete(any());
     }
 
+    // UTCID01
     @Test
-    void GetRecipeToolById_UTCID01() {
+    void getRecipeToolById_existingRow_shouldReturnNameAndQuantity() {
         RecipeToolResponse response = toolService.getById(bowlLink.getId());
         assertThat(response.getToolName()).isEqualTo("Bowl");
         assertThat(response.getQuantity()).isEqualByComparingTo("2");
     }
 
+    // UTCID02
     @Test
-    void GetRecipeToolById_UTCID02() {
+    void getRecipeToolById_unknownId_shouldThrowNotFound() {
         assertThatThrownBy(() -> toolService.getById(UUID.randomUUID())).hasMessage("RecipeTool not found");
     }
 
+    // UTCID01
     @Test
-    void CreateRecipeTool_UTCID01() {
+    void createRecipeTool_withNote_shouldCreateRow() {
         RecipeToolResponse response = toolService.create(new RecipeToolRequest(recipe.getId(), bowl.getId(), new BigDecimal("2"), "tô lớn"));
         assertThat(response.getToolName()).isEqualTo("Bowl");
         assertThat(response.getNote()).isEqualTo("tô lớn");
     }
 
+    // UTCID02
     @Test
-    void CreateRecipeTool_UTCID02() {
+    void createRecipeTool_withoutNote_shouldCreateRow() {
         RecipeToolResponse response = toolService.create(new RecipeToolRequest(recipe.getId(), bowl.getId(), BigDecimal.ONE, null));
         assertThat(response.getToolName()).isEqualTo("Bowl");
         assertThat(response.getNote()).isNull();
     }
 
+    // UTCID03
     @Test
-    void CreateRecipeTool_UTCID03() {
+    void createRecipeTool_toolAlreadyInRecipe_shouldThrowAlreadyExists() {
         when(recipeToolRepository.existsByRecipe_IdAndTool_Id(recipe.getId(), bowl.getId())).thenReturn(true);
         assertBadRequest(() -> toolService.create(new RecipeToolRequest(recipe.getId(), bowl.getId(), BigDecimal.ONE, null)),
                 "Tool already exists in recipe");
         verify(recipeToolRepository, never()).save(any());
     }
 
+    // UTCID04
     @Test
-    void CreateRecipeTool_UTCID04() {
+    void createRecipeTool_unknownRecipe_shouldThrowRecipeNotFound() {
         assertThatThrownBy(() -> toolService.create(new RecipeToolRequest(UUID.randomUUID(), bowl.getId(), BigDecimal.ONE, null)))
                 .hasMessage("Recipe not found");
         verify(recipeToolRepository, never()).save(any());
     }
 
+    // UTCID05
     @Test
-    void CreateRecipeTool_UTCID05() {
+    void createRecipeTool_unknownTool_shouldThrowToolNotFound() {
         assertThatThrownBy(() -> toolService.create(new RecipeToolRequest(recipe.getId(), UUID.randomUUID(), BigDecimal.ONE, null)))
                 .hasMessage("Tool not found");
         verify(recipeToolRepository, never()).save(any());
     }
 
+    // UTCID01
     @Test
-    void UpdateRecipeTool_UTCID01() {
+    void updateRecipeTool_quantityAboveStepUsage_shouldUpdateQuantity() {
         bowlUsedBySteps("2", "1");
         assertThat(toolService.update(bowlLink.getId(), new RecipeToolRequest(recipe.getId(), bowl.getId(), new BigDecimal("3"), null))
                 .getQuantity()).isEqualByComparingTo("3");
     }
 
+    // UTCID02
     @Test
-    void UpdateRecipeTool_UTCID02() {
+    void updateRecipeTool_quantityEqualToStepUsage_shouldUpdateQuantity() {
         bowlUsedBySteps("2", "1");
         assertThat(toolService.update(bowlLink.getId(), new RecipeToolRequest(recipe.getId(), bowl.getId(), new BigDecimal("2"), null))
                 .getQuantity()).isEqualByComparingTo("2");
     }
 
+    // UTCID03
     @Test
-    void UpdateRecipeTool_UTCID03() {
+    void updateRecipeTool_unusedRowToAnotherRecipe_shouldMoveRow() {
         assertThat(toolService.update(whiskLink.getId(), new RecipeToolRequest(recipe2.getId(), whisk.getId(), BigDecimal.ONE, null))
                 .getRecipeId()).isEqualTo(recipe2.getId());
     }
 
+    // UTCID04
     @Test
-    void UpdateRecipeTool_UTCID04() {
+    void updateRecipeTool_rowUsedByStepsToAnotherRecipe_shouldThrowUsedBySteps() {
         bowlUsedBySteps("2");
         assertCode(() -> toolService.update(bowlLink.getId(), new RecipeToolRequest(recipe2.getId(), bowl.getId(), new BigDecimal("2"), null)),
                 RecipeErrorCode.RECIPE_ITEM_USED_BY_STEPS);
         verify(recipeToolRepository, never()).save(any());
     }
 
+    // UTCID05
     @Test
-    void UpdateRecipeTool_UTCID05() {
+    void updateRecipeTool_toolAlreadyInRecipe_shouldThrowAlreadyExists() {
         when(recipeToolRepository.existsByRecipe_IdAndTool_Id(recipe.getId(), bowl.getId())).thenReturn(true);
         assertBadRequest(() -> toolService.update(whiskLink.getId(), new RecipeToolRequest(recipe.getId(), bowl.getId(), BigDecimal.ONE, null)),
                 "Tool already exists in recipe");
         verify(recipeToolRepository, never()).save(any());
     }
 
+    // UTCID06
     @Test
-    void UpdateRecipeTool_UTCID06() {
+    void updateRecipeTool_quantityBelowStepUsage_shouldThrowBelowStepUsage() {
         bowlUsedBySteps("2", "1");
         assertCode(() -> toolService.update(bowlLink.getId(), new RecipeToolRequest(recipe.getId(), bowl.getId(), BigDecimal.ONE, null)),
                 RecipeErrorCode.RECIPE_QUANTITY_BELOW_STEP_USAGE);
         verify(recipeToolRepository, never()).save(any());
     }
 
+    // UTCID07
     @Test
-    void UpdateRecipeTool_UTCID07() {
+    void updateRecipeTool_unknownId_shouldThrowNotFound() {
         assertThatThrownBy(() -> toolService.update(UUID.randomUUID(), new RecipeToolRequest(recipe.getId(), bowl.getId(), BigDecimal.ONE, null)))
                 .hasMessage("RecipeTool not found");
     }
 
+    // UTCID01
     @Test
-    void DeleteRecipeTool_UTCID01() {
+    void deleteRecipeTool_unusedRow_shouldDeleteIt() {
         toolService.delete(whiskLink.getId());
         verify(recipeToolRepository).delete(whiskLink);
     }
 
+    // UTCID02
     @Test
-    void DeleteRecipeTool_UTCID02() {
+    void deleteRecipeTool_rowUsedBySteps_shouldThrowUsedBySteps() {
         bowlUsedBySteps("1");
         assertCode(() -> toolService.delete(bowlLink.getId()), RecipeErrorCode.RECIPE_ITEM_USED_BY_STEPS);
         verify(recipeToolRepository, never()).delete(any());
     }
 
+    // UTCID03
     @Test
-    void DeleteRecipeTool_UTCID03() {
+    void deleteRecipeTool_unknownId_shouldThrowNotFound() {
         assertThatThrownBy(() -> toolService.delete(UUID.randomUUID())).hasMessage("RecipeTool not found");
         verify(recipeToolRepository, never()).delete(any());
     }
@@ -536,43 +574,49 @@ class RecipeResourceServicesUnitTest {
         return new RecipeStepIngredientRequest(step.getId(), flourLink.getId(), new BigDecimal(qty), note);
     }
 
+    // UTCID01
     @Test
-    void CreateStepIngredient_UTCID01() {
+    void createStepIngredient_noteWithSpaces_shouldTrimNote() {
         flourStepLinks(false);
         RecipeStepIngredientResponse response = stepIngredientService.create(stepFlour(step2, "30", "  thêm từ từ "));
         assertThat(response.getNote()).isEqualTo("thêm từ từ");
         assertThat(response.getQuantity()).isEqualByComparingTo("30");
     }
 
+    // UTCID02
     @Test
-    void CreateStepIngredient_UTCID02() {
+    void createStepIngredient_exactlyRemainingQuantity_shouldBeAccepted() {
         flourStepLinks(false);
         assertThat(stepIngredientService.create(stepFlour(step2, "50", null)).getQuantity()).isEqualByComparingTo("50");
     }
 
+    // UTCID03
     @Test
-    void CreateStepIngredient_UTCID03() {
+    void createStepIngredient_blankNote_shouldStoreNull() {
         flourStepLinks(false);
         assertThat(stepIngredientService.create(stepFlour(step2, "10", "   ")).getNote()).isNull();
     }
 
+    // UTCID04
     @Test
-    void CreateStepIngredient_UTCID04() {
+    void createStepIngredient_unknownStep_shouldThrowStepNotFound() {
         flourStepLinks(false);
         assertCode(() -> stepIngredientService.create(new RecipeStepIngredientRequest(UUID.randomUUID(), flourLink.getId(), BigDecimal.ONE, null)),
                 RecipeErrorCode.RECIPE_STEP_NOT_FOUND);
         verify(stepIngredientRepository, never()).save(any());
     }
 
+    // UTCID05
     @Test
-    void CreateStepIngredient_UTCID05() {
+    void createStepIngredient_unknownRecipeIngredient_shouldThrowRecipeIngredientNotFound() {
         assertCode(() -> stepIngredientService.create(new RecipeStepIngredientRequest(step2.getId(), UUID.randomUUID(), BigDecimal.ONE, null)),
                 RecipeErrorCode.RECIPE_INGREDIENT_NOT_FOUND);
         verify(stepIngredientRepository, never()).save(any());
     }
 
+    // UTCID06
     @Test
-    void CreateStepIngredient_UTCID06() {
+    void createStepIngredient_ingredientOfAnotherRecipe_shouldThrowItemNotInRecipe() {
         RecipeIngredient foreign = RecipeIngredient.builder().id(UUID.randomUUID()).recipe(recipe2).ingredient(flour).quantity(BigDecimal.TEN).build();
         when(recipeIngredientRepository.findById(foreign.getId())).thenReturn(Optional.of(foreign));
         assertCode(() -> stepIngredientService.create(new RecipeStepIngredientRequest(step2.getId(), foreign.getId(), BigDecimal.ONE, null)),
@@ -580,61 +624,70 @@ class RecipeResourceServicesUnitTest {
         verify(stepIngredientRepository, never()).save(any());
     }
 
+    // UTCID07
     @Test
-    void CreateStepIngredient_UTCID07() {
+    void createStepIngredient_ingredientAlreadyInStep_shouldThrowDuplicate() {
         flourStepLinks(false);
         assertCode(() -> stepIngredientService.create(stepFlour(step1, "10", null)), RecipeErrorCode.STEP_INGREDIENT_DUPLICATE);
         verify(stepIngredientRepository, never()).save(any());
     }
 
+    // UTCID08
     @Test
-    void CreateStepIngredient_UTCID08() {
+    void createStepIngredient_aboveRemainingQuantity_shouldThrowQuantityExceedsRecipe() {
         flourStepLinks(false);
         assertCode(() -> stepIngredientService.create(stepFlour(step2, "60", null)), RecipeErrorCode.STEP_QUANTITY_EXCEEDS_RECIPE);
         verify(stepIngredientRepository, never()).save(any());
     }
 
+    // UTCID01
     @Test
-    void UpdateStepIngredient_UTCID01() {
+    void updateStepIngredient_lowerQuantity_shouldUpdateIt() {
         flourStepLinks(true);
         assertThat(stepIngredientService.update(l1.getId(), stepFlour(step1, "100", null)).getQuantity()).isEqualByComparingTo("100");
     }
 
+    // UTCID02
     @Test
-    void UpdateStepIngredient_UTCID02() {
+    void updateStepIngredient_exactlyAvailableQuantity_shouldBeAccepted() {
         flourStepLinks(true);
         assertThat(stepIngredientService.update(l1.getId(), stepFlour(step1, "150", null)).getQuantity()).isEqualByComparingTo("150");
     }
 
+    // UTCID03
     @Test
-    void UpdateStepIngredient_UTCID03() {
+    void updateStepIngredient_aboveAvailableQuantity_shouldThrowQuantityExceedsRecipe() {
         flourStepLinks(true);
         assertCode(() -> stepIngredientService.update(l1.getId(), stepFlour(step1, "160", null)), RecipeErrorCode.STEP_QUANTITY_EXCEEDS_RECIPE);
         verify(stepIngredientRepository, never()).save(any());
     }
 
+    // UTCID04
     @Test
-    void UpdateStepIngredient_UTCID04() {
+    void updateStepIngredient_moveToStepAlreadyUsingIt_shouldThrowDuplicate() {
         flourStepLinks(true);
         assertCode(() -> stepIngredientService.update(l1.getId(), stepFlour(step2, "10", null)), RecipeErrorCode.STEP_INGREDIENT_DUPLICATE);
         verify(stepIngredientRepository, never()).save(any());
     }
 
+    // UTCID05
     @Test
-    void UpdateStepIngredient_UTCID05() {
+    void updateStepIngredient_unknownId_shouldThrowNotFound() {
         assertCode(() -> stepIngredientService.update(UUID.randomUUID(), stepFlour(step1, "10", null)),
                 RecipeErrorCode.RECIPE_STEP_INGREDIENT_NOT_FOUND);
     }
 
+    // UTCID01
     @Test
-    void DeleteStepIngredient_UTCID01() {
+    void deleteStepIngredient_existingRow_shouldDeleteIt() {
         flourStepLinks(false);
         stepIngredientService.delete(l1.getId());
         verify(stepIngredientRepository).delete(l1);
     }
 
+    // UTCID02
     @Test
-    void DeleteStepIngredient_UTCID02() {
+    void deleteStepIngredient_unknownId_shouldThrowNotFound() {
         assertCode(() -> stepIngredientService.delete(UUID.randomUUID()), RecipeErrorCode.RECIPE_STEP_INGREDIENT_NOT_FOUND);
     }
 
@@ -652,35 +705,40 @@ class RecipeResourceServicesUnitTest {
         return new RecipeStepToolRequest(step.getId(), bowlLink.getId(), new BigDecimal(qty), note);
     }
 
+    // UTCID01
     @Test
-    void CreateStepTool_UTCID01() {
+    void createStepTool_noteWithSpaces_shouldTrimNote() {
         bowlStepLinks(false);
         RecipeStepToolResponse response = stepToolService.create(stepBowl(step2, "1", " to "));
         assertThat(response.getNote()).isEqualTo("to");
     }
 
+    // UTCID02
     @Test
-    void CreateStepTool_UTCID02() {
+    void createStepTool_exactlyRecipeQuantity_shouldBeAccepted() {
         bowlStepLinks(false);
         assertThat(stepToolService.create(stepBowl(step2, "2", null)).getQuantity()).isEqualByComparingTo("2");
     }
 
+    // UTCID03
     @Test
-    void CreateStepTool_UTCID03() {
+    void createStepTool_aboveRecipeQuantity_shouldThrowQuantityExceedsRecipe() {
         bowlStepLinks(false);
         assertCode(() -> stepToolService.create(stepBowl(step2, "3", null)), RecipeErrorCode.STEP_QUANTITY_EXCEEDS_RECIPE);
         verify(stepToolRepository, never()).save(any());
     }
 
+    // UTCID04
     @Test
-    void CreateStepTool_UTCID04() {
+    void createStepTool_toolAlreadyInStep_shouldThrowDuplicate() {
         bowlStepLinks(false);
         assertCode(() -> stepToolService.create(stepBowl(step1, "1", null)), RecipeErrorCode.STEP_TOOL_DUPLICATE);
         verify(stepToolRepository, never()).save(any());
     }
 
+    // UTCID05
     @Test
-    void CreateStepTool_UTCID05() {
+    void createStepTool_toolOfAnotherRecipe_shouldThrowItemNotInRecipe() {
         RecipeTool foreign = RecipeTool.builder().id(UUID.randomUUID()).recipe(recipe2).tool(bowl).quantity(BigDecimal.TEN).build();
         when(recipeToolRepository.findById(foreign.getId())).thenReturn(Optional.of(foreign));
         assertCode(() -> stepToolService.create(new RecipeStepToolRequest(step2.getId(), foreign.getId(), BigDecimal.ONE, null)),
@@ -688,60 +746,69 @@ class RecipeResourceServicesUnitTest {
         verify(stepToolRepository, never()).save(any());
     }
 
+    // UTCID06
     @Test
-    void CreateStepTool_UTCID06() {
+    void createStepTool_unknownStep_shouldThrowStepNotFound() {
         assertCode(() -> stepToolService.create(new RecipeStepToolRequest(UUID.randomUUID(), bowlLink.getId(), BigDecimal.ONE, null)),
                 RecipeErrorCode.RECIPE_STEP_NOT_FOUND);
         verify(stepToolRepository, never()).save(any());
     }
 
+    // UTCID07
     @Test
-    void CreateStepTool_UTCID07() {
+    void createStepTool_unknownRecipeTool_shouldThrowRecipeToolNotFound() {
         assertCode(() -> stepToolService.create(new RecipeStepToolRequest(step2.getId(), UUID.randomUUID(), BigDecimal.ONE, null)),
                 RecipeErrorCode.RECIPE_TOOL_NOT_FOUND);
         verify(stepToolRepository, never()).save(any());
     }
 
+    // UTCID01
     @Test
-    void UpdateStepTool_UTCID01() {
+    void updateStepTool_newNote_shouldUpdateNote() {
         bowlStepLinks(true);
         assertThat(stepToolService.update(t1.getId(), stepBowl(step1, "1", "ghi chú")).getNote()).isEqualTo("ghi chú");
     }
 
+    // UTCID02
     @Test
-    void UpdateStepTool_UTCID02() {
+    void updateStepTool_exactlyRecipeQuantity_shouldBeAccepted() {
         bowlStepLinks(true);
         assertThat(stepToolService.update(t1.getId(), stepBowl(step1, "2", null)).getQuantity()).isEqualByComparingTo("2");
     }
 
+    // UTCID03
     @Test
-    void UpdateStepTool_UTCID03() {
+    void updateStepTool_aboveRecipeQuantity_shouldThrowQuantityExceedsRecipe() {
         bowlStepLinks(true);
         assertCode(() -> stepToolService.update(t1.getId(), stepBowl(step1, "3", null)), RecipeErrorCode.STEP_QUANTITY_EXCEEDS_RECIPE);
         verify(stepToolRepository, never()).save(any());
     }
 
+    // UTCID04
     @Test
-    void UpdateStepTool_UTCID04() {
+    void updateStepTool_moveToStepAlreadyUsingIt_shouldThrowDuplicate() {
         bowlStepLinks(true);
         assertCode(() -> stepToolService.update(t1.getId(), stepBowl(step2, "1", null)), RecipeErrorCode.STEP_TOOL_DUPLICATE);
         verify(stepToolRepository, never()).save(any());
     }
 
+    // UTCID05
     @Test
-    void UpdateStepTool_UTCID05() {
+    void updateStepTool_unknownId_shouldThrowNotFound() {
         assertCode(() -> stepToolService.update(UUID.randomUUID(), stepBowl(step1, "1", null)), RecipeErrorCode.RECIPE_STEP_TOOL_NOT_FOUND);
     }
 
+    // UTCID01
     @Test
-    void DeleteStepTool_UTCID01() {
+    void deleteStepTool_existingRow_shouldDeleteIt() {
         bowlStepLinks(false);
         stepToolService.delete(t1.getId());
         verify(stepToolRepository).delete(t1);
     }
 
+    // UTCID02
     @Test
-    void DeleteStepTool_UTCID02() {
+    void deleteStepTool_unknownId_shouldThrowNotFound() {
         assertCode(() -> stepToolService.delete(UUID.randomUUID()), RecipeErrorCode.RECIPE_STEP_TOOL_NOT_FOUND);
     }
 
@@ -760,145 +827,165 @@ class RecipeResourceServicesUnitTest {
         TestAuth.login(UUID.randomUUID(), "ROLE_CUSTOMER");
     }
 
+    // UTCID01
     @Test
-    void GetAllRecipeTools_UTCID01() {
+    void getAllRecipeTools_staff_shouldReturnEveryRow() {
         when(recipeToolRepository.findAll()).thenReturn(List.of(bowlLink, whiskLink));
         assertThat(toolService.getAll()).extracting(RecipeToolResponse::getToolName).containsExactly("Bowl", "Whisk");
         verify(recipeToolRepository, never()).findByRecipe_RecipeStatus(any());
     }
 
+    // UTCID02
     @Test
-    void GetAllRecipeTools_UTCID02() {
+    void getAllRecipeTools_customer_shouldReturnOnlyPublishedRecipes() {
         asCustomer();
         when(recipeToolRepository.findByRecipe_RecipeStatus(RecipeStatus.PUBLISHED)).thenReturn(List.of(bowlLink));
         assertThat(toolService.getAll()).hasSize(1);
         verify(recipeToolRepository, never()).findAll();
     }
 
+    // UTCID03
     @Test
-    void GetAllRecipeTools_UTCID03() {
+    void getAllRecipeTools_customerWithoutPublishedRows_shouldReturnEmptyList() {
         asCustomer();
         when(recipeToolRepository.findByRecipe_RecipeStatus(RecipeStatus.PUBLISHED)).thenReturn(List.of());
         assertThat(toolService.getAll()).isEmpty();
     }
 
+    // UTCID01
     @Test
-    void GetRecipeToolsByRecipe_UTCID01() {
+    void getRecipeToolsByRecipe_staff_shouldReturnRowsOfRecipe() {
         when(recipeToolRepository.findByRecipe_Id(recipe.getId())).thenReturn(List.of(bowlLink, whiskLink));
         assertThat(toolService.getByRecipe(recipe.getId())).hasSize(2)
                 .allSatisfy(t -> assertThat(t.getRecipeId()).isEqualTo(recipe.getId()));
     }
 
+    // UTCID02
     @Test
-    void GetRecipeToolsByRecipe_UTCID02() {
+    void getRecipeToolsByRecipe_customerOnPublishedRecipe_shouldReturnRows() {
         asCustomer();
         recipe.setRecipeStatus(RecipeStatus.PUBLISHED);
         when(recipeToolRepository.findByRecipe_Id(recipe.getId())).thenReturn(List.of(bowlLink));
         assertThat(toolService.getByRecipe(recipe.getId())).hasSize(1);
     }
 
+    // UTCID03
     @Test
-    void GetRecipeToolsByRecipe_UTCID03() {
+    void getRecipeToolsByRecipe_customerOnDraftRecipe_shouldThrowNotPublished() {
         asCustomer();
         recipe.setRecipeStatus(RecipeStatus.DRAFT);
         assertCode(() -> toolService.getByRecipe(recipe.getId()), RecipeErrorCode.RECIPE_NOT_PUBLISHED);
         verify(recipeToolRepository, never()).findByRecipe_Id(any());
     }
 
+    // UTCID04
     @Test
-    void GetRecipeToolsByRecipe_UTCID04() {
+    void getRecipeToolsByRecipe_customerOnUnknownRecipe_shouldThrowNotPublished() {
         asCustomer();
         assertCode(() -> toolService.getByRecipe(UUID.randomUUID()), RecipeErrorCode.RECIPE_NOT_PUBLISHED);
     }
 
+    // UTCID05
     @Test
-    void GetRecipeToolsByRecipe_UTCID05() {
+    void getRecipeToolsByRecipe_recipeWithoutTools_shouldReturnEmptyList() {
         when(recipeToolRepository.findByRecipe_Id(recipe2.getId())).thenReturn(List.of());
         assertThat(toolService.getByRecipe(recipe2.getId())).isEmpty();
     }
 
+    // UTCID01
     @Test
-    void GetAllRecipeIngredients_UTCID01() {
+    void getAllRecipeIngredients_staff_shouldReturnEveryRow() {
         when(recipeIngredientRepository.findAll()).thenReturn(List.of(flourLink, sugarLink));
         assertThat(ingredientService.getAll()).extracting(RecipeIngredientResponse::getIngredientName)
                 .containsExactly("Flour", "Sugar");
         verify(recipeIngredientRepository, never()).findByRecipe_RecipeStatus(any());
     }
 
+    // UTCID02
     @Test
-    void GetAllRecipeIngredients_UTCID02() {
+    void getAllRecipeIngredients_customer_shouldReturnOnlyPublishedRecipes() {
         asCustomer();
         when(recipeIngredientRepository.findByRecipe_RecipeStatus(RecipeStatus.PUBLISHED)).thenReturn(List.of(flourLink));
         assertThat(ingredientService.getAll()).hasSize(1);
         verify(recipeIngredientRepository, never()).findAll();
     }
 
+    // UTCID03
     @Test
-    void GetAllRecipeIngredients_UTCID03() {
+    void getAllRecipeIngredients_customerWithoutPublishedRows_shouldReturnEmptyList() {
         asCustomer();
         when(recipeIngredientRepository.findByRecipe_RecipeStatus(RecipeStatus.PUBLISHED)).thenReturn(List.of());
         assertThat(ingredientService.getAll()).isEmpty();
     }
 
+    // UTCID01
     @Test
-    void GetRecipeIngredientsByRecipe_UTCID01() {
+    void getRecipeIngredientsByRecipe_staff_shouldReturnRowsOfRecipe() {
         when(recipeIngredientRepository.findByRecipe_Id(recipe.getId())).thenReturn(List.of(flourLink, sugarLink));
         assertThat(ingredientService.getByRecipe(recipe.getId())).hasSize(2)
                 .allSatisfy(i -> assertThat(i.getRecipeId()).isEqualTo(recipe.getId()));
     }
 
+    // UTCID02
     @Test
-    void GetRecipeIngredientsByRecipe_UTCID02() {
+    void getRecipeIngredientsByRecipe_customerOnPublishedRecipe_shouldReturnRows() {
         asCustomer();
         recipe.setRecipeStatus(RecipeStatus.PUBLISHED);
         when(recipeIngredientRepository.findByRecipe_Id(recipe.getId())).thenReturn(List.of(flourLink));
         assertThat(ingredientService.getByRecipe(recipe.getId())).hasSize(1);
     }
 
+    // UTCID03
     @Test
-    void GetRecipeIngredientsByRecipe_UTCID03() {
+    void getRecipeIngredientsByRecipe_customerOnDraftRecipe_shouldThrowNotPublished() {
         asCustomer();
         recipe.setRecipeStatus(RecipeStatus.DRAFT);
         assertCode(() -> ingredientService.getByRecipe(recipe.getId()), RecipeErrorCode.RECIPE_NOT_PUBLISHED);
         verify(recipeIngredientRepository, never()).findByRecipe_Id(any());
     }
 
+    // UTCID04
     @Test
-    void GetRecipeIngredientsByRecipe_UTCID04() {
+    void getRecipeIngredientsByRecipe_customerOnUnknownRecipe_shouldThrowNotPublished() {
         asCustomer();
         assertCode(() -> ingredientService.getByRecipe(UUID.randomUUID()), RecipeErrorCode.RECIPE_NOT_PUBLISHED);
     }
 
+    // UTCID05
     @Test
-    void GetRecipeIngredientsByRecipe_UTCID05() {
+    void getRecipeIngredientsByRecipe_recipeWithoutIngredients_shouldReturnEmptyList() {
         when(recipeIngredientRepository.findByRecipe_Id(recipe2.getId())).thenReturn(List.of());
         assertThat(ingredientService.getByRecipe(recipe2.getId())).isEmpty();
     }
 
+    // UTCID01
     @Test
-    void GetAllStepTools_UTCID01() {
+    void getAllStepTools_staff_shouldReturnEveryRow() {
         when(stepToolRepository.findAll()).thenReturn(List.of(stepBowl(step1), stepBowl(step2)));
         assertThat(stepToolService.getAll()).hasSize(2);
         verify(stepToolRepository, never()).findByRecipeStep_Recipe_RecipeStatus(any());
     }
 
+    // UTCID02
     @Test
-    void GetAllStepTools_UTCID02() {
+    void getAllStepTools_customer_shouldReturnOnlyPublishedRecipes() {
         asCustomer();
         when(stepToolRepository.findByRecipeStep_Recipe_RecipeStatus(RecipeStatus.PUBLISHED)).thenReturn(List.of(stepBowl(step1)));
         assertThat(stepToolService.getAll()).hasSize(1);
         verify(stepToolRepository, never()).findAll();
     }
 
+    // UTCID03
     @Test
-    void GetAllStepTools_UTCID03() {
+    void getAllStepTools_customerWithoutPublishedRows_shouldReturnEmptyList() {
         asCustomer();
         when(stepToolRepository.findByRecipeStep_Recipe_RecipeStatus(RecipeStatus.PUBLISHED)).thenReturn(List.of());
         assertThat(stepToolService.getAll()).isEmpty();
     }
 
+    // UTCID01
     @Test
-    void GetStepToolById_UTCID01() {
+    void getStepToolById_staff_shouldReturnToolStepAndQuantity() {
         RecipeStepTool link = stepBowl(step1);
         when(stepToolRepository.findById(link.getId())).thenReturn(Optional.of(link));
         RecipeStepToolResponse response = stepToolService.getById(link.getId());
@@ -907,13 +994,15 @@ class RecipeResourceServicesUnitTest {
         assertThat(response.getQuantity()).isEqualByComparingTo("1");
     }
 
+    // UTCID02
     @Test
-    void GetStepToolById_UTCID02() {
+    void getStepToolById_unknownId_shouldThrowNotFound() {
         assertCode(() -> stepToolService.getById(UUID.randomUUID()), RecipeErrorCode.RECIPE_STEP_TOOL_NOT_FOUND);
     }
 
+    // UTCID03
     @Test
-    void GetStepToolById_UTCID03() {
+    void getStepToolById_customerOnPublishedRecipe_shouldReturnRow() {
         asCustomer();
         recipe.setRecipeStatus(RecipeStatus.PUBLISHED);
         RecipeStepTool link = stepBowl(step1);
@@ -921,8 +1010,9 @@ class RecipeResourceServicesUnitTest {
         assertThat(stepToolService.getById(link.getId()).getToolName()).isEqualTo("Bowl");
     }
 
+    // UTCID04
     @Test
-    void GetStepToolById_UTCID04() {
+    void getStepToolById_customerOnDraftRecipe_shouldThrowNotPublished() {
         asCustomer();
         recipe.setRecipeStatus(RecipeStatus.DRAFT);
         RecipeStepTool link = stepBowl(step1);
@@ -930,65 +1020,74 @@ class RecipeResourceServicesUnitTest {
         assertCode(() -> stepToolService.getById(link.getId()), RecipeErrorCode.RECIPE_NOT_PUBLISHED);
     }
 
+    // UTCID01
     @Test
-    void GetStepToolsByStep_UTCID01() {
+    void getStepToolsByStep_staff_shouldReturnRowsOfStep() {
         when(stepToolRepository.findByRecipeStep_Id(step1.getId())).thenReturn(List.of(stepBowl(step1)));
         assertThat(stepToolService.getByRecipeStep(step1.getId())).hasSize(1)
                 .allSatisfy(t -> assertThat(t.getRecipeStepId()).isEqualTo(step1.getId()));
     }
 
+    // UTCID02
     @Test
-    void GetStepToolsByStep_UTCID02() {
+    void getStepToolsByStep_customerOnPublishedRecipe_shouldReturnRows() {
         asCustomer();
         recipe.setRecipeStatus(RecipeStatus.PUBLISHED);
         when(stepToolRepository.findByRecipeStep_Id(step1.getId())).thenReturn(List.of(stepBowl(step1)));
         assertThat(stepToolService.getByRecipeStep(step1.getId())).hasSize(1);
     }
 
+    // UTCID03
     @Test
-    void GetStepToolsByStep_UTCID03() {
+    void getStepToolsByStep_customerOnDraftRecipe_shouldThrowNotPublished() {
         asCustomer();
         recipe.setRecipeStatus(RecipeStatus.DRAFT);
         assertCode(() -> stepToolService.getByRecipeStep(step1.getId()), RecipeErrorCode.RECIPE_NOT_PUBLISHED);
         verify(stepToolRepository, never()).findByRecipeStep_Id(any());
     }
 
+    // UTCID04
     @Test
-    void GetStepToolsByStep_UTCID04() {
+    void getStepToolsByStep_customerOnUnknownStep_shouldThrowNotPublished() {
         asCustomer();
         assertCode(() -> stepToolService.getByRecipeStep(UUID.randomUUID()), RecipeErrorCode.RECIPE_NOT_PUBLISHED);
     }
 
+    // UTCID05
     @Test
-    void GetStepToolsByStep_UTCID05() {
+    void getStepToolsByStep_stepWithoutTools_shouldReturnEmptyList() {
         when(stepToolRepository.findByRecipeStep_Id(step2.getId())).thenReturn(List.of());
         assertThat(stepToolService.getByRecipeStep(step2.getId())).isEmpty();
     }
 
+    // UTCID01
     @Test
-    void GetAllStepIngredients_UTCID01() {
+    void getAllStepIngredients_staff_shouldReturnEveryRow() {
         when(stepIngredientRepository.findAll()).thenReturn(List.of(stepFlour(step1), stepFlour(step2)));
         assertThat(stepIngredientService.getAll()).hasSize(2);
         verify(stepIngredientRepository, never()).findByRecipeStep_Recipe_RecipeStatus(any());
     }
 
+    // UTCID02
     @Test
-    void GetAllStepIngredients_UTCID02() {
+    void getAllStepIngredients_customer_shouldReturnOnlyPublishedRecipes() {
         asCustomer();
         when(stepIngredientRepository.findByRecipeStep_Recipe_RecipeStatus(RecipeStatus.PUBLISHED)).thenReturn(List.of(stepFlour(step1)));
         assertThat(stepIngredientService.getAll()).hasSize(1);
         verify(stepIngredientRepository, never()).findAll();
     }
 
+    // UTCID03
     @Test
-    void GetAllStepIngredients_UTCID03() {
+    void getAllStepIngredients_customerWithoutPublishedRows_shouldReturnEmptyList() {
         asCustomer();
         when(stepIngredientRepository.findByRecipeStep_Recipe_RecipeStatus(RecipeStatus.PUBLISHED)).thenReturn(List.of());
         assertThat(stepIngredientService.getAll()).isEmpty();
     }
 
+    // UTCID01
     @Test
-    void GetStepIngredientById_UTCID01() {
+    void getStepIngredientById_staff_shouldReturnNameUnitAndQuantity() {
         RecipeStepIngredient link = stepFlour(step1);
         when(stepIngredientRepository.findById(link.getId())).thenReturn(Optional.of(link));
         RecipeStepIngredientResponse response = stepIngredientService.getById(link.getId());
@@ -997,13 +1096,15 @@ class RecipeResourceServicesUnitTest {
         assertThat(response.getQuantity()).isEqualByComparingTo("100");
     }
 
+    // UTCID02
     @Test
-    void GetStepIngredientById_UTCID02() {
+    void getStepIngredientById_unknownId_shouldThrowNotFound() {
         assertCode(() -> stepIngredientService.getById(UUID.randomUUID()), RecipeErrorCode.RECIPE_STEP_INGREDIENT_NOT_FOUND);
     }
 
+    // UTCID03
     @Test
-    void GetStepIngredientById_UTCID03() {
+    void getStepIngredientById_customerOnPublishedRecipe_shouldReturnRow() {
         asCustomer();
         recipe.setRecipeStatus(RecipeStatus.PUBLISHED);
         RecipeStepIngredient link = stepFlour(step1);
@@ -1011,8 +1112,9 @@ class RecipeResourceServicesUnitTest {
         assertThat(stepIngredientService.getById(link.getId()).getIngredientName()).isEqualTo("Flour");
     }
 
+    // UTCID04
     @Test
-    void GetStepIngredientById_UTCID04() {
+    void getStepIngredientById_customerOnDraftRecipe_shouldThrowNotPublished() {
         asCustomer();
         recipe.setRecipeStatus(RecipeStatus.DRAFT);
         RecipeStepIngredient link = stepFlour(step1);
@@ -1020,37 +1122,42 @@ class RecipeResourceServicesUnitTest {
         assertCode(() -> stepIngredientService.getById(link.getId()), RecipeErrorCode.RECIPE_NOT_PUBLISHED);
     }
 
+    // UTCID01
     @Test
-    void GetStepIngredientsByStep_UTCID01() {
+    void getStepIngredientsByStep_staff_shouldReturnRowsOfStep() {
         when(stepIngredientRepository.findByRecipeStep_Id(step1.getId())).thenReturn(List.of(stepFlour(step1)));
         assertThat(stepIngredientService.getByRecipeStep(step1.getId())).hasSize(1)
                 .allSatisfy(i -> assertThat(i.getRecipeStepId()).isEqualTo(step1.getId()));
     }
 
+    // UTCID02
     @Test
-    void GetStepIngredientsByStep_UTCID02() {
+    void getStepIngredientsByStep_customerOnPublishedRecipe_shouldReturnRows() {
         asCustomer();
         recipe.setRecipeStatus(RecipeStatus.PUBLISHED);
         when(stepIngredientRepository.findByRecipeStep_Id(step1.getId())).thenReturn(List.of(stepFlour(step1)));
         assertThat(stepIngredientService.getByRecipeStep(step1.getId())).hasSize(1);
     }
 
+    // UTCID03
     @Test
-    void GetStepIngredientsByStep_UTCID03() {
+    void getStepIngredientsByStep_customerOnDraftRecipe_shouldThrowNotPublished() {
         asCustomer();
         recipe.setRecipeStatus(RecipeStatus.DRAFT);
         assertCode(() -> stepIngredientService.getByRecipeStep(step1.getId()), RecipeErrorCode.RECIPE_NOT_PUBLISHED);
         verify(stepIngredientRepository, never()).findByRecipeStep_Id(any());
     }
 
+    // UTCID04
     @Test
-    void GetStepIngredientsByStep_UTCID04() {
+    void getStepIngredientsByStep_customerOnUnknownStep_shouldThrowNotPublished() {
         asCustomer();
         assertCode(() -> stepIngredientService.getByRecipeStep(UUID.randomUUID()), RecipeErrorCode.RECIPE_NOT_PUBLISHED);
     }
 
+    // UTCID05
     @Test
-    void GetStepIngredientsByStep_UTCID05() {
+    void getStepIngredientsByStep_stepWithoutIngredients_shouldReturnEmptyList() {
         when(stepIngredientRepository.findByRecipeStep_Id(step2.getId())).thenReturn(List.of());
         assertThat(stepIngredientService.getByRecipeStep(step2.getId())).isEmpty();
     }
