@@ -23,8 +23,8 @@ public interface ToolRepository extends JpaRepository<Tool, UUID> {
 
     List<Tool> findAllByStatusOrderByNameAscIdAsc(CatalogStatus status);
 
-    @Query(value = "SELECT * FROM tools WHERE lower(btrim(name)) = lower(btrim(:name)) LIMIT 1",
-            nativeQuery = true)
+    // JPQL, not a native SELECT *: the @Formula field nameSortKey is not a table column.
+    @Query("SELECT t FROM Tool t WHERE lower(trim(t.name)) = lower(trim(:name))")
     Optional<Tool> findByNormalizedName(@Param("name") String name);
 
     @Query(value = "SELECT EXISTS (SELECT 1 FROM tools WHERE lower(btrim(name)) = lower(btrim(:name)) AND id <> :id)",
