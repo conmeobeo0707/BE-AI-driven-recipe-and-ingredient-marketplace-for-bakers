@@ -128,6 +128,31 @@ class DashboardDetailServicesTest {
     }
 
     @Test
+    void videoCostsFillEmptyDaysAndLeaveLibraryClipsOutOfTheAverage() {
+        var repository = mock(BakerDashboardRepository.class);
+        var day = mock(BakerDashboardRepository.DailyVideoCost.class);
+        when(day.getCostDate()).thenReturn(DAY.plusDays(1));
+        when(day.getCredits()).thenReturn(new BigDecimal("10"));
+        when(day.getClipCredits()).thenReturn(new BigDecimal("7"));
+        when(day.getVoiceCredits()).thenReturn(new BigDecimal("1"));
+        when(day.getRenderCredits()).thenReturn(new BigDecimal("2"));
+        when(day.getLibraryCredits()).thenReturn(new BigDecimal("4"));
+        when(day.getNewClips()).thenReturn(5L);
+        when(day.getReusedClips()).thenReturn(3L);
+        when(repository.findDailyVideoCost(any(), anyBoolean(), any(), any())).thenReturn(List.of(day));
+        when(repository.countVideosWithCost(any(), anyBoolean(), any(), any())).thenReturn(2L);
+
+        var response = new BakerDashboardServiceImpl(repository)
+                .getVideoCosts(USER, DashboardScope.ALL, DAY, DAY.plusDays(1), 20);
+
+        assertEquals(new BigDecimal("3.00"), response.totals().averageCredits());
+        assertEquals(new BigDecimal("10"), response.totals().credits());
+        assertEquals(5, response.totals().newClips());
+        assertEquals(List.of(BigDecimal.ZERO, new BigDecimal("10")),
+                response.points().stream().map(point -> point.credits()).toList());
+    }
+
+    @Test
     void saveRateIsHiddenBelowTheMinimumNumberOfViewers() {
         var repository = mock(BakerDashboardRepository.class);
         var enough = performance(10, 3);

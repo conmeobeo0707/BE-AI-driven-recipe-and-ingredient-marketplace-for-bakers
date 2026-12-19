@@ -54,13 +54,14 @@ class RecipeAuthorizationTest {
     }
 
     @Test
-    void recipeContentWritesRequireAdminManagerOrBakerStaff() throws Exception {
+    void recipeContentWrites_eachRole_shouldAllowOnlyAdminManagerAndBakerStaff() throws Exception {
         List<Endpoint> endpoints = List.of(
                 new Endpoint(HttpMethod.POST, "/api/v1/recipes"),
                 new Endpoint(HttpMethod.PUT, "/api/v1/recipes/id"),
                 new Endpoint(HttpMethod.PATCH, "/api/v1/recipes/id/status"),
                 new Endpoint(HttpMethod.POST, "/api/v1/recipes/videos/render"),
                 new Endpoint(HttpMethod.DELETE, "/api/v1/recipes/id/videos/render"),
+                new Endpoint(HttpMethod.GET, "/api/v1/recipes/id/videos/render"),
                 new Endpoint(HttpMethod.GET, "/api/v1/recipes/import-template"),
                 new Endpoint(HttpMethod.POST, "/api/v1/recipes/import"),
                 new Endpoint(HttpMethod.POST, "/api/v1/admin/recipes/video-extractions/preview"),
@@ -86,7 +87,7 @@ class RecipeAuthorizationTest {
     }
 
     @Test
-    void ratingAndBookmarkWritesRequireCustomer() throws Exception {
+    void ratingAndBookmarkWrites_eachRole_shouldAllowOnlyCustomer() throws Exception {
         for (String resource : List.of("recipe-ratings", "recipe-bookmarks")) {
             for (Endpoint endpoint : List.of(
                     new Endpoint(HttpMethod.POST, "/api/v1/" + resource),
@@ -105,7 +106,7 @@ class RecipeAuthorizationTest {
     }
 
     @Test
-    void recipeReadsArePublic() throws Exception {
+    void recipeReads_anonymous_shouldBeAllowed() throws Exception {
         List<String> paths = List.of(
                 "/api/v1/recipes/id", "/api/v1/recipes/search",
                 "/api/v1/recipe-steps", "/api/v1/recipe-steps/id", "/api/v1/recipe-steps/recipe/id",
@@ -122,7 +123,7 @@ class RecipeAuthorizationTest {
     }
 
     @Test
-    void loginOnlyEndpointsRejectAnonymous() throws Exception {
+    void loginOnlyEndpoints_anonymous_shouldBeUnauthorized() throws Exception {
         for (Endpoint endpoint : List.of(
                 new Endpoint(HttpMethod.GET, "/api/v1/ingredients/id/aliases"),
                 new Endpoint(HttpMethod.GET, "/api/v1/recipe-bookmarks"),

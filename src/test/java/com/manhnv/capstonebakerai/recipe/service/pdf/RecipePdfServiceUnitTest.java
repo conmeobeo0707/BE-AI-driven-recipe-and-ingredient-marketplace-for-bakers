@@ -51,8 +51,9 @@ class RecipePdfServiceUnitTest {
         return captor.getValue();
     }
 
+    // UTCID01
     @Test
-    void ExportRecipePdf_UTCID01() {
+    void exportRecipePdf_coverAndStepImages_shouldRenderWithLoadedImages() {
         when(dataLoader.load(recipeId)).thenReturn(model("Bánh bông lan trứng muối", COVER,
                 List.of(step(1, List.of(STEP_A)), step(2, List.of(STEP_B)))));
         when(imageLoader.load(any())).thenReturn(Map.of(COVER, "data:cover", STEP_A, "data:a", STEP_B, "data:b"));
@@ -66,8 +67,9 @@ class RecipePdfServiceUnitTest {
         assertThat(model.steps()).extracting(RecipePdfStep::images).containsExactly(List.of("data:a"), List.of("data:b"));
     }
 
+    // UTCID02
     @Test
-    void ExportRecipePdf_UTCID02() {
+    void exportRecipePdf_coverReusedInStep_shouldLoadItOnceAtCoverWidth() {
         when(dataLoader.load(recipeId)).thenReturn(model("Bánh", COVER, List.of(step(1, List.of(COVER, STEP_A)))));
         when(imageLoader.load(any())).thenReturn(Map.of(COVER, "data:cover", STEP_A, "data:a"));
         when(renderer.render(any())).thenReturn(PDF);
@@ -75,8 +77,9 @@ class RecipePdfServiceUnitTest {
         assertThat(widths().getValue()).containsOnly(Map.entry(COVER, 720), Map.entry(STEP_A, 480));
     }
 
+    // UTCID03
     @Test
-    void ExportRecipePdf_UTCID03() {
+    void exportRecipePdf_noImages_shouldRenderWithoutImages() {
         when(dataLoader.load(recipeId)).thenReturn(model("Trà sữa", null, List.of(step(1, List.of()))));
         when(imageLoader.load(any())).thenReturn(Map.of());
         when(renderer.render(any())).thenReturn(PDF);
@@ -86,8 +89,9 @@ class RecipePdfServiceUnitTest {
         assertThat(file.fileName()).isEqualTo("tra-sua.pdf");
     }
 
+    // UTCID04
     @Test
-    void ExportRecipePdf_UTCID04() {
+    void exportRecipePdf_someImagesFailToLoad_shouldSkipThem() {
         when(dataLoader.load(recipeId)).thenReturn(model("Bánh", COVER, List.of(step(1, List.of(STEP_A, STEP_B)))));
         when(imageLoader.load(any())).thenReturn(Map.of(STEP_B, "data:b"));
         when(renderer.render(any())).thenReturn(PDF);
@@ -97,32 +101,36 @@ class RecipePdfServiceUnitTest {
         assertThat(model.steps().getFirst().images()).containsExactly("data:b");
     }
 
+    // UTCID05
     @Test
-    void ExportRecipePdf_UTCID05() {
+    void exportRecipePdf_titleWithSymbols_shouldUseAsciiSlugFileName() {
         when(dataLoader.load(recipeId)).thenReturn(model("  Đậu đỏ & Chocolate 100%  ", null, List.of()));
         when(imageLoader.load(any())).thenReturn(Map.of());
         when(renderer.render(any())).thenReturn(PDF);
         assertThat(service.export(recipeId).fileName()).isEqualTo("dau-do-chocolate-100.pdf");
     }
 
+    // UTCID06
     @Test
-    void ExportRecipePdf_UTCID06() {
+    void exportRecipePdf_titleWithoutLettersOrDigits_shouldUseDefaultFileName() {
         when(dataLoader.load(recipeId)).thenReturn(model("!!!", null, List.of()));
         when(imageLoader.load(any())).thenReturn(Map.of());
         when(renderer.render(any())).thenReturn(PDF);
         assertThat(service.export(recipeId).fileName()).isEqualTo("recipe.pdf");
     }
 
+    // UTCID07
     @Test
-    void ExportRecipePdf_UTCID07() {
+    void exportRecipePdf_recipeNotFound_shouldThrowWithoutRendering() {
         when(dataLoader.load(recipeId)).thenThrow(new AppException(RecipeErrorCode.RECIPE_NOT_FOUND));
         assertThatThrownBy(() -> service.export(recipeId)).isInstanceOf(AppException.class)
                 .satisfies(e -> assertThat(((AppException) e).getErrorCode()).isEqualTo(RecipeErrorCode.RECIPE_NOT_FOUND));
         verifyNoInteractions(imageLoader, renderer);
     }
 
+    // UTCID08
     @Test
-    void ExportRecipePdf_UTCID08() {
+    void exportRecipePdf_rendererFails_shouldThrowExportFailed() {
         when(dataLoader.load(recipeId)).thenReturn(model("Bánh", null, List.of()));
         when(imageLoader.load(any())).thenReturn(Map.of());
         when(renderer.render(any())).thenThrow(new AppException(RecipeErrorCode.RECIPE_PDF_EXPORT_FAILED));

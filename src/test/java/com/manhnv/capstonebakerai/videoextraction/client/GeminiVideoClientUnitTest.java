@@ -175,7 +175,7 @@ class GeminiVideoClientUnitTest {
     }
 
     @Test
-    void ExtractRecipeWithGemini_StreamsVideoWithContentLength() {
+    void extractRecipeWithGemini_r2Stream_shouldUploadWithContentLength() {
         extract();
         HttpRequest start = requests.stream().filter(r -> r.uri().toString().endsWith("/upload/v1beta/files")).findFirst().orElseThrow();
         assertThat(start.headers().firstValue("X-Goog-Upload-Header-Content-Length")).contains("3");
@@ -184,7 +184,7 @@ class GeminiVideoClientUnitTest {
     }
 
     @Test
-    void ExtractRecipeWithGemini_R2ReadFails_VideoNotReadable() {
+    void extractRecipeWithGemini_r2ReadFails_shouldThrowVideoNotReadable() {
         InputStream broken = new InputStream() {
             @Override
             public int read() throws IOException {
@@ -197,7 +197,7 @@ class GeminiVideoClientUnitTest {
     }
 
     @Test
-    void ExtractRecipeWithGemini_R2ReadFailsAndHttpClientDropsCause_VideoNotReadable() {
+    void extractRecipeWithGemini_r2ReadFailsAndHttpClientDropsCause_shouldThrowVideoNotReadable() {
         dropUploadCause = true;
         InputStream broken = new InputStream() {
             @Override
@@ -210,7 +210,7 @@ class GeminiVideoClientUnitTest {
     }
 
     @Test
-    void ExtractRecipeWithGemini_R2SdkErrorWhileReading_VideoNotReadable() {
+    void extractRecipeWithGemini_r2SdkErrorWhileReading_shouldThrowVideoNotReadable() {
         InputStream broken = new InputStream() {
             @Override
             public int read() {
@@ -222,14 +222,14 @@ class GeminiVideoClientUnitTest {
     }
 
     @Test
-    void ExtractRecipeWithGemini_R2EndsEarlyWithoutError_VideoNotReadable() {
+    void extractRecipeWithGemini_r2EndsEarly_shouldThrowVideoNotReadable() {
         R2SourceStream shortStream = new R2SourceStream(new ByteArrayInputStream(new byte[]{1, 2, 3}), 10);
         assertCode(() -> client.extractRecipe(shortStream, "video/mp4", "prompt"),
                 RecipeVideoExtractionErrorCode.VIDEO_NOT_READABLE);
     }
 
     @Test
-    void ExtractRecipeWithGemini_UploadEndsBeforeAllBytesRead_VideoNotReadable() {
+    void extractRecipeWithGemini_uploadEndsBeforeAllBytesRead_shouldThrowVideoNotReadable() {
         readUploadBody = false;
         assertCode(this::extract, RecipeVideoExtractionErrorCode.VIDEO_NOT_READABLE);
         assertThat(deletedUploadedFile()).isTrue();
@@ -237,7 +237,7 @@ class GeminiVideoClientUnitTest {
     }
 
     @Test
-    void ExtractRecipeWithGemini_GeminiDropsUpload_AiUnavailable() {
+    void extractRecipeWithGemini_geminiDropsUpload_shouldThrowAiUnavailable() {
         readUploadBody = false;
         uploadFailure = new IOException("Connection reset by Gemini");
         assertCode(this::extract, RecipeVideoExtractionErrorCode.AI_UNAVAILABLE);
@@ -252,16 +252,18 @@ class GeminiVideoClientUnitTest {
         generateReplies.put(model, new ArrayList<>(List.of(replies)));
     }
 
+    // UTCID01
     @Test
-    void ExtractRecipeWithGemini_UTCID01() {
+    void extractRecipeWithGemini_validReply_shouldReturnRecipeAndDeleteUpload() {
         RawExtractedRecipe result = extract();
         assertThat(result.isBakingRecipe()).isTrue();
         assertThat(result.title()).isEqualTo("Bánh flan");
         assertThat(deletedUploadedFile()).isTrue();
     }
 
+    // UTCID02
     @Test
-    void ExtractRecipeWithGemini_UTCID02() {
+    void extractRecipeWithGemini_firstModelNotFound_shouldUseFallbackModel() {
         generate("m1", 404);
         RawExtractedRecipe result = extract();
         assertThat(result.title()).isEqualTo("Bánh flan");
@@ -269,16 +271,18 @@ class GeminiVideoClientUnitTest {
         assertThat(deletedUploadedFile()).isTrue();
     }
 
+    // UTCID03
     @Test
-    void ExtractRecipeWithGemini_UTCID03() {
+    void extractRecipeWithGemini_quotaExceededOnEveryModel_shouldThrowQuotaExceeded() {
         generate("m1", 429);
         generate("m2", 429);
         assertCode(this::extract, RecipeVideoExtractionErrorCode.AI_QUOTA_EXCEEDED);
         assertThat(deletedUploadedFile()).isTrue();
     }
 
+    // UTCID04
     @Test
-    void ExtractRecipeWithGemini_UTCID04() {
+    void extractRecipeWithGemini_unavailableOnEveryModel_shouldRetryThenThrowAiUnavailable() {
         generate("m1", 503);
         generate("m2", 503);
         assertCode(this::extract, RecipeVideoExtractionErrorCode.AI_UNAVAILABLE);
@@ -286,15 +290,17 @@ class GeminiVideoClientUnitTest {
         assertThat(deletedUploadedFile()).isTrue();
     }
 
+    // UTCID05
     @Test
-    void ExtractRecipeWithGemini_UTCID05() {
+    void extractRecipeWithGemini_uploadStartRejected_shouldThrowAiUnavailable() {
         uploadStartStatus = 400;
         assertCode(this::extract, RecipeVideoExtractionErrorCode.AI_UNAVAILABLE);
         assertThat(deletedUploadedFile()).isFalse();
     }
 
+    // UTCID06
     @Test
-    void ExtractRecipeWithGemini_UTCID06() {
+    void extractRecipeWithGemini_timeoutOnEveryModel_shouldThrowAiTimeout() {
         generate("m1", new HttpTimeoutException("timed out"));
         generate("m2", new HttpTimeoutException("timed out"));
         assertCode(this::extract, RecipeVideoExtractionErrorCode.AI_TIMEOUT);
@@ -302,8 +308,9 @@ class GeminiVideoClientUnitTest {
         assertThat(deletedUploadedFile()).isTrue();
     }
 
+    // UTCID13
     @Test
-    void ExtractRecipeWithGemini_UTCID13() {
+    void extractRecipeWithGemini_timeoutOnFirstModel_shouldUseFallbackModel() {
         generate("m1", new HttpTimeoutException("timed out"));
         RawExtractedRecipe result = extract();
         assertThat(result.title()).isEqualTo("Bánh flan");
@@ -312,44 +319,50 @@ class GeminiVideoClientUnitTest {
         assertThat(deletedUploadedFile()).isTrue();
     }
 
+    // UTCID07
     @Test
-    void ExtractRecipeWithGemini_UTCID07() {
+    void extractRecipeWithGemini_uploadProcessingFailed_shouldThrowVideoNotReadable() {
         uploadState = "FAILED";
         assertCode(this::extract, RecipeVideoExtractionErrorCode.VIDEO_NOT_READABLE);
         assertThat(deletedUploadedFile()).isTrue();
     }
 
+    // UTCID08
     @Test
-    void ExtractRecipeWithGemini_UTCID08() {
+    void extractRecipeWithGemini_uploadStillProcessingAfterTimeout_shouldThrowAiTimeout() {
         uploadState = "PROCESSING";
         properties.setProcessingTimeout(Duration.ofSeconds(-1));
         assertCode(this::extract, RecipeVideoExtractionErrorCode.AI_TIMEOUT);
         assertThat(deletedUploadedFile()).isTrue();
     }
 
+    // UTCID09
     @Test
-    void ExtractRecipeWithGemini_UTCID09() {
+    void extractRecipeWithGemini_promptBlocked_shouldThrowAiRefused() {
         generate("m1", "{\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}");
         assertCode(this::extract, RecipeVideoExtractionErrorCode.AI_REFUSED);
         assertThat(deletedUploadedFile()).isTrue();
     }
 
+    // UTCID10
     @Test
-    void ExtractRecipeWithGemini_UTCID10() {
+    void extractRecipeWithGemini_replyCutAtMaxTokens_shouldThrowInvalidResponse() {
         generate("m1", generateBody("{\\\"isBakingRecipe\\\":tr", "MAX_TOKENS"));
         assertCode(this::extract, RecipeVideoExtractionErrorCode.AI_INVALID_RESPONSE);
         assertThat(deletedUploadedFile()).isTrue();
     }
 
+    // UTCID11
     @Test
-    void ExtractRecipeWithGemini_UTCID11() {
+    void extractRecipeWithGemini_recitationFinish_shouldThrowAiRefused() {
         generate("m1", generateBody("", "RECITATION"));
         assertCode(this::extract, RecipeVideoExtractionErrorCode.AI_REFUSED);
         assertThat(deletedUploadedFile()).isTrue();
     }
 
+    // UTCID12
     @Test
-    void ExtractRecipeWithGemini_UTCID12() {
+    void extractRecipeWithGemini_replyNotJson_shouldThrowInvalidResponse() {
         generate("m1", generateBody("not json", "STOP"));
         assertCode(this::extract, RecipeVideoExtractionErrorCode.AI_INVALID_RESPONSE);
         assertThat(deletedUploadedFile()).isTrue();
@@ -360,7 +373,7 @@ class GeminiVideoClientUnitTest {
     }
 
     @Test
-    void ExtractRecipeWithGemini_AsksForConfiguredMaxOutputTokens() throws IOException {
+    void extractRecipeWithGemini_request_shouldAskForConfiguredMaxOutputTokens() throws IOException {
         extract();
         String payload = new String(drain(firstGenerateRequest().bodyPublisher().orElseThrow()),
                 java.nio.charset.StandardCharsets.UTF_8);
@@ -369,7 +382,7 @@ class GeminiVideoClientUnitTest {
     }
 
     @Test
-    void ExtractRecipeWithGemini_Http400SwitchesToFallbackModel() {
+    void extractRecipeWithGemini_http400OnFirstModel_shouldSwitchToFallbackWithoutRetry() {
         generate("m1", 400);
         RawExtractedRecipe result = extract();
         assertThat(result.title()).isEqualTo("Bánh flan");
@@ -380,7 +393,7 @@ class GeminiVideoClientUnitTest {
     }
 
     @Test
-    void ExtractRecipeWithGemini_Http400OnEveryModel_AiUnavailable() {
+    void extractRecipeWithGemini_http400OnEveryModel_shouldThrowAiUnavailable() {
         generate("m1", 400);
         generate("m2", 400);
         assertCode(this::extract, RecipeVideoExtractionErrorCode.AI_UNAVAILABLE);
@@ -412,7 +425,7 @@ class GeminiVideoClientUnitTest {
     }
 
     @Test
-    void ResponseSchemaHasEverySourceAndEvidenceField() {
+    void responseSchema_always_shouldRequireEverySourceAndEvidenceField() {
         Map<String, Object> schema = RecipeExtractionPrompt.responseSchema();
         assertHasRequired(schema, "isBakingRecipe", "titleSource", "titleEvidence", "categorySource",
                 "categoryEvidence", "difficultySource", "difficultyEvidence", "servingsSource", "servingsEvidence");
@@ -429,7 +442,7 @@ class GeminiVideoClientUnitTest {
     }
 
     @Test
-    void ParsesTheNewSourceFields() {
+    void extractRecipeWithGemini_replyWithSourceFields_shouldParseThem() {
         String json = "{\\\"isBakingRecipe\\\":true,\\\"title\\\":\\\"Bánh flan\\\",\\\"titleSource\\\":\\\"STATED\\\","
                 + "\\\"titleEvidence\\\":\\\"00:01 - bánh flan\\\",\\\"servingsSource\\\":\\\"ESTIMATED\\\","
                 + "\\\"steps\\\":[{\\\"instruction\\\":\\\"Hấp\\\",\\\"instructionSource\\\":\\\"STATED\\\","

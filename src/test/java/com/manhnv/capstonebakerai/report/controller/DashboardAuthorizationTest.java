@@ -93,7 +93,7 @@ class DashboardAuthorizationTest {
 
     @Test
     void bakerDashboard() throws Exception {
-        for (String api : List.of("todo", "engagement", "recipe-performance", "rating-summary", "content-gap")) {
+        for (String api : List.of("todo", "engagement", "recipe-performance", "rating-summary", "content-gap", "video-costs")) {
             assertAllowedOnly("/api/v1/recipes/dashboard/" + api, Set.of("ADMIN", "MANAGER", "BAKER_STAFF"));
         }
     }
@@ -107,6 +107,7 @@ class DashboardAuthorizationTest {
                 "/api/v1/staff/dashboard/restock-list?limit=51",
                 "/api/v1/staff/reports/cash-flow?from=2026-12-01",
                 "/api/v1/recipes/dashboard/recipe-performance?limit=0",
+                "/api/v1/recipes/dashboard/video-costs?limit=101",
                 "/api/v1/recipes/dashboard/todo?scope=OTHER")) {
             assertStatus(path, "MANAGER", 400);
         }

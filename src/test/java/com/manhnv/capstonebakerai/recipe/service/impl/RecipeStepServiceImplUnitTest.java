@@ -185,7 +185,7 @@ class RecipeStepServiceImplUnitTest {
     }
 
     @Test
-    void Steps_PersonalRecipe_AreLocked() {
+    void createAndDeleteRecipeStep_personalRecipe_shouldThrowAccessDenied() {
         threeSteps();
         recipe.setRecipeStatus(com.manhnv.capstonebakerai.recipe.enums.RecipeStatus.PERSONAL);
         assertCode(() -> service.createRecipeStep(create(4, RecipeStepType.COOKING, 5).build()),
@@ -195,7 +195,7 @@ class RecipeStepServiceImplUnitTest {
     }
 
     @Test
-    void ReadSteps_CustomerAndGuest_OnlyPublishedRecipes() {
+    void getRecipeSteps_customerOrGuest_shouldSeeOnlyPublishedRecipes() {
         threeSteps();
         when(stepRepository.findByRecipe_Id(eq(recipe.getId()), any())).thenReturn(page(3));
         when(stepRepository.findByRecipe_RecipeStatus(eq(com.manhnv.capstonebakerai.recipe.enums.RecipeStatus.PUBLISHED), any()))
@@ -218,7 +218,7 @@ class RecipeStepServiceImplUnitTest {
     }
 
     @Test
-    void ReadSteps_Staff_SeeEveryStatus() {
+    void getRecipeSteps_staff_shouldSeeEveryStatus() {
         threeSteps();
         recipe.setRecipeStatus(com.manhnv.capstonebakerai.recipe.enums.RecipeStatus.DRAFT);
         when(stepRepository.findByRecipe_Id(eq(recipe.getId()), any())).thenReturn(page(3));
@@ -226,41 +226,47 @@ class RecipeStepServiceImplUnitTest {
         assertThat(service.getByRecipeId(recipe.getId(), null, pageable).getContent()).hasSize(3);
     }
 
+    // UTCID01
     @Test
-    void GetAllRecipeSteps_UTCID01() {
+    void getAllRecipeSteps_noKeyword_shouldReturnAllSteps() {
         when(stepRepository.findAll(any(Pageable.class))).thenReturn(page(3));
         assertThat(service.getAllRecipeSteps(null, pageable).getContent()).hasSize(3);
     }
 
+    // UTCID02
     @Test
-    void GetAllRecipeSteps_UTCID02() {
+    void getAllRecipeSteps_keyword_shouldSearchByInstruction() {
         when(stepRepository.findByInstructionContainingIgnoreCase(eq("Nhào Bột"), any())).thenReturn(page(1));
         assertThat(service.getAllRecipeSteps("Nhào Bột", pageable).getContent()).hasSize(1);
     }
 
+    // UTCID03
     @Test
-    void GetAllRecipeSteps_UTCID03() {
+    void getAllRecipeSteps_keywordWithSpaces_shouldSearchByTrimmedKeyword() {
         when(stepRepository.findByInstructionContainingIgnoreCase(eq("nhào bột"), any())).thenReturn(page(1));
         assertThat(service.getAllRecipeSteps("  nhào bột  ", pageable).getContent()).hasSize(1);
     }
 
+    // UTCID04
     @Test
-    void GetAllRecipeSteps_UTCID04() {
+    void getAllRecipeSteps_emptyKeyword_shouldReturnAllWithoutSearching() {
         when(stepRepository.findAll(any(Pageable.class))).thenReturn(page(3));
         assertThat(service.getAllRecipeSteps("", pageable).getContent()).hasSize(3);
         verify(stepRepository, never()).findByInstructionContainingIgnoreCase(any(), any());
     }
 
+    // UTCID05
     @Test
-    void GetAllRecipeSteps_UTCID05() {
+    void getAllRecipeSteps_keywordWithoutMatch_shouldReturnEmptyPage() {
         when(stepRepository.findByInstructionContainingIgnoreCase(eq("không có"), any())).thenReturn(page(0));
         PageResponse<RecipeStepResponse> result = service.getAllRecipeSteps("không có", pageable);
         assertThat(result.getContent()).isEmpty();
         assertThat(result.getTotalElements()).isZero();
     }
 
+    // UTCID01
     @Test
-    void GetRecipeStepById_UTCID01() {
+    void getRecipeStepById_stepWithResources_shouldReturnIngredientsAndImages() {
         RecipeStep s = step(1, RecipeStepType.COOKING, 5);
         s.setIngredients(List.of(RecipeStepIngredient.builder().id(UUID.randomUUID()).recipeStep(s).recipeIngredient(flourLink).quantity(BigDecimal.TEN).build()));
         s.setTools(List.of());
@@ -271,8 +277,9 @@ class RecipeStepServiceImplUnitTest {
         assertThat(response.getImageIds()).hasSize(1);
     }
 
+    // UTCID02
     @Test
-    void GetRecipeStepById_UTCID02() {
+    void getRecipeStepById_stepWithoutResources_shouldReturnEmptyLists() {
         RecipeStep s = step(1, RecipeStepType.COOKING, 5);
         when(stepRepository.findById(s.getId())).thenReturn(Optional.of(s));
         RecipeStepResponse response = service.getRecipeStepById(s.getId());
@@ -281,13 +288,15 @@ class RecipeStepServiceImplUnitTest {
         assertThat(response.getImageIds()).isEmpty();
     }
 
+    // UTCID03
     @Test
-    void GetRecipeStepById_UTCID03() {
+    void getRecipeStepById_unknownId_shouldThrowStepNotFound() {
         assertThatThrownBy(() -> service.getRecipeStepById(UUID.randomUUID())).hasMessage("RecipeStep not found");
     }
 
+    // UTCID01
     @Test
-    void CreateRecipeStep_UTCID01() {
+    void createRecipeStep_cookingStepWithIngredient_shouldAddStepAndCookTime() {
         twoSteps();
         RecipeStepResponse response = service.createRecipeStep(create(3, RecipeStepType.COOKING, 15)
                 .ingredients(List.of(flour("30"))).build());
@@ -295,15 +304,17 @@ class RecipeStepServiceImplUnitTest {
         assertThat(recipe.getCookTimeMinutes()).isEqualTo(35);
     }
 
+    // UTCID02
     @Test
-    void CreateRecipeStep_UTCID02() {
+    void createRecipeStep_preparationStep_shouldAddPrepTime() {
         twoSteps();
         service.createRecipeStep(create(3, RecipeStepType.PREPARATION, 5).build());
         assertThat(recipe.getPrepTimeMinutes()).isEqualTo(15);
     }
 
+    // UTCID03
     @Test
-    void CreateRecipeStep_UTCID03() {
+    void createRecipeStep_withImages_shouldAttachImages() {
         twoSteps();
         Media m1 = media(MediaStatus.TEMP);
         Media m2 = media(MediaStatus.TEMP);
@@ -314,48 +325,54 @@ class RecipeStepServiceImplUnitTest {
         verify(stepImageRepository).saveAll(anyList());
     }
 
+    // UTCID04
     @Test
-    void CreateRecipeStep_UTCID04() {
+    void createRecipeStep_exactlyRemainingIngredient_shouldSaveStepIngredients() {
         twoSteps();
         service.createRecipeStep(create(3, RecipeStepType.COOKING, 15).ingredients(List.of(flour("50"))).build());
         assertThat(recipe.getCookTimeMinutes()).isEqualTo(35);
         verify(stepIngredientRepository).saveAll(anyList());
     }
 
+    // UTCID05
     @Test
-    void CreateRecipeStep_UTCID05() {
+    void createRecipeStep_unknownRecipe_shouldThrowRecipeNotFound() {
         twoSteps();
         assertThatThrownBy(() -> service.createRecipeStep(create(3, RecipeStepType.COOKING, 15).recipeId(UUID.randomUUID()).build()))
                 .hasMessage("Recipe not found");
         verify(stepRepository, never()).save(any());
     }
 
+    // UTCID06
     @Test
-    void CreateRecipeStep_UTCID06() {
+    void createRecipeStep_existingStepNumber_shouldThrowStepNumberExists() {
         twoSteps();
         assertThatThrownBy(() -> service.createRecipeStep(create(2, RecipeStepType.COOKING, 15).build()))
                 .hasMessage("Step number already exists in recipe");
         verify(stepRepository, never()).save(any());
     }
 
+    // UTCID07
     @Test
-    void CreateRecipeStep_UTCID07() {
+    void createRecipeStep_stepNumberWithGap_shouldThrowNotContinuous() {
         twoSteps();
         assertThatThrownBy(() -> service.createRecipeStep(create(5, RecipeStepType.COOKING, 15).build()))
                 .hasMessage("Step number must be continuous starting from 1");
         verify(stepRepository, never()).save(any());
     }
 
+    // UTCID08
     @Test
-    void CreateRecipeStep_UTCID08() {
+    void createRecipeStep_ingredientAboveRemaining_shouldThrowQuantityExceedsRecipe() {
         twoSteps();
         assertCode(() -> service.createRecipeStep(create(3, RecipeStepType.COOKING, 15).ingredients(List.of(flour("60"))).build()),
                 RecipeErrorCode.STEP_QUANTITY_EXCEEDS_RECIPE);
         verify(stepRepository, never()).save(any());
     }
 
+    // UTCID09
     @Test
-    void CreateRecipeStep_UTCID09() {
+    void createRecipeStep_ingredientNotInRecipe_shouldThrowItemNotInRecipe() {
         twoSteps();
         assertCode(() -> service.createRecipeStep(create(3, RecipeStepType.COOKING, 15)
                         .ingredients(List.of(new StepIngredientEmbeddedRequest(UUID.randomUUID(), BigDecimal.ONE, null))).build()),
@@ -363,8 +380,9 @@ class RecipeStepServiceImplUnitTest {
         verify(stepRepository, never()).save(any());
     }
 
+    // UTCID10
     @Test
-    void CreateRecipeStep_UTCID10() {
+    void createRecipeStep_toolAboveRecipe_shouldThrowQuantityExceedsRecipe() {
         twoSteps();
         assertCode(() -> service.createRecipeStep(create(3, RecipeStepType.COOKING, 15)
                         .tools(List.of(new StepToolEmbeddedRequest(bowlLink.getId(), new BigDecimal("2"), null))).build()),
@@ -372,8 +390,9 @@ class RecipeStepServiceImplUnitTest {
         verify(stepRepository, never()).save(any());
     }
 
+    // UTCID11
     @Test
-    void CreateRecipeStep_UTCID11() {
+    void createRecipeStep_unknownImage_shouldThrowMediaNotFound() {
         twoSteps();
         assertThatThrownBy(() -> service.createRecipeStep(create(3, RecipeStepType.COOKING, 15).imageIds(List.of(UUID.randomUUID())).build()))
                 .isInstanceOf(AppException.class).hasMessageStartingWith("Media not found");
@@ -390,8 +409,9 @@ class RecipeStepServiceImplUnitTest {
                 .recipeStepType(RecipeStepType.COOKING).durationMinutes(20).imageIds(List.of(m1.getId()));
     }
 
+    // UTCID01
     @Test
-    void UpdateRecipeStep_UTCID01() {
+    void updateRecipeStep_sameImages_shouldUpdateStepAndKeepImages() {
         RecipeStepUpdateRequest request = update(2).build();
         RecipeStepResponse response = service.updateRecipeStep(s2.getId(), request);
         assertThat(response.getInstruction()).isEqualTo("Hướng dẫn mới");
@@ -399,8 +419,9 @@ class RecipeStepServiceImplUnitTest {
         verify(recipeRepository).save(recipe);
     }
 
+    // UTCID02
     @Test
-    void UpdateRecipeStep_UTCID02() {
+    void updateRecipeStep_replacedImage_shouldAttachNewAndDeleteOld() {
         RecipeStepUpdateRequest.RecipeStepUpdateRequestBuilder builder = update(2);
         Media m2 = media(MediaStatus.TEMP);
         service.updateRecipeStep(s2.getId(), builder.imageIds(List.of(m2.getId())).build());
@@ -410,8 +431,9 @@ class RecipeStepServiceImplUnitTest {
         verify(cleanupService).deleteIfTempOrDeleting(m1.getId());
     }
 
+    // UTCID03
     @Test
-    void UpdateRecipeStep_UTCID03() {
+    void updateRecipeStep_emptyImageList_shouldDeleteOldImages() {
         RecipeStepUpdateRequest request = update(2).imageIds(List.of()).build();
         service.updateRecipeStep(s2.getId(), request);
         assertThat(m1.getStatus()).isEqualTo(MediaStatus.DELETING);
@@ -419,44 +441,50 @@ class RecipeStepServiceImplUnitTest {
         verify(cleanupService).deleteIfTempOrDeleting(m1.getId());
     }
 
+    // UTCID04
     @Test
-    void UpdateRecipeStep_UTCID04() {
+    void updateRecipeStep_withinRecipeQuantity_shouldSaveStepIngredients() {
         RecipeStepUpdateRequest request = update(2).ingredients(List.of(flour("100"))).build();
         service.updateRecipeStep(s2.getId(), request);
         verify(stepIngredientRepository).saveAll(anyList());
         verify(recipeRepository).save(recipe);
     }
 
+    // UTCID05
     @Test
-    void UpdateRecipeStep_UTCID05() {
+    void updateRecipeStep_unknownId_shouldThrowStepNotFound() {
         RecipeStepUpdateRequest request = update(2).build();
         assertThatThrownBy(() -> service.updateRecipeStep(UUID.randomUUID(), request)).hasMessage("RecipeStep not found");
         verify(stepRepository, never()).save(any());
     }
 
+    // UTCID06
     @Test
-    void UpdateRecipeStep_UTCID06() {
+    void updateRecipeStep_numberOfAnotherStep_shouldThrowStepNumberExists() {
         RecipeStepUpdateRequest request = update(3).build();
         assertThatThrownBy(() -> service.updateRecipeStep(s2.getId(), request)).hasMessage("Step number already exists in recipe");
         verify(stepRepository, never()).save(any());
     }
 
+    // UTCID07
     @Test
-    void UpdateRecipeStep_UTCID07() {
+    void updateRecipeStep_stepNumberWithGap_shouldThrowNotContinuous() {
         RecipeStepUpdateRequest request = update(5).build();
         assertThatThrownBy(() -> service.updateRecipeStep(s2.getId(), request)).hasMessage("Step number must be continuous starting from 1");
         verify(stepRepository, never()).save(any());
     }
 
+    // UTCID08
     @Test
-    void UpdateRecipeStep_UTCID08() {
+    void updateRecipeStep_ingredientAboveRecipe_shouldThrowQuantityExceedsRecipe() {
         RecipeStepUpdateRequest request = update(2).ingredients(List.of(flour("120"))).build();
         assertCode(() -> service.updateRecipeStep(s2.getId(), request), RecipeErrorCode.STEP_QUANTITY_EXCEEDS_RECIPE);
         verify(stepRepository, never()).save(any());
     }
 
+    // UTCID09
     @Test
-    void UpdateRecipeStep_UTCID09() {
+    void updateRecipeStep_duplicateImageIds_shouldThrowDuplicates() {
         RecipeStepUpdateRequest.RecipeStepUpdateRequestBuilder builder = update(2);
         Media m2 = media(MediaStatus.TEMP);
         assertThatThrownBy(() -> service.updateRecipeStep(s2.getId(), builder.imageIds(List.of(m2.getId(), m2.getId())).build()))
@@ -464,8 +492,9 @@ class RecipeStepServiceImplUnitTest {
         verify(stepRepository, never()).save(any());
     }
 
+    // UTCID01
     @Test
-    void DeleteRecipeStep_UTCID01() {
+    void deleteRecipeStep_lastStepWithImages_shouldDeleteStepAndImages() {
         threeSteps();
         Media a = media(MediaStatus.ATTACHED);
         Media b = media(MediaStatus.ATTACHED);
@@ -480,8 +509,9 @@ class RecipeStepServiceImplUnitTest {
         verify(cleanupService).deleteIfTempOrDeleting(b.getId());
     }
 
+    // UTCID02
     @Test
-    void DeleteRecipeStep_UTCID02() {
+    void deleteRecipeStep_lastStepWithoutImages_shouldDeleteStepAndSyncTimes() {
         threeSteps();
         when(stepImageRepository.findMediaIdsByRecipeStepId(s3.getId())).thenReturn(List.of());
         service.deleteRecipeStep(s3.getId());
@@ -490,8 +520,9 @@ class RecipeStepServiceImplUnitTest {
         verify(cleanupService, never()).deleteIfTempOrDeleting(any());
     }
 
+    // UTCID03
     @Test
-    void DeleteRecipeStep_UTCID03() {
+    void deleteRecipeStep_onlyStep_shouldClearRecipeTimes() {
         s1 = step(1, RecipeStepType.PREPARATION, 10);
         when(stepRepository.findById(s1.getId())).thenReturn(Optional.of(s1));
         when(stepRepository.findByRecipe_IdOrderByStepNumberAsc(recipe.getId())).thenReturn(List.of(s1));
@@ -501,40 +532,46 @@ class RecipeStepServiceImplUnitTest {
         assertThat(recipe.getCookTimeMinutes()).isNull();
     }
 
+    // UTCID04
     @Test
-    void DeleteRecipeStep_UTCID04() {
+    void deleteRecipeStep_middleStep_shouldThrowNotContinuous() {
         threeSteps();
         assertThatThrownBy(() -> service.deleteRecipeStep(s2.getId())).hasMessage("Step number must be continuous starting from 1");
         verify(stepRepository, never()).delete(any());
     }
 
+    // UTCID05
     @Test
-    void DeleteRecipeStep_UTCID05() {
+    void deleteRecipeStep_unknownId_shouldThrowStepNotFound() {
         assertThatThrownBy(() -> service.deleteRecipeStep(UUID.randomUUID())).hasMessage("RecipeStep not found");
         verify(stepRepository, never()).delete(any());
     }
 
+    // UTCID01
     @Test
-    void GetStepsByRecipeId_UTCID01() {
+    void getStepsByRecipeId_noKeyword_shouldReturnStepsOfRecipe() {
         when(stepRepository.findByRecipe_Id(eq(recipe.getId()), any())).thenReturn(page(3));
         assertThat(service.getByRecipeId(recipe.getId(), null, pageable).getContent()).hasSize(3);
     }
 
+    // UTCID02
     @Test
-    void GetStepsByRecipeId_UTCID02() {
+    void getStepsByRecipeId_keyword_shouldSearchByInstruction() {
         when(stepRepository.findByRecipe_IdAndInstructionContainingIgnoreCase(eq(recipe.getId()), eq("NƯỚNG"), any())).thenReturn(page(1));
         assertThat(service.getByRecipeId(recipe.getId(), "NƯỚNG", pageable).getContent()).hasSize(1);
     }
 
+    // UTCID03
     @Test
-    void GetStepsByRecipeId_UTCID03() {
+    void getStepsByRecipeId_blankKeyword_shouldReturnAllWithoutSearching() {
         when(stepRepository.findByRecipe_Id(eq(recipe.getId()), any())).thenReturn(page(3));
         assertThat(service.getByRecipeId(recipe.getId(), "   ", pageable).getContent()).hasSize(3);
         verify(stepRepository, never()).findByRecipe_IdAndInstructionContainingIgnoreCase(any(), any(), any());
     }
 
+    // UTCID04
     @Test
-    void GetStepsByRecipeId_UTCID04() {
+    void getStepsByRecipeId_unknownRecipe_shouldReturnEmptyPage() {
         UUID unknown = UUID.randomUUID();
         when(stepRepository.findByRecipe_Id(eq(unknown), any())).thenReturn(page(0));
         assertThat(service.getByRecipeId(unknown, null, pageable).getContent()).isEmpty();

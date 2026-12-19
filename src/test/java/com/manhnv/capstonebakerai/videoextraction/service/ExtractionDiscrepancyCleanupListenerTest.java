@@ -12,7 +12,7 @@ import static org.mockito.Mockito.verify;
 class ExtractionDiscrepancyCleanupListenerTest {
 
     @Test
-    void OnRecipeDeleting_DeletesDiscrepanciesOfThatRecipe() {
+    void onRecipeDeleting_recipeDeletingEvent_shouldDeleteItsDiscrepancies() {
         RecipeExtractionDiscrepancyRepository repository = mock(RecipeExtractionDiscrepancyRepository.class);
         UUID recipeId = UUID.randomUUID();
 

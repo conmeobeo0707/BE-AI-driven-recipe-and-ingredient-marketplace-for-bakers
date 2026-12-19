@@ -32,7 +32,7 @@ class RecipePdfDataLoaderTest {
     }
 
     @Test
-    void buildsModelWithAllRecipeSections() {
+    void toModel_fullRecipe_shouldIncludeEverySection() {
         RecipePdfModel model = RecipePdfDataLoader.toModel(RecipePdfTestData.recipe(RecipeStatus.PUBLISHED));
 
         assertEquals("Bánh bông lan trứng muối", model.title());
@@ -53,7 +53,7 @@ class RecipePdfDataLoaderTest {
     }
 
     @Test
-    void listsStepsInOneSequenceAndKeepsStepDetails() {
+    void toModel_steps_shouldListInOneSequenceWithDetails() {
         RecipePdfModel model = RecipePdfDataLoader.toModel(RecipePdfTestData.recipe(RecipeStatus.PUBLISHED));
 
         assertEquals(List.of(1, 2), model.steps().stream().map(RecipePdfStep::number).toList());
@@ -70,7 +70,7 @@ class RecipePdfDataLoaderTest {
     }
 
     @Test
-    void ordersStepsByNumberRegardlessOfType() {
+    void toModel_mixedStepTypes_shouldOrderByStepNumber() {
         Recipe recipe = RecipePdfTestData.recipe(RecipeStatus.PUBLISHED);
         recipe.setSteps(new ArrayList<>(List.of(
                 RecipePdfTestData.step(recipe, 3, RecipeStepType.PREPARATION, "Bước 3", null),
@@ -83,7 +83,7 @@ class RecipePdfDataLoaderTest {
     }
 
     @Test
-    void limitsStepImagesPerStepAndPerRecipe() {
+    void toModel_manyStepImages_shouldLimitPerStepAndPerRecipe() {
         Recipe recipe = RecipePdfTestData.recipe(RecipeStatus.PUBLISHED);
         List<RecipeStep> steps = new ArrayList<>();
         for (int number = 1; number <= 12; number++) {
@@ -105,13 +105,13 @@ class RecipePdfDataLoaderTest {
     }
 
     @Test
-    void publishedRecipeCanBeExportedByAnyone() {
+    void ensureCanExport_publishedRecipe_shouldAllowAnyone() {
         authenticate(UUID.randomUUID(), "ROLE_CUSTOMER");
         assertDoesNotThrow(() -> RecipePdfDataLoader.ensureCanExport(RecipePdfTestData.recipe(RecipeStatus.PUBLISHED)));
     }
 
     @Test
-    void personalRecipeIsOnlyExportableByOwner() {
+    void ensureCanExport_personalRecipe_shouldAllowOnlyOwner() {
         Recipe recipe = RecipePdfTestData.recipe(RecipeStatus.PERSONAL);
 
         authenticate(RecipePdfTestData.OWNER_ID, "ROLE_CUSTOMER");
@@ -122,7 +122,7 @@ class RecipePdfDataLoaderTest {
     }
 
     @Test
-    void draftAndHiddenRecipesAreOnlyExportableByRecipeManagers() {
+    void ensureCanExport_draftOrHiddenRecipe_shouldAllowOnlyRecipeManagers() {
         for (RecipeStatus status : List.of(RecipeStatus.DRAFT, RecipeStatus.HIDDEN)) {
             Recipe recipe = RecipePdfTestData.recipe(status);
 
