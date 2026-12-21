@@ -32,13 +32,18 @@ public class SecurityExceptionHandler implements AuthenticationEntryPoint, Acces
     @Override
     public void handle(HttpServletRequest request, HttpServletResponse response,
                        AccessDeniedException exception) throws IOException {
-        writeError(response, HttpServletResponse.SC_FORBIDDEN, "Access denied");
+        CommonErrorCode code = CommonErrorCode.FORBIDDEN;
+        writeError(response, HttpServletResponse.SC_FORBIDDEN, ApiResponse.error(code.name(), code.getMessage(), null));
     }
 
     private void writeError(HttpServletResponse response, int status, String message) throws IOException {
+        writeError(response, status, ApiResponse.error(message));
+    }
+
+    private void writeError(HttpServletResponse response, int status, ApiResponse<?> body) throws IOException {
         response.setStatus(status);
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-        response.getWriter().write(objectMapper.writeValueAsString(ApiResponse.error(message)));
+        response.getWriter().write(objectMapper.writeValueAsString(body));
     }
 }

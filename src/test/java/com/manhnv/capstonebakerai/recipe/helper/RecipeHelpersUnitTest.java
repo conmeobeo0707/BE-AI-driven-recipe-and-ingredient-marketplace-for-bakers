@@ -202,7 +202,10 @@ class RecipeHelpersUnitTest {
         stubMedia();
         UUID m9 = UUID.randomUUID();
         assertThatThrownBy(() -> mediaHelper.loadMediaMap(Set.of(m1, m9)))
-                .isInstanceOf(AppException.class).hasMessage("Media not found: [" + m9 + "]");
+                .isInstanceOf(AppException.class).satisfies(e -> {
+                    assertThat(((AppException) e).getErrorCode()).isEqualTo(RecipeErrorCode.MEDIA_NOT_FOUND);
+                    assertThat(((AppException) e).getData()).isEqualTo(Map.of("mediaIds", List.of(m9)));
+                });
     }
 
     // UTCID01
@@ -225,7 +228,10 @@ class RecipeHelpersUnitTest {
     @Test
     void resolveMedia_idNotInMap_shouldThrowMediaNotFound() {
         assertThatThrownBy(() -> mediaHelper.resolveMedia(m1, MediaType.IMAGE, Map.of(), Set.of()))
-                .isInstanceOf(AppException.class).hasMessage("Media not found: " + m1);
+                .isInstanceOf(AppException.class).satisfies(e -> {
+                    assertThat(((AppException) e).getErrorCode()).isEqualTo(RecipeErrorCode.MEDIA_NOT_FOUND);
+                    assertThat(((AppException) e).getData()).isEqualTo(Map.of("mediaIds", List.of(m1)));
+                });
     }
 
     // UTCID04
@@ -233,7 +239,10 @@ class RecipeHelpersUnitTest {
     void resolveMedia_wrongType_shouldThrowWrongType() {
         Map<UUID, Media> map = Map.of(m1, media(m1, MediaType.IMAGE, MediaStatus.TEMP));
         assertThatThrownBy(() -> mediaHelper.resolveMedia(m1, MediaType.VIDEO, map, Set.of()))
-                .isInstanceOf(AppException.class).hasMessage("Media " + m1 + " must have type VIDEO");
+                .isInstanceOf(AppException.class).satisfies(e -> {
+                    assertThat(((AppException) e).getErrorCode()).isEqualTo(RecipeErrorCode.MEDIA_TYPE_MISMATCH);
+                    assertThat(((AppException) e).getData()).isEqualTo(Map.of("mediaIds", List.of(m1), "expectedType", "VIDEO"));
+                });
     }
 
     // UTCID05
@@ -242,7 +251,10 @@ class RecipeHelpersUnitTest {
         UUID m3 = UUID.randomUUID();
         Map<UUID, Media> map = Map.of(m3, media(m3, MediaType.IMAGE, MediaStatus.ATTACHED));
         assertThatThrownBy(() -> mediaHelper.resolveMedia(m3, MediaType.IMAGE, map, Set.of()))
-                .isInstanceOf(AppException.class).hasMessage("Media " + m3 + " is already attached to another resource");
+                .isInstanceOf(AppException.class).satisfies(e -> {
+                    assertThat(((AppException) e).getErrorCode()).isEqualTo(RecipeErrorCode.MEDIA_ALREADY_ATTACHED);
+                    assertThat(((AppException) e).getData()).isEqualTo(Map.of("mediaIds", List.of(m3)));
+                });
     }
 
     private static RecipeStepEmbeddedRequest embedded(RecipeStepType type, Integer duration) {

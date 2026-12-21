@@ -69,7 +69,7 @@ public class RecipeMediaHelper {
         if (mediaById.size() != uniqueIds.size()) {
             Set<UUID> missing = new HashSet<>(uniqueIds);
             missing.removeAll(mediaById.keySet());
-            throw new AppException(RecipeErrorCode.MEDIA_NOT_FOUND, "Media not found: " + missing);
+            throw mediaError(RecipeErrorCode.MEDIA_NOT_FOUND, Map.of("mediaIds", List.copyOf(missing)));
         }
         return mediaById;
     }
@@ -77,16 +77,22 @@ public class RecipeMediaHelper {
     public Media resolveMedia(UUID mediaId, MediaType expectedType, Map<UUID, Media> mediaById,
                               Set<UUID> currentlyAttachedMediaIds) {
         Media media = mediaById.get(mediaId);
-        if (media == null) throw new AppException(RecipeErrorCode.MEDIA_NOT_FOUND, "Media not found: " + mediaId);
+        if (media == null) throw mediaError(RecipeErrorCode.MEDIA_NOT_FOUND, Map.of("mediaIds", List.of(mediaId)));
         if (media.getType() != expectedType) {
-            throw new AppException(RecipeErrorCode.MEDIA_TYPE_MISMATCH, "Media " + mediaId + " must have type " + expectedType);
+            throw mediaError(RecipeErrorCode.MEDIA_TYPE_MISMATCH,
+                    Map.of("mediaIds", List.of(mediaId), "expectedType", expectedType.name()));
         }
         if (media.getStatus() != MediaStatus.TEMP && !currentlyAttachedMediaIds.contains(mediaId)) {
-            throw new AppException(RecipeErrorCode.MEDIA_ALREADY_ATTACHED, "Media " + mediaId + " is already attached to another resource");
+            throw mediaError(RecipeErrorCode.MEDIA_ALREADY_ATTACHED, Map.of("mediaIds", List.of(mediaId)));
         }
         media.setStatus(MediaStatus.ATTACHED);
         media.setTempSince(null);
         return media;
+    }
+
+    /** The files at fault go in {@code data.mediaIds}, so the app can point at them. */
+    private static AppException mediaError(RecipeErrorCode code, Map<String, Object> data) {
+        return new AppException(code, code.getMessage(), data);
     }
 
     public void saveStepImages(RecipeStep step, List<UUID> mediaIds, Map<UUID, Media> mediaById,

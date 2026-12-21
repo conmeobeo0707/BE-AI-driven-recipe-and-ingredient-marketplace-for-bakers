@@ -36,6 +36,10 @@ public class RecipeVideoRender {
     @Column(name = "error_message", length = 2000)
     private String errorMessage;
 
+    /** Why the render FAILED, a {@code VideoRenderFailureCode} name; null unless FAILED. */
+    @Column(name = "error_code", length = 64)
+    private String errorCode;
+
     /**
      * The video plan (theme and per-step action clips) chosen when the render was requested, kept so a
      * render that waits for its AI clips (GENERATING_CLIPS, after PLANNING) can be built later with the same design.
@@ -48,6 +52,10 @@ public class RecipeVideoRender {
 
     @Column(name = "completed_at")
     private Instant completedAt;
+
+    /** When the render was sent to Shotstack (PROCESSING); its time limit is counted from here, not createdAt. */
+    @Column(name = "processing_started_at")
+    private Instant processingStartedAt;
 
     @PrePersist
     void onCreate() {

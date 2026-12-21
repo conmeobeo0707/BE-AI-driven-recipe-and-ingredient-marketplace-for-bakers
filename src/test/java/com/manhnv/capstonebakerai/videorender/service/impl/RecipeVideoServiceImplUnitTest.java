@@ -54,8 +54,14 @@ import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.web.server.ResponseStatusException;
+import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.common.exception.ErrorCode;
+import com.manhnv.capstonebakerai.recipe.exception.RecipeErrorCode;
+import com.manhnv.capstonebakerai.videorender.exception.VideoRenderErrorCode;
 
 import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -140,11 +146,21 @@ class RecipeVideoServiceImplUnitTest {
             render.setDesignJson(inv.getArgument(1));
             return 1;
         });
-        when(renderRepository.failPlanning(any(), any(), any())).thenAnswer(inv -> {
+        when(renderRepository.failPlanning(any(), any(), any(), any())).thenAnswer(inv -> {
             RecipeVideoRender render = renders.get(inv.<UUID>getArgument(0));
             if (!"PLANNING".equals(render.getStatus())) return 0;
             render.setStatus("FAILED");
-            render.setErrorMessage(inv.getArgument(1));
+            render.setErrorCode(inv.getArgument(1));
+            render.setErrorMessage(inv.getArgument(2));
+            return 1;
+        });
+        when(renderRepository.failProcessing(any(), any(), any(), any())).thenAnswer(inv -> {
+            RecipeVideoRender render = renders.get(inv.<UUID>getArgument(0));
+            if (render == null || !"PROCESSING".equals(render.getStatus())) return 0;
+            render.setStatus("FAILED");
+            render.setErrorCode(inv.getArgument(1));
+            render.setErrorMessage(inv.getArgument(2));
+            render.setCompletedAt(inv.getArgument(3));
             return 1;
         });
         when(recipeRepository.findByIdForUpdate(any())).thenAnswer(inv -> recipeRepository.findById(inv.getArgument(0)));
@@ -210,6 +226,11 @@ class RecipeVideoServiceImplUnitTest {
         return render;
     }
 
+    private static void assertCode(ThrowingCallable call, ErrorCode code) {
+        assertThatThrownBy(call).isInstanceOf(AppException.class)
+                .satisfies(e -> assertThat(((AppException) e).getErrorCode()).isEqualTo(code));
+    }
+
     private static void assertStatus(ThrowingCallable call, HttpStatus status, String reason) {
         assertThatThrownBy(call).isInstanceOf(ResponseStatusException.class).satisfies(e -> {
             assertThat(((ResponseStatusException) e).getStatusCode().value()).isEqualTo(status.value());
@@ -267,7 +288,7 @@ class RecipeVideoServiceImplUnitTest {
     @Test
     void createVideo_recipeNotFound_shouldThrowNotFound() {
         TestAuth.login(owner, "ROLE_CUSTOMER");
-        assertStatus(() -> service.createVideo(request(UUID.randomUUID())), HttpStatus.NOT_FOUND, "Recipe not found");
+        assertCode(() -> service.createVideo(request(UUID.randomUUID())), RecipeErrorCode.RECIPE_NOT_FOUND);
         verify(renderRepository, never()).save(any());
     }
 
@@ -276,7 +297,7 @@ class RecipeVideoServiceImplUnitTest {
     void createVideo_notOwner_shouldThrowForbidden() {
         fullRecipe();
         TestAuth.login(other, "ROLE_STAFF");
-        assertStatus(() -> service.createVideo(request(recipe.getId())), HttpStatus.FORBIDDEN, "Only the recipe owner can create its video");
+        assertCode(() -> service.createVideo(request(recipe.getId())), VideoRenderErrorCode.VIDEO_RENDER_ACCESS_DENIED);
         verify(renderRepository, never()).save(any());
     }
 
@@ -286,8 +307,7 @@ class RecipeVideoServiceImplUnitTest {
         fullRecipe();
         TestAuth.login(owner, "ROLE_CUSTOMER");
         when(renderRepository.existsByRecipeIdAndStatusIn(eq(recipe.getId()), anyCollection())).thenReturn(true);
-        assertStatus(() -> service.createVideo(request(recipe.getId())), HttpStatus.CONFLICT,
-                "A video is already being rendered for this recipe");
+        assertCode(() -> service.createVideo(request(recipe.getId())), VideoRenderErrorCode.VIDEO_RENDER_IN_PROGRESS);
         verify(shotstackService, never()).createRender(any());
         verify(renderRepository, never()).save(any());
     }
@@ -301,6 +321,7 @@ class RecipeVideoServiceImplUnitTest {
         RecipeVideoRender render = createAndSend();
         assertThat(render.getStatus()).isEqualTo("FAILED");
         assertThat(render.getErrorMessage()).isEqualTo("Shotstack API key is not configured");
+        assertThat(render.getErrorCode()).isEqualTo("RENDER_FAILED");
         verify(notificationService).create(eq(owner), eq("Tạo video AI thất bại"), anyString(), any(), any());
     }
 
@@ -370,6 +391,7 @@ class RecipeVideoServiceImplUnitTest {
         RecipeVideoRender render = createAndPlan();
         assertThat(render.getStatus()).isEqualTo("FAILED");
         assertThat(render.getErrorMessage()).contains("AI viết kịch bản");
+        assertThat(render.getErrorCode()).isEqualTo("SCRIPT_GENERATION_FAILED");
         verify(narrator, never()).speak(anyList(), any());
         verify(clipLibrary, never()).request(anyList(), any());
         verify(notificationService).create(eq(owner), eq("Tạo video AI thất bại"),
@@ -379,7 +401,7 @@ class RecipeVideoServiceImplUnitTest {
     // UTCID02
     @Test
     void getLatestRender_neverRequested_shouldThrowNotFound() {
-        assertStatus(() -> service.getLatestRender(UUID.randomUUID()), HttpStatus.NOT_FOUND, "No video was requested for this recipe");
+        assertCode(() -> service.getLatestRender(UUID.randomUUID()), VideoRenderErrorCode.VIDEO_RENDER_NOT_FOUND);
     }
 
     // UTCID01
@@ -390,6 +412,7 @@ class RecipeVideoServiceImplUnitTest {
         TestAuth.login(owner, "ROLE_CUSTOMER");
         RecipeVideoRenderResponse response = service.cancelProcessingRender(recipe.getId());
         assertThat(response.getStatus()).isEqualTo("FAILED");
+        assertThat(response.getErrorCode()).isEqualTo("CANCELLED_BY_USER");
         assertThat(render.getErrorMessage()).isEqualTo("Cancelled by user");
         assertThat(render.getCompletedAt()).isNotNull();
     }
@@ -408,7 +431,7 @@ class RecipeVideoServiceImplUnitTest {
     @Test
     void cancelProcessingRender_recipeNotFound_shouldThrowNotFound() {
         TestAuth.login(owner, "ROLE_CUSTOMER");
-        assertStatus(() -> service.cancelProcessingRender(UUID.randomUUID()), HttpStatus.NOT_FOUND, "Recipe not found");
+        assertCode(() -> service.cancelProcessingRender(UUID.randomUUID()), RecipeErrorCode.RECIPE_NOT_FOUND);
         verify(renderRepository, never()).save(any());
     }
 
@@ -418,7 +441,7 @@ class RecipeVideoServiceImplUnitTest {
         fullRecipe();
         RecipeVideoRender render = processing(recipe.getId());
         TestAuth.login(other, "ROLE_CUSTOMER");
-        assertStatus(() -> service.cancelProcessingRender(recipe.getId()), HttpStatus.FORBIDDEN, "Only the recipe owner can create its video");
+        assertCode(() -> service.cancelProcessingRender(recipe.getId()), VideoRenderErrorCode.VIDEO_RENDER_ACCESS_DENIED);
         assertThat(render.getStatus()).isEqualTo("PROCESSING");
     }
 
@@ -427,7 +450,7 @@ class RecipeVideoServiceImplUnitTest {
     void cancelProcessingRender_noRenderInProgress_shouldThrowNotFound() {
         fullRecipe();
         TestAuth.login(owner, "ROLE_CUSTOMER");
-        assertStatus(() -> service.cancelProcessingRender(recipe.getId()), HttpStatus.NOT_FOUND, "No render in progress for this recipe");
+        assertCode(() -> service.cancelProcessingRender(recipe.getId()), VideoRenderErrorCode.VIDEO_RENDER_NOT_FOUND);
         verify(renderRepository, never()).save(any());
     }
 
@@ -1021,9 +1044,9 @@ class RecipeVideoServiceImplUnitTest {
         fullRecipe();
         TestAuth.login(owner, "ROLE_CUSTOMER");
         doThrow(new TaskRejectedException("full")).when(jobDispatcher).dispatch(any());
-        assertStatus(() -> service.createVideo(request(recipe.getId())), HttpStatus.SERVICE_UNAVAILABLE,
-                "Too many videos are being prepared, please try again later");
+        assertCode(() -> service.createVideo(request(recipe.getId())), VideoRenderErrorCode.VIDEO_RENDER_BUSY);
         assertThat(renders.values()).extracting(RecipeVideoRender::getStatus).containsExactly("FAILED");
+        assertThat(renders.values()).extracting(RecipeVideoRender::getErrorCode).containsExactly("RENDER_QUEUE_FULL");
     }
 
     // UTCID01
@@ -1049,6 +1072,7 @@ class RecipeVideoServiceImplUnitTest {
         RecipeVideoRender render = createAndPlan();
         assertThat(render.getStatus()).isEqualTo("FAILED");
         assertThat(render.getErrorMessage()).isEqualTo("boom");
+        assertThat(render.getErrorCode()).isEqualTo("RENDER_FAILED");
         verify(notificationService).create(eq(owner), eq("Tạo video AI thất bại"), anyString(), any(), any());
     }
 
@@ -1194,7 +1218,94 @@ class RecipeVideoServiceImplUnitTest {
                 .thenReturn(List.copyOf(renders.values()));
         service.failStalledPlanning();
         assertThat(renders.values()).extracting(RecipeVideoRender::getStatus).containsExactly("FAILED");
+        assertThat(renders.values()).extracting(RecipeVideoRender::getErrorCode).containsExactly("RENDER_INTERRUPTED");
         verify(notificationService).create(eq(owner), eq("Tạo video AI thất bại"), anyString(), any(), any());
+    }
+
+    // ------------------------------------------------------------ PROCESSING time limit
+
+    private RecipeVideoRender stalledProcessing() {
+        fullRecipe();
+        RecipeVideoRender render = RecipeVideoRender.builder().id(UUID.randomUUID()).recipeId(recipe.getId())
+                .userId(owner).renderId("r-stalled").status("PROCESSING")
+                .createdAt(Instant.now().minus(Duration.ofMinutes(90)))
+                .processingStartedAt(Instant.now().minus(Duration.ofMinutes(31))).build();
+        renders.put(render.getId(), render);
+        return render;
+    }
+
+    // UTCID01
+    @Test
+    void continueRender_sentToShotstack_shouldRecordWhenProcessingStarted() {
+        fullRecipe();
+        TestAuth.login(owner, "ROLE_CUSTOMER");
+        Instant before = Instant.now();
+        RecipeVideoRender render = createAndSend();
+        assertThat(render.getStatus()).isEqualTo("PROCESSING");
+        assertThat(render.getProcessingStartedAt()).isNotNull().isAfterOrEqualTo(before);
+    }
+
+    // UTCID02
+    @Test
+    void failStalledProcessing_pastTimeLimit_shouldFailWithCodeAndNotify() {
+        RecipeVideoRender render = stalledProcessing();
+        ArgumentCaptor<Instant> limit = ArgumentCaptor.forClass(Instant.class);
+        when(renderRepository.findAllByStatusAndProcessingStartedAtBefore(eq("PROCESSING"), limit.capture()))
+                .thenReturn(List.of(render));
+        Instant now = Instant.now();
+        service.failStalledProcessing();
+        // Counted from when processing started, 30 minutes by default, not from createdAt.
+        assertThat(Duration.between(limit.getValue(), now).toMinutes()).isBetween(29L, 30L);
+        verify(renderRepository).startUntimedProcessing(any());
+        assertThat(render.getStatus()).isEqualTo("FAILED");
+        assertThat(render.getErrorCode()).isEqualTo("RENDER_FAILED");
+        assertThat(render.getErrorMessage()).contains("r-stalled").contains("30 minutes");
+        assertThat(render.getCompletedAt()).isNotNull();
+        verify(notificationService).create(eq(owner), eq("Tạo video AI thất bại"), anyString(), any(), any());
+    }
+
+    // UTCID03
+    @Test
+    void failStalledProcessing_finishedMeanwhile_shouldNotNotify() {
+        RecipeVideoRender render = stalledProcessing();
+        when(renderRepository.findAllByStatusAndProcessingStartedAtBefore(eq("PROCESSING"), any()))
+                .thenReturn(List.of(render));
+        render.setStatus("DONE");
+        service.failStalledProcessing();
+        assertThat(render.getStatus()).isEqualTo("DONE");
+        verify(notificationService, never()).create(any(), any(), any(), any(), any());
+    }
+
+    // UTCID04
+    @Test
+    void failStalledProcessing_nothingStalled_shouldDoNothing() {
+        RecipeVideoRender render = stalledProcessing();
+        when(renderRepository.findAllByStatusAndProcessingStartedAtBefore(eq("PROCESSING"), any())).thenReturn(List.of());
+        service.failStalledProcessing();
+        assertThat(render.getStatus()).isEqualTo("PROCESSING");
+        verify(renderRepository, never()).failProcessing(any(), any(), any(), any());
+    }
+
+    // UTCID05
+    @Test
+    void planRender_noCredits_shouldFailWithCreditExhausted() {
+        fullRecipe();
+        TestAuth.login(owner, "ROLE_CUSTOMER");
+        when(scriptWriter.write(any())).thenThrow(com.manhnv.capstonebakerai.videorender.service.VideoStoppedException
+                .noCredits(null, new com.manhnv.capstonebakerai.videorender.client.InsufficientCreditsException("{}", null)));
+        RecipeVideoRender render = createAndPlan();
+        assertThat(render.getStatus()).isEqualTo("FAILED");
+        assertThat(render.getErrorCode()).isEqualTo("RENDER_CREDIT_EXHAUSTED");
+    }
+
+    // UTCID06
+    @Test
+    void getLatestRender_failedBeforeErrorCodeExisted_shouldStillHaveCode() {
+        UUID recipeId = UUID.randomUUID();
+        when(renderRepository.findFirstByRecipeIdOrderByCreatedAtDesc(recipeId)).thenReturn(Optional.of(
+                RecipeVideoRender.builder().recipeId(recipeId).renderId("r").status("FAILED")
+                        .errorMessage("Cancelled by user").build()));
+        assertThat(service.getLatestRender(recipeId).getErrorCode()).isEqualTo("CANCELLED_BY_USER");
     }
 
     // ------------------------------------------------------------ step narration

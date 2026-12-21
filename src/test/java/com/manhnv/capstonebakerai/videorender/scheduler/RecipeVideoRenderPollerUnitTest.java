@@ -96,4 +96,23 @@ class RecipeVideoRenderPollerUnitTest {
         verify(recipeVideoService).continueRender(second);
         verify(shotstackService).pollAndPublish("r-1");
     }
+
+    // UTCID07
+    @Test
+    void pollRecipeVideoRenders_shouldFailStalledProcessingBeforePollingShotstack() {
+        when(renderRepository.findAllByStatus("PROCESSING")).thenReturn(List.of(render("r-1")));
+        poller.run();
+        var order = inOrder(recipeVideoService, shotstackService);
+        order.verify(recipeVideoService).failStalledProcessing();
+        order.verify(shotstackService).pollAndPublish("r-1");
+    }
+
+    // UTCID08
+    @Test
+    void pollRecipeVideoRenders_stalledCheckFails_shouldStillPollShotstack() {
+        doThrow(new IllegalStateException("db down")).when(recipeVideoService).failStalledProcessing();
+        when(renderRepository.findAllByStatus("PROCESSING")).thenReturn(List.of(render("r-1")));
+        assertThatCode(poller::run).doesNotThrowAnyException();
+        verify(shotstackService).pollAndPublish("r-1");
+    }
 }

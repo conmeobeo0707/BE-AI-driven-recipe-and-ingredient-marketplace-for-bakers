@@ -22,6 +22,12 @@ public interface RecipeVideoService {
     /** Fails renders stuck in PLANNING (the server restarted while planning them). Called by the poller. */
     void failStalledPlanning();
 
+    /**
+     * Fails renders still PROCESSING too long after they were sent to Shotstack (status calls, the download or the
+     * upload keep failing), with a notification, so a new video can be requested. Called by the poller.
+     */
+    void failStalledProcessing();
+
     void handleRenderResult(ShotstackRenderVerifiedEvent result);
 
     /** The latest render of a recipe, whatever its status; 404 when none was ever requested. */

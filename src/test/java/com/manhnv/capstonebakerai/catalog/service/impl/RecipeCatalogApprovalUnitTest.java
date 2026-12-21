@@ -149,6 +149,13 @@ class RecipeCatalogApprovalUnitTest {
                 .satisfies(e -> assertThat(((AppException) e).getErrorCode()).isEqualTo(code));
     }
 
+    private static void assertNames(ThrowingCallable call, ErrorCode code, String... names) {
+        assertThatThrownBy(call).isInstanceOf(AppException.class).satisfies(e -> {
+            assertThat(((AppException) e).getErrorCode()).isEqualTo(code);
+            assertThat(((AppException) e).getData()).isEqualTo(Map.of("names", List.of(names)));
+        });
+    }
+
     private static List<Object[]> usage(UUID id, long total) {
         List<Object[]> rows = new ArrayList<>();
         rows.add(new Object[]{id, total});
@@ -304,7 +311,8 @@ class RecipeCatalogApprovalUnitTest {
     // UTCID07
     @Test
     void approveIngredient_nameOfAnotherIngredient_shouldThrowNameAlreadyInUse() {
-        assertCode(() -> ingredientService.approve(matcha.getId(), new ApproveCatalogItemRequest("bột mì")), IngredientAliasErrorCode.NAME_ALREADY_IN_USE);
+        assertNames(() -> ingredientService.approve(matcha.getId(), new ApproveCatalogItemRequest("bột mì")),
+                IngredientAliasErrorCode.NAME_ALREADY_IN_USE, "bột mì");
         assertThat(matcha.getStatus()).isEqualTo(CatalogStatus.AI_GENERATED);
         verify(ingredientRepository, never()).saveAndFlush(any());
     }
@@ -466,7 +474,7 @@ class RecipeCatalogApprovalUnitTest {
     // UTCID06
     @Test
     void createMeasurementUnit_existingNameInUppercase_shouldThrowNameAlreadyInUse() {
-        assertCode(() -> unitService.create(unitRequest("G", null)), MeasurementUnitErrorCode.NAME_ALREADY_IN_USE);
+        assertNames(() -> unitService.create(unitRequest("G", null)), MeasurementUnitErrorCode.NAME_ALREADY_IN_USE, "G");
         verify(unitRepository, never()).saveAndFlush(any());
     }
 
@@ -474,15 +482,15 @@ class RecipeCatalogApprovalUnitTest {
     @Test
     void createMeasurementUnit_aliasOfAnotherUnit_shouldThrowNameAlreadyInUse() {
         unitAlias(gram, "gam");
-        assertCode(() -> unitService.create(unitRequest("Gam", null)), MeasurementUnitErrorCode.NAME_ALREADY_IN_USE);
+        assertNames(() -> unitService.create(unitRequest("Gam", null)), MeasurementUnitErrorCode.NAME_ALREADY_IN_USE, "Gam");
         verify(unitRepository, never()).saveAndFlush(any());
     }
 
     // UTCID08
     @Test
     void createMeasurementUnit_sameAliasTwice_shouldThrowDuplicateNamesInRequest() {
-        assertCode(() -> unitService.create(unitRequest("ml", List.of(new SaveMeasurementUnitAliasRequest("mili"),
-                new SaveMeasurementUnitAliasRequest("MILI")))), MeasurementUnitErrorCode.DUPLICATE_NAMES_IN_REQUEST);
+        assertNames(() -> unitService.create(unitRequest("ml", List.of(new SaveMeasurementUnitAliasRequest("mili"),
+                new SaveMeasurementUnitAliasRequest("MILI")))), MeasurementUnitErrorCode.DUPLICATE_NAMES_IN_REQUEST, "MILI");
     }
 
     // UTCID01
@@ -949,7 +957,7 @@ class RecipeCatalogApprovalUnitTest {
     void addMeasurementUnitAliasesBatch_aliasOfAnotherUnit_shouldThrowNameAlreadyInUse() {
         MeasurementUnitAlias other = unitAlias(cup, "chén");
         when(unitAliasRepository.findAllByNormalizedAliasIn(anyCollection())).thenReturn(List.of(other));
-        assertCode(() -> unitAliasService.addAll(gram, aliasRequests("gam", "chén")), MeasurementUnitErrorCode.NAME_ALREADY_IN_USE);
+        assertNames(() -> unitAliasService.addAll(gram, aliasRequests("gam", "chén")), MeasurementUnitErrorCode.NAME_ALREADY_IN_USE, "chén");
         verify(unitAliasRepository, never()).saveAndFlush(any());
     }
 

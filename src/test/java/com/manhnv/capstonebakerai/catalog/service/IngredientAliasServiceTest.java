@@ -20,6 +20,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -191,6 +192,7 @@ public class IngredientAliasServiceTest {
 
             assertThatThrownBy(() -> service.add(flour.getId(), new SaveIngredientAliasRequest("Sugar", "en")))
                     .isInstanceOf(AppException.class)
+                    .satisfies(e -> assertThat(((AppException) e).getData()).isEqualTo(Map.of("names", List.of("Sugar"))))
                     .extracting("errorCode").isEqualTo(IngredientAliasErrorCode.NAME_ALREADY_IN_USE);
             verify(aliasRepository, never()).saveAndFlush(any());
         }
@@ -219,6 +221,7 @@ public class IngredientAliasServiceTest {
 
             assertThatThrownBy(() -> service.add(flour.getId(), new SaveIngredientAliasRequest("Flour", "en")))
                     .isInstanceOf(AppException.class)
+                    .satisfies(e -> assertThat(((AppException) e).getData()).isEqualTo(Map.of("names", List.of("Flour"))))
                     .extracting("errorCode").isEqualTo(IngredientAliasErrorCode.NAME_ALREADY_IN_USE);
         }
     }
@@ -406,7 +409,7 @@ public class IngredientAliasServiceTest {
                     new SaveIngredientAliasRequest("Flour", "en"),
                     new SaveIngredientAliasRequest(" FLOUR ", "en"))))
                     .isInstanceOf(AppException.class)
-                    .hasMessageContaining("FLOUR")
+                    .satisfies(e -> assertThat(((AppException) e).getData()).isEqualTo(Map.of("names", List.of("FLOUR"))))
                     .extracting("errorCode").isEqualTo(IngredientAliasErrorCode.DUPLICATE_NAMES_IN_REQUEST);
             verify(aliasRepository, never()).saveAndFlush(any());
         }
@@ -465,7 +468,8 @@ public class IngredientAliasServiceTest {
                     new SaveIngredientAliasRequest("Flour", "en"),
                     new SaveIngredientAliasRequest(" Sugar ", "en"))))
                     .isInstanceOf(AppException.class)
-                    .hasMessageContaining("Sugar")
+                    // Only the taken name, not the ingredient's own one sent with it.
+                    .satisfies(e -> assertThat(((AppException) e).getData()).isEqualTo(Map.of("names", List.of("Sugar"))))
                     .extracting("errorCode").isEqualTo(IngredientAliasErrorCode.NAME_ALREADY_IN_USE);
             verify(aliasRepository, never()).saveAndFlush(any());
         }
@@ -480,7 +484,7 @@ public class IngredientAliasServiceTest {
                     new SaveIngredientAliasRequest("Flour", "en"),
                     new SaveIngredientAliasRequest("ĐƯỜNG", "vi"))))
                     .isInstanceOf(AppException.class)
-                    .hasMessageContaining("ĐƯỜNG")
+                    .satisfies(e -> assertThat(((AppException) e).getData()).isEqualTo(Map.of("names", List.of("ĐƯỜNG"))))
                     .extracting("errorCode").isEqualTo(IngredientAliasErrorCode.NAME_ALREADY_IN_USE);
             verify(aliasRepository, never()).saveAndFlush(any());
         }

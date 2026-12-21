@@ -26,6 +26,15 @@ public interface RecipeVideoRenderRepository extends JpaRepository<RecipeVideoRe
 
     List<RecipeVideoRender> findAllByStatusAndCreatedAtBefore(String status, Instant before);
 
+    List<RecipeVideoRender> findAllByStatusAndProcessingStartedAtBefore(String status, Instant before);
+
+    /** PROCESSING renders saved before processing_started_at existed get their time limit counted from now. */
+    @Transactional
+    @Modifying(clearAutomatically = true)
+    @Query("update RecipeVideoRender x set x.processingStartedAt = :now "
+            + "where x.status = 'PROCESSING' and x.processingStartedAt is null")
+    int startUntimedProcessing(@Param("now") Instant now);
+
     boolean existsByIdAndStatus(UUID id, String status);
 
     /** PLANNING to GENERATING_CLIPS; 0 when the render was cancelled meanwhile. */
@@ -38,9 +47,18 @@ public interface RecipeVideoRenderRepository extends JpaRepository<RecipeVideoRe
     /** PLANNING to FAILED; 0 when the render is no longer being planned. */
     @Transactional
     @Modifying(clearAutomatically = true)
-    @Query("update RecipeVideoRender x set x.status = 'FAILED', x.errorMessage = :error, x.completedAt = :completedAt "
-            + "where x.id = :id and x.status = 'PLANNING'")
-    int failPlanning(@Param("id") UUID id, @Param("error") String error, @Param("completedAt") Instant completedAt);
+    @Query("update RecipeVideoRender x set x.status = 'FAILED', x.errorCode = :errorCode, x.errorMessage = :error, "
+            + "x.completedAt = :completedAt where x.id = :id and x.status = 'PLANNING'")
+    int failPlanning(@Param("id") UUID id, @Param("errorCode") String errorCode, @Param("error") String error,
+                     @Param("completedAt") Instant completedAt);
+
+    /** PROCESSING to FAILED; 0 when the render finished, failed or was cancelled meanwhile. */
+    @Transactional
+    @Modifying(clearAutomatically = true)
+    @Query("update RecipeVideoRender x set x.status = 'FAILED', x.errorCode = :errorCode, x.errorMessage = :error, "
+            + "x.completedAt = :completedAt where x.id = :id and x.status = 'PROCESSING'")
+    int failProcessing(@Param("id") UUID id, @Param("errorCode") String errorCode, @Param("error") String error,
+                       @Param("completedAt") Instant completedAt);
 
     @Modifying
     @Query("delete from RecipeVideoRender x where x.recipeId = :recipeId")
