@@ -17,6 +17,7 @@ import java.util.List;
  * <ol>
  *   <li>checks the AI action clips still being generated and stores finished ones in the library;</li>
  *   <li>fails renders whose background planning was lost (server restart);</li>
+ *   <li>fails PROCESSING renders past {@code app.shotstack.processing-timeout-minutes} since they were sent;</li>
  *   <li>sends GENERATING_CLIPS renders whose clips are ready to Shotstack;</li>
  *   <li>re-checks PROCESSING renders with Shotstack — a fallback for its callback
  *   ({@code app.shotstack.callback-url}), which may never arrive (e.g. a dev-only ngrok tunnel that isn't
@@ -53,6 +54,11 @@ public class RecipeVideoRenderPoller {
             } catch (Exception e) {
                 log.warn("Recipe video render {} could not continue yet", render.getId(), e);
             }
+        }
+        try {
+            recipeVideoService.failStalledProcessing();
+        } catch (Exception e) {
+            log.warn("Could not check stalled video renders", e);
         }
         List<RecipeVideoRender> processing = renderRepository.findAllByStatus(PROCESSING);
         for (RecipeVideoRender render : processing) {

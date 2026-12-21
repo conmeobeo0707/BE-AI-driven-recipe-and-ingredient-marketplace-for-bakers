@@ -81,7 +81,7 @@ public class MeasurementUnitServiceImpl implements MeasurementUnitService {
             }
             return existing;
         }).orElseGet(() -> MeasurementUnitMapper.toEntity(request));
-        aliasService.ensureUnitNameAvailable(normalized, unit.getId());
+        ensureNameAvailable(name, unit.getId());
         unit.setName(name);
         unit.setStatus(CatalogStatus.PUBLISHED);
         MeasurementUnit saved = save(unit);
@@ -127,7 +127,7 @@ public class MeasurementUnitServiceImpl implements MeasurementUnitService {
         if (repository.existsByNormalizedNameAndIdNot(name, unit.getId())) {
             throw nameTaken(name);
         }
-        aliasService.ensureUnitNameAvailable(normalizer.canonical(name), unit.getId());
+        ensureNameAvailable(name, unit.getId());
         unit.setName(name);
     }
 
@@ -150,7 +150,17 @@ public class MeasurementUnitServiceImpl implements MeasurementUnitService {
         return response;
     }
 
+    /** Same check as the alias service's, but the error names the name as the user typed it. */
+    private void ensureNameAvailable(String name, UUID id) {
+        try {
+            aliasService.ensureUnitNameAvailable(normalizer.canonical(name), id);
+        } catch (AppException exception) {
+            if (exception.getErrorCode() == MeasurementUnitErrorCode.NAME_ALREADY_IN_USE) throw nameTaken(name);
+            throw exception;
+        }
+    }
+
     private static AppException nameTaken(String name) {
-        return new AppException(MeasurementUnitErrorCode.NAME_ALREADY_IN_USE, "Unit '" + name + "' already exists");
+        return MeasurementUnitAliasServiceImpl.nameInUse(List.of(name));
     }
 }

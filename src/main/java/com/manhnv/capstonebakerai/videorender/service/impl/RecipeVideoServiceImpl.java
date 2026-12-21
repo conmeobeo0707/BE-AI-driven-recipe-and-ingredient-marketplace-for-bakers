@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.videorender.service.impl;
 
+import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.common.security.SecurityUtils;
 import com.manhnv.capstonebakerai.media.entity.Media;
 import com.manhnv.capstonebakerai.media.enums.MediaStatus;
@@ -17,6 +18,9 @@ import com.manhnv.capstonebakerai.videorender.client.ShotstackService;
 import com.manhnv.capstonebakerai.videorender.dto.request.CreateRecipeVideoRequest;
 import com.manhnv.capstonebakerai.videorender.dto.response.RecipeVideoRenderResponse;
 import com.manhnv.capstonebakerai.recipe.entity.Recipe;
+import com.manhnv.capstonebakerai.recipe.exception.RecipeErrorCode;
+import com.manhnv.capstonebakerai.videorender.enums.VideoRenderFailureCode;
+import com.manhnv.capstonebakerai.videorender.exception.VideoRenderErrorCode;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeImage;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeIngredient;
 import com.manhnv.capstonebakerai.recipe.entity.RecipeStep;
@@ -130,6 +134,10 @@ public class RecipeVideoServiceImpl implements RecipeVideoService {
     private final VideoCosts costs;
     private final VideoMusic music;
 
+    /** A render still PROCESSING this long after it was sent to Shotstack is given up on (FAILED). */
+    @Value("${app.shotstack.processing-timeout-minutes:30}")
+    private long processingTimeoutMinutes = 30;
+
     @Value("${app.shotstack.subtitles-enabled:true}")
     private boolean subtitlesEnabled;
 
@@ -169,10 +177,10 @@ public class RecipeVideoServiceImpl implements RecipeVideoService {
         // The recipe row is locked while checking and saving, so a double click can't start two paid videos.
         RecipeVideoRender render = new TransactionTemplate(transactionManager).execute(tx -> {
             Recipe recipe = recipeRepository.findByIdForUpdate(recipeId)
-                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Recipe not found"));
+                    .orElseThrow(() -> new AppException(RecipeErrorCode.RECIPE_NOT_FOUND));
             requireOwnerOrAdmin(recipe);
             if (renderRepository.existsByRecipeIdAndStatusIn(recipeId, ACTIVE)) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "A video is already being rendered for this recipe");
+                throw new AppException(VideoRenderErrorCode.VIDEO_RENDER_IN_PROGRESS);
             }
             return renderRepository.save(RecipeVideoRender.builder()
                     .recipeId(recipeId).userId(SecurityUtils.getCurrentUserId())
@@ -184,9 +192,9 @@ public class RecipeVideoServiceImpl implements RecipeVideoService {
         try {
             jobDispatcher.dispatch(() -> planRender(renderEntityId));
         } catch (TaskRejectedException e) {
-            renderRepository.failPlanning(renderEntityId, "Too many videos are being prepared", Instant.now());
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                    "Too many videos are being prepared, please try again later", e);
+            renderRepository.failPlanning(renderEntityId, VideoRenderFailureCode.RENDER_QUEUE_FULL.name(),
+                    "Too many videos are being prepared", Instant.now());
+            throw new AppException(VideoRenderErrorCode.VIDEO_RENDER_BUSY);
         }
         return RecipeVideoRenderMapper.toDTO(render);
     }
@@ -218,7 +226,8 @@ public class RecipeVideoServiceImpl implements RecipeVideoService {
             }
         } catch (RuntimeException e) {
             log.error("Could not plan recipe video render {}", renderEntityId, e);
-            failPlanning(render, errorText(e), e instanceof VideoStoppedException stopped ? stopped.getReason() : null);
+            VideoStoppedException stopped = e instanceof VideoStoppedException x ? x : null;
+            failPlanning(render, failureCode(e), errorText(e), stopped == null ? null : stopped.getReason());
         }
     }
 
@@ -226,13 +235,36 @@ public class RecipeVideoServiceImpl implements RecipeVideoService {
     public void failStalledPlanning() {
         for (RecipeVideoRender render : renderRepository.findAllByStatusAndCreatedAtBefore(
                 PLANNING, Instant.now().minus(STALLED_PLANNING))) {
-            failPlanning(render, "Planning was interrupted", null);
+            failPlanning(render, VideoRenderFailureCode.RENDER_INTERRUPTED, "Planning was interrupted", null);
+        }
+    }
+
+    @Override
+    public void failStalledProcessing() {
+        Instant now = Instant.now();
+        renderRepository.startUntimedProcessing(now);
+        for (RecipeVideoRender render : renderRepository.findAllByStatusAndProcessingStartedAtBefore(
+                PROCESSING, now.minus(Duration.ofMinutes(processingTimeoutMinutes)))) {
+            String error = "Shotstack render " + render.getRenderId() + " was not finished after "
+                    + processingTimeoutMinutes + " minutes";
+            if (renderRepository.failProcessing(render.getId(), VideoRenderFailureCode.RENDER_FAILED.name(),
+                    error, now) > 0) {
+                log.warn("Recipe video render {} failed: {}", render.getId(), error);
+                notifyRender(render, false);
+            }
         }
     }
 
     /** Does nothing when the render was cancelled or finished planning meanwhile. */
-    private void failPlanning(RecipeVideoRender render, String error, String advice) {
-        if (renderRepository.failPlanning(render.getId(), error, Instant.now()) > 0) notifyRender(render, false, advice);
+    private void failPlanning(RecipeVideoRender render, VideoRenderFailureCode code, String error, String advice) {
+        if (renderRepository.failPlanning(render.getId(), code.name(), error, Instant.now()) > 0) {
+            notifyRender(render, false, advice);
+        }
+    }
+
+    private static VideoRenderFailureCode failureCode(RuntimeException e) {
+        return e instanceof VideoStoppedException stopped && stopped.getFailureCode() != null
+                ? stopped.getFailureCode() : VideoRenderFailureCode.RENDER_FAILED;
     }
 
     private static String errorText(RuntimeException e) {
@@ -262,6 +294,7 @@ public class RecipeVideoServiceImpl implements RecipeVideoService {
         } catch (RuntimeException e) {
             log.error("Could not start recipe video render {}", render.getId(), e);
             render.setStatus(FAILED);
+            render.setErrorCode(failureCode(e).name());
             render.setErrorMessage(errorText(e));
             render.setCompletedAt(Instant.now());
             renderRepository.save(render);
@@ -276,6 +309,7 @@ public class RecipeVideoServiceImpl implements RecipeVideoService {
         }
         current.setRenderId(renderId);
         current.setStatus(PROCESSING);
+        current.setProcessingStartedAt(Instant.now());
         renderRepository.save(current);
     }
 
@@ -283,7 +317,7 @@ public class RecipeVideoServiceImpl implements RecipeVideoService {
     public RecipeVideoRenderResponse getLatestRender(UUID recipeId) {
         return renderRepository.findFirstByRecipeIdOrderByCreatedAtDesc(recipeId)
                 .map(render -> RecipeVideoRenderMapper.toDTO(render, clipProgress(render)))
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No video was requested for this recipe"));
+                .orElseThrow(() -> new AppException(VideoRenderErrorCode.VIDEO_RENDER_NOT_FOUND));
     }
 
     /** Clips made so far for a video waiting for them; null in any other status. */
@@ -296,13 +330,14 @@ public class RecipeVideoServiceImpl implements RecipeVideoService {
     @Transactional
     public RecipeVideoRenderResponse cancelProcessingRender(UUID recipeId) {
         Recipe entity = recipeRepository.findById(recipeId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Recipe not found"));
+                .orElseThrow(() -> new AppException(RecipeErrorCode.RECIPE_NOT_FOUND));
         requireOwnerOrAdmin(entity);
 
         RecipeVideoRender render = renderRepository.findFirstByRecipeIdAndStatusIn(recipeId, ACTIVE)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No render in progress for this recipe"));
+                .orElseThrow(() -> new AppException(VideoRenderErrorCode.VIDEO_RENDER_NOT_FOUND));
 
         render.setStatus(FAILED);
+        render.setErrorCode(VideoRenderFailureCode.CANCELLED_BY_USER.name());
         render.setErrorMessage("Cancelled by user");
         render.setCompletedAt(Instant.now());
         renderRepository.save(render);
@@ -325,6 +360,7 @@ public class RecipeVideoServiceImpl implements RecipeVideoService {
 
         if (status.equalsIgnoreCase("failed")) {
             render.setStatus(FAILED);
+            render.setErrorCode(VideoRenderFailureCode.RENDER_FAILED.name());
             render.setErrorMessage(truncate(result.errorMessage(), 2000));
             render.setCompletedAt(Instant.now());
             renderRepository.save(render);
@@ -416,7 +452,7 @@ public class RecipeVideoServiceImpl implements RecipeVideoService {
         boolean admin = auth != null && auth.getAuthorities().stream()
                 .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
         if (!owner && !admin) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only the recipe owner can create its video");
+            throw new AppException(VideoRenderErrorCode.VIDEO_RENDER_ACCESS_DENIED);
         }
     }
 

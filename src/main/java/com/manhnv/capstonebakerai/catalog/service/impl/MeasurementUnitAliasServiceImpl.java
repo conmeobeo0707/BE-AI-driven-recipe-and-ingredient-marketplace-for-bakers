@@ -16,6 +16,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -47,7 +48,7 @@ public class MeasurementUnitAliasServiceImpl implements MeasurementUnitAliasServ
         MeasurementUnit unit = findUnit(unitId);
         String name = validName(request.alias());
         String normalized = normalizer.canonical(name);
-        ensureAliasAvailable(normalized, unitId, null);
+        ensureAliasAvailable(name, normalized, unitId, null);
         return MeasurementUnitAliasMapper.toDTO(save(newAlias(request, unit, name, normalized)));
     }
 
@@ -60,7 +61,7 @@ public class MeasurementUnitAliasServiceImpl implements MeasurementUnitAliasServ
                 .orElseThrow(() -> new AppException(MeasurementUnitErrorCode.ALIAS_NOT_FOUND));
         String name = validName(request.alias());
         String normalized = normalizer.canonical(name);
-        ensureAliasAvailable(normalized, unitId, aliasId);
+        ensureAliasAvailable(name, normalized, unitId, aliasId);
         alias.setAlias(name);
         alias.setNormalizedAlias(normalized);
         return MeasurementUnitAliasMapper.toDTO(save(alias));
@@ -92,8 +93,8 @@ public class MeasurementUnitAliasServiceImpl implements MeasurementUnitAliasServ
             }
         }
         if (!repeated.isEmpty()) {
-            throw new AppException(MeasurementUnitErrorCode.DUPLICATE_NAMES_IN_REQUEST,
-                    "The same name appears more than once in the request: " + String.join(", ", repeated));
+            MeasurementUnitErrorCode code = MeasurementUnitErrorCode.DUPLICATE_NAMES_IN_REQUEST;
+            throw new AppException(code, code.getMessage(), Map.of("names", List.copyOf(repeated)));
         }
 
         byName.remove(normalizer.canonical(unit.getName()));
@@ -112,8 +113,7 @@ public class MeasurementUnitAliasServiceImpl implements MeasurementUnitAliasServ
             }
         }
         if (!conflicts.isEmpty()) {
-            throw new AppException(MeasurementUnitErrorCode.NAME_ALREADY_IN_USE,
-                    "These names already belong to another unit: " + String.join(", ", conflicts));
+            throw nameInUse(conflicts);
         }
 
         byName.forEach((normalized, request) ->
@@ -145,17 +145,18 @@ public class MeasurementUnitAliasServiceImpl implements MeasurementUnitAliasServ
         aliasRepository.lockNameRegistry();
     }
 
-    private void ensureAliasAvailable(String normalized, UUID unitId, UUID aliasId) {
+    private void ensureAliasAvailable(String name, String normalized, UUID unitId, UUID aliasId) {
         aliasRepository.findByNormalizedAlias(normalized).ifPresent(alias -> {
             if (alias.getId().equals(aliasId)) {
                 return;
             }
-            throw new AppException(alias.getUnit().getId().equals(unitId)
-                    ? MeasurementUnitErrorCode.ALIAS_ALREADY_EXISTS
-                    : MeasurementUnitErrorCode.NAME_ALREADY_IN_USE);
+            if (alias.getUnit().getId().equals(unitId)) {
+                throw new AppException(MeasurementUnitErrorCode.ALIAS_ALREADY_EXISTS);
+            }
+            throw nameInUse(List.of(name));
         });
         if (ownerOfUnitName(normalized).filter(owner -> !owner.equals(unitId)).isPresent()) {
-            throw new AppException(MeasurementUnitErrorCode.NAME_ALREADY_IN_USE);
+            throw nameInUse(List.of(name));
         }
     }
 
@@ -183,7 +184,13 @@ public class MeasurementUnitAliasServiceImpl implements MeasurementUnitAliasServ
         try {
             return aliasRepository.saveAndFlush(alias);
         } catch (DataIntegrityViolationException exception) {
-            throw new AppException(MeasurementUnitErrorCode.NAME_ALREADY_IN_USE);
+            throw nameInUse(List.of(alias.getAlias()));
         }
+    }
+
+    /** The names (as the user typed them) go in {@code data.names}, so the app can show which ones are taken. */
+    static AppException nameInUse(Collection<String> names) {
+        MeasurementUnitErrorCode code = MeasurementUnitErrorCode.NAME_ALREADY_IN_USE;
+        return new AppException(code, code.getMessage(), Map.of("names", List.copyOf(names)));
     }
 }
