@@ -113,8 +113,9 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<ApiResponse<Void>> handleAccessDenied(AccessDeniedException exception) {
-        return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                .body(ApiResponse.error("Access denied"));
+        CommonErrorCode code = CommonErrorCode.FORBIDDEN;
+        return ResponseEntity.status(code.getHttpStatus())
+                .body(ApiResponse.error(code.name(), code.getMessage(), null));
     }
 
     @ExceptionHandler(Exception.class)

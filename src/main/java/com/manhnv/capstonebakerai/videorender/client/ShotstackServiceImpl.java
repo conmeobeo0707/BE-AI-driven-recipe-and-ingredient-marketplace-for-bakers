@@ -1,6 +1,7 @@
 package com.manhnv.capstonebakerai.videorender.client;
 
 import tools.jackson.databind.JsonNode;
+import com.manhnv.capstonebakerai.videorender.config.ShotstackConfig;
 import com.manhnv.capstonebakerai.videorender.dto.request.ShotstackWebhookRequest;
 import com.manhnv.capstonebakerai.videorender.event.ShotstackRenderVerifiedEvent;
 import lombok.RequiredArgsConstructor;
@@ -23,7 +24,9 @@ import java.util.Map;
 public class ShotstackServiceImpl implements ShotstackService {
     private final RestClient shotstackRestClient;
     private final ApplicationEventPublisher eventPublisher;
-    private final RestClient downloadClient = RestClient.create();
+    private final RestClient downloadClient = RestClient.builder()
+            .requestFactory(ShotstackConfig.requestFactory(ShotstackConfig.DOWNLOAD_READ_TIMEOUT))
+            .build();
 
     @Value("${app.shotstack.api-key:}")
     private String apiKey;

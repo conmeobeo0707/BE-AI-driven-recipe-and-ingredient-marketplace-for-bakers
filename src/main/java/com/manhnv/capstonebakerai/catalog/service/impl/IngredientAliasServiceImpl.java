@@ -43,7 +43,7 @@ public class IngredientAliasServiceImpl implements IngredientAliasService {
         Ingredient ingredient = findIngredient(ingredientId);
         String name = validName(request.alias());
         String normalized = normalizer.canonical(name);
-        ensureAliasAvailable(normalized, ingredientId, null);
+        ensureAliasAvailable(name, normalized, ingredientId, null);
         return IngredientAliasMapper.toDTO(save(newAlias(request, ingredient, name, normalized)));
     }
 
@@ -56,7 +56,7 @@ public class IngredientAliasServiceImpl implements IngredientAliasService {
                 .orElseThrow(() -> new AppException(IngredientAliasErrorCode.ALIAS_NOT_FOUND));
         String name = validName(request.alias());
         String normalized = normalizer.canonical(name);
-        ensureAliasAvailable(normalized, ingredientId, aliasId);
+        ensureAliasAvailable(name, normalized, ingredientId, aliasId);
         alias.setAlias(name);
         alias.setNormalizedAlias(normalized);
         alias.setLanguageCode(languageCode(request.languageCode()));
@@ -91,8 +91,8 @@ public class IngredientAliasServiceImpl implements IngredientAliasService {
             }
         }
         if (!repeated.isEmpty()) {
-            throw new AppException(IngredientAliasErrorCode.DUPLICATE_NAMES_IN_REQUEST,
-                    "The same name appears more than once in the request: " + String.join(", ", repeated));
+            IngredientAliasErrorCode code = IngredientAliasErrorCode.DUPLICATE_NAMES_IN_REQUEST;
+            throw new AppException(code, code.getMessage(), Map.of("names", List.copyOf(repeated)));
         }
 
         byName.remove(normalizer.canonical(ingredient.getName()));
@@ -111,8 +111,7 @@ public class IngredientAliasServiceImpl implements IngredientAliasService {
             }
         }
         if (!conflicts.isEmpty()) {
-            throw new AppException(IngredientAliasErrorCode.NAME_ALREADY_IN_USE,
-                    "These names already belong to another ingredient: " + String.join(", ", conflicts));
+            throw nameInUse(conflicts);
         }
 
         List<IngredientAliasResponse> saved = new ArrayList<>();
@@ -147,17 +146,18 @@ public class IngredientAliasServiceImpl implements IngredientAliasService {
         aliasRepository.lockNameRegistry();
     }
 
-    private void ensureAliasAvailable(String normalized, UUID ingredientId, UUID aliasId) {
+    private void ensureAliasAvailable(String name, String normalized, UUID ingredientId, UUID aliasId) {
         aliasRepository.findByNormalizedAlias(normalized).ifPresent(alias -> {
             if (alias.getId().equals(aliasId)) {
                 return;
             }
-            throw new AppException(alias.getIngredient().getId().equals(ingredientId)
-                    ? IngredientAliasErrorCode.ALIAS_ALREADY_EXISTS
-                    : IngredientAliasErrorCode.NAME_ALREADY_IN_USE);
+            if (alias.getIngredient().getId().equals(ingredientId)) {
+                throw new AppException(IngredientAliasErrorCode.ALIAS_ALREADY_EXISTS);
+            }
+            throw nameInUse(List.of(name));
         });
         if (ownerOfIngredientName(normalized).filter(owner -> !owner.equals(ingredientId)).isPresent()) {
-            throw new AppException(IngredientAliasErrorCode.NAME_ALREADY_IN_USE);
+            throw nameInUse(List.of(name));
         }
     }
 
@@ -190,7 +190,13 @@ public class IngredientAliasServiceImpl implements IngredientAliasService {
         try {
             return aliasRepository.saveAndFlush(alias);
         } catch (DataIntegrityViolationException exception) {
-            throw new AppException(IngredientAliasErrorCode.NAME_ALREADY_IN_USE);
+            throw nameInUse(List.of(alias.getAlias()));
         }
+    }
+
+    /** The names (as the user typed them) go in {@code data.names}, so the app can show which ones are taken. */
+    static AppException nameInUse(Collection<String> names) {
+        IngredientAliasErrorCode code = IngredientAliasErrorCode.NAME_ALREADY_IN_USE;
+        return new AppException(code, code.getMessage(), Map.of("names", List.copyOf(names)));
     }
 }

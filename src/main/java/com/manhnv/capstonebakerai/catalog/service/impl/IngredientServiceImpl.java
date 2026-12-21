@@ -116,7 +116,7 @@ public class IngredientServiceImpl implements IngredientService {
                 .orElseGet(() -> IngredientMapper.toEntity(request));
         // An AI-generated ingredient reused here may already be in published recipes.
         boolean reused = entity.getId() != null;
-        aliasService.ensureIngredientNameAvailable(normalized, entity.getId());
+        ensureNameAvailable(name, entity.getId());
         entity.setName(name);
         entity.setStatus(CatalogStatus.PUBLISHED);
         if (request.getVegetarianStatus() != null) {
@@ -210,7 +210,7 @@ public class IngredientServiceImpl implements IngredientService {
         if (repository.existsByNormalizedNameAndIdNot(name, ingredient.getId())) {
             throw nameTaken(name);
         }
-        aliasService.ensureIngredientNameAvailable(normalizer.canonical(name), ingredient.getId());
+        ensureNameAvailable(name, ingredient.getId());
         ingredient.setName(name);
     }
 
@@ -227,8 +227,18 @@ public class IngredientServiceImpl implements IngredientService {
         }
     }
 
+    /** Same check as the alias service's, but the error names the name as the user typed it. */
+    private void ensureNameAvailable(String name, UUID id) {
+        try {
+            aliasService.ensureIngredientNameAvailable(normalizer.canonical(name), id);
+        } catch (AppException exception) {
+            if (exception.getErrorCode() == IngredientAliasErrorCode.NAME_ALREADY_IN_USE) throw nameTaken(name);
+            throw exception;
+        }
+    }
+
     private static AppException nameTaken(String name) {
-        return new AppException(IngredientAliasErrorCode.NAME_ALREADY_IN_USE, "Ingredient '" + name + "' already exists");
+        return IngredientAliasServiceImpl.nameInUse(List.of(name));
     }
 
     private IngredientResponse detailed(Ingredient ingredient) {

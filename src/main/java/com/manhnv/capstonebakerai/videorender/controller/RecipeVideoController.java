@@ -52,7 +52,7 @@ public class RecipeVideoController {
     }
 
     @Operation(summary = "Danh sách clip AI trong thư viện", description = "Xem các clip thao tác dùng chung cho mọi video, có thể lọc theo `status` (PENDING, DONE, FAILED).")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'BAKER_STAFF')")
     @GetMapping("/videos/clips")
     public ResponseEntity<ApiResponse<List<VideoActionClipResponse>>> listClips(
             @RequestParam(required = false) String status) {
@@ -61,7 +61,7 @@ public class RecipeVideoController {
     }
 
     @Operation(summary = "Tạo lại một clip AI bị lỗi", description = "Tạo lại clip cho các video sau này, có thể gửi `prompt` mới (tiếng Anh, không gồm góc quay). Video đã render không bị ảnh hưởng. Mỗi lần gọi tốn credit; 409 nếu clip đang được tạo.")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'BAKER_STAFF')")
     @PostMapping("/videos/clips/{clipId}/regenerate")
     public ResponseEntity<ApiResponse<VideoActionClipResponse>> regenerateClip(
             @PathVariable UUID clipId, @Valid @RequestBody(required = false) RegenerateVideoClipRequest request) {
