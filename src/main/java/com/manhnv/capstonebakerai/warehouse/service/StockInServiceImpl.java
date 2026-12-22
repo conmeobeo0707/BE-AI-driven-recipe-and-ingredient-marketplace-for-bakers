@@ -44,7 +44,7 @@ public class StockInServiceImpl implements StockInService {
     public Page<StockInNote> list(NoteStatus status, String keyword, Pageable pageable) {
         WarehouseSupport.requireWarehouseUser();
         if (keyword == null || keyword.isBlank()) return list(status, pageable);
-        if (keyword.length() > 100) throw WarehouseSupport.error("Search cannot exceed 100 characters");
+        if (keyword.length() > 100) throw new AppException(WarehouseErrorCode.KEYWORD_TOO_LONG);
         String pattern = "%" + keyword.trim().toLowerCase(java.util.Locale.ROOT)
                 .replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
         Pageable searchPage = pageable.isPaged()
@@ -72,13 +72,13 @@ public class StockInServiceImpl implements StockInService {
     @Override @Transactional(readOnly = true)
     public StockInDetailResponse get(UUID noteId) {
         StockInNote stockInNote = notes.findById(noteId)
-                .orElseThrow(() -> new AppException(WarehouseErrorCode.NOT_FOUND, "Stock-in note not found"));
+                .orElseThrow(() -> new AppException(WarehouseErrorCode.STOCK_IN_NOT_FOUND));
         return new StockInDetailResponse(stockInNote, items.findByNoteIdOrderByItemId(noteId));
     }
 
     @Override @Transactional
     public StockInNote create(StockInCreateRequest request) {
-        if (!suppliers.existsById(request.supplierId())) throw new AppException(WarehouseErrorCode.NOT_FOUND, "Supplier not found");
+        if (!suppliers.existsById(request.supplierId())) throw new AppException(WarehouseErrorCode.SUPPLIER_NOT_FOUND);
         List<UUID> productIds = request.items().stream().map(StockInItemRequest::productId).distinct().toList();
         Map<UUID, InventoryProduct> productsById = new HashMap<>();
         support.lockProducts(productIds).forEach(product -> productsById.put(product.productId(), product));
@@ -94,7 +94,7 @@ public class StockInServiceImpl implements StockInService {
             if (inventoryProduct == null) throw new AppException(WarehouseErrorCode.NOT_FOUND, "Product not found");
             InventoryUnit inventoryUnit = support.unit(itemRequest.productId(), itemRequest.unitId());
             BigDecimal lineTotal = WarehouseSupport.money(itemRequest.quantity().multiply(itemRequest.unitPrice()));
-            if (lineTotal.precision() - lineTotal.scale() > 13) throw WarehouseSupport.error("Stock-in line total exceeds the database precision limit");
+            if (lineTotal.precision() - lineTotal.scale() > 13) throw new AppException(WarehouseErrorCode.AMOUNT_OUT_OF_RANGE);
             totalAmount = totalAmount.add(lineTotal);
             StockInItem stockInItem = new StockInItem();
             stockInItem.setProductId(inventoryProduct.productId());
@@ -108,7 +108,7 @@ public class StockInServiceImpl implements StockInService {
         }
         totalAmount = WarehouseSupport.money(totalAmount);
         BigDecimal paidAmount = request.paidAmount() == null ? BigDecimal.ZERO : WarehouseSupport.money(request.paidAmount());
-        if (paidAmount.compareTo(totalAmount) > 0) throw WarehouseSupport.error("Paid amount cannot exceed total amount");
+        if (paidAmount.compareTo(totalAmount) > 0) throw new AppException(WarehouseErrorCode.STOCK_IN_PAID_EXCEEDS_TOTAL);
         stockInNote.setTotalAmount(totalAmount);
         stockInNote.setPaidAmount(paidAmount);
         stockInNote.setDebtAmount(totalAmount.subtract(paidAmount));
@@ -123,12 +123,12 @@ public class StockInServiceImpl implements StockInService {
     @Override @Transactional
     public StockInDetailResponse update(UUID noteId, StockInUpdateRequest request) {
         StockInNote stockInNote = notes.lockById(noteId)
-                .orElseThrow(() -> new AppException(WarehouseErrorCode.NOT_FOUND, "Stock-in note not found"));
+                .orElseThrow(() -> new AppException(WarehouseErrorCode.STOCK_IN_NOT_FOUND));
         if (stockInNote.getStatus() != NoteStatus.PENDING) {
-            throw new AppException(WarehouseErrorCode.CONFLICT, "Only PENDING stock-in notes can be updated");
+            throw WarehouseSupport.error(WarehouseErrorCode.STOCK_IN_NOT_PENDING, Map.of("currentStatus", stockInNote.getStatus()));
         }
         if (!suppliers.existsById(request.supplierId())) {
-            throw new AppException(WarehouseErrorCode.NOT_FOUND, "Supplier not found");
+            throw new AppException(WarehouseErrorCode.SUPPLIER_NOT_FOUND);
         }
 
         List<UUID> productIds = request.items().stream()
@@ -144,7 +144,7 @@ public class StockInServiceImpl implements StockInService {
             InventoryUnit inventoryUnit = support.unit(itemRequest.productId(), itemRequest.unitId());
             BigDecimal lineTotal = WarehouseSupport.money(itemRequest.quantity().multiply(itemRequest.unitPrice()));
             if (lineTotal.precision() - lineTotal.scale() > 13) {
-                throw WarehouseSupport.error("Stock-in line total exceeds the database precision limit");
+                throw new AppException(WarehouseErrorCode.AMOUNT_OUT_OF_RANGE);
             }
             totalAmount = totalAmount.add(lineTotal);
 
@@ -164,7 +164,7 @@ public class StockInServiceImpl implements StockInService {
         BigDecimal paidAmount = request.paidAmount() == null
                 ? BigDecimal.ZERO : WarehouseSupport.money(request.paidAmount());
         if (paidAmount.compareTo(totalAmount) > 0) {
-            throw WarehouseSupport.error("Paid amount cannot exceed total amount");
+            throw new AppException(WarehouseErrorCode.STOCK_IN_PAID_EXCEEDS_TOTAL);
         }
 
         stockInNote.setSupplierId(request.supplierId());
@@ -187,28 +187,28 @@ public class StockInServiceImpl implements StockInService {
     private LocalDateTime resolveReceiptDate(LocalDateTime requested, LocalDateTime existing) {
         LocalDateTime now = LocalDateTime.now(RECEIPT_ZONE);
         if (requested == null) return existing == null ? now : existing;
-        if (requested.isAfter(now)) throw WarehouseSupport.error("Ngày nhập không được ở tương lai.");
+        if (requested.isAfter(now)) throw new AppException(WarehouseErrorCode.STOCK_IN_DATE_IN_FUTURE);
         return requested;
     }
 
     @Override @Transactional
     public StockInNote complete(UUID noteId) {
         StockInNote stockInNote = notes.lockById(noteId)
-                .orElseThrow(() -> new AppException(WarehouseErrorCode.NOT_FOUND, "Stock-in note not found"));
-        if (stockInNote.getStatus() != NoteStatus.PENDING) throw new AppException(WarehouseErrorCode.CONFLICT, "Only PENDING stock-in notes can be completed");
+                .orElseThrow(() -> new AppException(WarehouseErrorCode.STOCK_IN_NOT_FOUND));
+        if (stockInNote.getStatus() != NoteStatus.PENDING) throw WarehouseSupport.error(WarehouseErrorCode.STOCK_IN_NOT_PENDING, Map.of("currentStatus", stockInNote.getStatus()));
         List<StockInItem> stockInItems = items.findByNoteIdOrderByItemId(noteId);
         if (stockInItems.stream().anyMatch(stockInItem -> stockInItem.getExpiryDate() == null)) {
-            throw WarehouseSupport.error("Expiry date is required for every stock-in item before completion");
+            throw new AppException(WarehouseErrorCode.STOCK_IN_EXPIRY_DATE_REQUIRED);
         }
         if (stockInItems.stream().anyMatch(stockInItem -> stockInItem.getExpiryDate().isBefore(LocalDate.now()))) {
-            throw WarehouseSupport.error("Expiry date cannot be earlier than today");
+            throw new AppException(WarehouseErrorCode.STOCK_IN_EXPIRY_DATE_PAST);
         }
         List<UUID> productIds = stockInItems.stream().map(StockInItem::getProductId).distinct().toList();
         support.lockProducts(productIds);
         Map<UUID, BigDecimal> stockDeltas = new HashMap<>();
         for (StockInItem stockInItem : stockInItems) {
             BigDecimal baseQuantity = stockInItem.getQuantity().multiply(stockInItem.getConversionFactor()).setScale(2, java.math.RoundingMode.HALF_UP);
-            if (baseQuantity.signum() <= 0 || baseQuantity.precision() - baseQuantity.scale() > 8) throw WarehouseSupport.error("Converted stock quantity exceeds the database precision limit");
+            if (baseQuantity.signum() <= 0 || baseQuantity.precision() - baseQuantity.scale() > 8) throw new AppException(WarehouseErrorCode.QUANTITY_OUT_OF_RANGE);
             BigDecimal baseUnitCost = WarehouseSupport.money(stockInItem.getUnitPrice().divide(stockInItem.getConversionFactor(), 8, java.math.RoundingMode.HALF_UP));
             StockLot stockLot = new StockLot();
             stockLot.setProductId(stockInItem.getProductId());
@@ -234,8 +234,8 @@ public class StockInServiceImpl implements StockInService {
     @Override @Transactional
     public StockInNote cancel(UUID noteId) {
         StockInNote stockInNote = notes.lockById(noteId)
-                .orElseThrow(() -> new AppException(WarehouseErrorCode.NOT_FOUND, "Stock-in note not found"));
-        if (stockInNote.getStatus() != NoteStatus.PENDING) throw new AppException(WarehouseErrorCode.CONFLICT, "Only PENDING stock-in notes can be cancelled");
+                .orElseThrow(() -> new AppException(WarehouseErrorCode.STOCK_IN_NOT_FOUND));
+        if (stockInNote.getStatus() != NoteStatus.PENDING) throw WarehouseSupport.error(WarehouseErrorCode.STOCK_IN_NOT_PENDING, Map.of("currentStatus", stockInNote.getStatus()));
         stockInNote.setStatus(NoteStatus.CANCELLED);
         stockInNote.setUpdatedAt(LocalDateTime.now());
         return notes.save(stockInNote);

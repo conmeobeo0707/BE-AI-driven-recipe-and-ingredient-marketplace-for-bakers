@@ -59,28 +59,25 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
     @Transactional
     public SupplierPaymentDetailResponse create(UUID supplierId, SupplierPaymentCreateRequest request) {
         if (!suppliers.existsById(supplierId)) {
-            throw new AppException(WarehouseErrorCode.NOT_FOUND, "Supplier not found");
+            throw new AppException(WarehouseErrorCode.SUPPLIER_NOT_FOUND);
         }
 
         Set<UUID> requestedNoteIds = new HashSet<>();
         BigDecimal allocatedTotal = BigDecimal.ZERO;
         for (SupplierPaymentCreateRequest.Allocation allocation : request.details()) {
             if (!requestedNoteIds.add(allocation.stockInNoteId())) {
-                throw new AppException(WarehouseErrorCode.INVALID_REQUEST,
-                        "A stock-in note can only appear once in a payment");
+                throw new AppException(WarehouseErrorCode.SUPPLIER_PAYMENT_NOTE_DUPLICATE);
             }
             allocatedTotal = allocatedTotal.add(allocation.amount());
         }
         if (allocatedTotal.compareTo(request.amount()) != 0) {
-            throw new AppException(WarehouseErrorCode.INVALID_REQUEST,
-                    "Payment amount must equal the sum of its allocation details");
+            throw new AppException(WarehouseErrorCode.SUPPLIER_PAYMENT_TOTAL_MISMATCH);
         }
 
         List<StockInNote> lockedNotes = stockInNotes.lockBySupplierAndNoteIdsAndStatus(
                 supplierId, requestedNoteIds, NoteStatus.COMPLETED);
         if (lockedNotes.size() != requestedNoteIds.size()) {
-            throw new AppException(WarehouseErrorCode.NOT_FOUND,
-                    "One or more completed stock-in notes do not belong to this supplier");
+            throw new AppException(WarehouseErrorCode.SUPPLIER_PAYMENT_NOTE_INVALID);
         }
 
         Map<UUID, StockInNote> notesById = new HashMap<>();
@@ -88,8 +85,7 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
         for (SupplierPaymentCreateRequest.Allocation allocation : request.details()) {
             StockInNote stockInNote = notesById.get(allocation.stockInNoteId());
             if (allocation.amount().compareTo(stockInNote.getDebtAmount()) > 0) {
-                throw new AppException(WarehouseErrorCode.CONFLICT,
-                        "Allocation exceeds the remaining debt for stock-in note " + stockInNote.getCode());
+                throw WarehouseSupport.error(WarehouseErrorCode.SUPPLIER_PAYMENT_EXCEEDS_DEBT, Map.of("noteCode", stockInNote.getCode(), "remainingDebt", stockInNote.getDebtAmount()));
             }
         }
 
@@ -132,7 +128,7 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
     @Transactional(readOnly = true)
     public Page<SupplierPaymentResponse> list(UUID supplierId, Pageable pageable) {
         if (!suppliers.existsById(supplierId)) {
-            throw new AppException(WarehouseErrorCode.NOT_FOUND, "Supplier not found");
+            throw new AppException(WarehouseErrorCode.SUPPLIER_NOT_FOUND);
         }
         Page<Payment> page = paymentRepository.findBySupplierId(supplierId, pageable);
         Map<UUID, UserSummaryResponse> creators = userSummaryService.getSummaries(
@@ -144,7 +140,7 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
     @Transactional(readOnly = true)
     public SupplierPaymentDetailResponse get(UUID supplierId, UUID paymentId) {
         Payment supplierPayment = paymentRepository.findByIdAndSupplierId(paymentId, supplierId)
-                .orElseThrow(() -> new AppException(WarehouseErrorCode.NOT_FOUND, "Supplier payment not found"));
+                .orElseThrow(() -> new AppException(WarehouseErrorCode.SUPPLIER_PAYMENT_NOT_FOUND));
         List<SupplierPaymentDetail> details = paymentDetails.findByPaymentIdOrderById(paymentId);
         Map<UUID, StockInNote> notesById = new HashMap<>();
         stockInNotes.findAllById(details.stream().map(SupplierPaymentDetail::getStockInNoteId).toList())

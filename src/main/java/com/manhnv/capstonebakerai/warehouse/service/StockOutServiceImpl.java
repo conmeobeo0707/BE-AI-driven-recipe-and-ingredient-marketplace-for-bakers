@@ -59,7 +59,7 @@ public class StockOutServiceImpl implements StockOutService {
     public Page<StockOutNote> list(NoteStatus status, StockOutType type, String keyword, Pageable pageable) {
         WarehouseSupport.requireWarehouseUser();
         if (keyword == null || keyword.isBlank()) return list(status, type, pageable);
-        if (keyword.length() > 100) throw WarehouseSupport.error("Search cannot exceed 100 characters");
+        if (keyword.length() > 100) throw new AppException(WarehouseErrorCode.KEYWORD_TOO_LONG);
         String pattern = "%" + keyword.trim().toLowerCase(java.util.Locale.ROOT)
                 .replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
         Pageable searchPage = pageable.isPaged()
@@ -88,7 +88,7 @@ public class StockOutServiceImpl implements StockOutService {
     @Override @Transactional(readOnly = true)
     public StockOutDetailResponse get(UUID noteId) {
         WarehouseSupport.requireWarehouseUser();
-        StockOutNote stockOutNote = notes.findById(noteId).orElseThrow(() -> new AppException(WarehouseErrorCode.NOT_FOUND, "Stock-out note not found"));
+        StockOutNote stockOutNote = notes.findById(noteId).orElseThrow(() -> new AppException(WarehouseErrorCode.STOCK_OUT_NOT_FOUND));
         return new StockOutDetailResponse(stockOutNote, items.findByNoteIdOrderByItemId(noteId),
                 userName(stockOutNote.getCreatedBy()), userName(stockOutNote.getApprovedBy()));
     }
@@ -129,17 +129,17 @@ public class StockOutServiceImpl implements StockOutService {
             if (inventoryProduct == null) throw new AppException(WarehouseErrorCode.NOT_FOUND, "Product not found");
             InventoryUnit requestedUnit = support.unit(itemRequest.productId(), itemRequest.unitId());
             if (request.type() == StockOutType.SALE && itemRequest.lotId() != null && !useReservedLots) throw WarehouseSupport.error("SALE items use FEFO and must not specify lotId");
-            if (request.type() == StockOutType.DISPOSAL && itemRequest.lotId() == null) throw WarehouseSupport.error("DISPOSAL items require lotId");
+            if (request.type() == StockOutType.DISPOSAL && itemRequest.lotId() == null) throw new AppException(WarehouseErrorCode.DISPOSAL_LOT_REQUIRED);
             BigDecimal unitCost = BigDecimal.ZERO;
             if (itemRequest.lotId() != null) {
-                StockLot requestedLot = lots.findById(itemRequest.lotId()).orElseThrow(() -> new AppException(WarehouseErrorCode.NOT_FOUND, "Lot not found"));
-                if (!requestedLot.getProductId().equals(inventoryProduct.productId())) throw WarehouseSupport.error("Lot does not belong to product");
+                StockLot requestedLot = lots.findById(itemRequest.lotId()).orElseThrow(() -> new AppException(WarehouseErrorCode.LOT_NOT_FOUND));
+                if (!requestedLot.getProductId().equals(inventoryProduct.productId())) throw new AppException(WarehouseErrorCode.LOT_PRODUCT_MISMATCH);
                 if (request.type() == StockOutType.DISPOSAL) unitCost = requestedLot.getUnitCost();
                 // Every disposal creation path holds the product lock before checking pending notes.
                 if (request.type() == StockOutType.DISPOSAL && requestedLot.getExpiryDate() != null
                         && requestedLot.getExpiryDate().isBefore(LocalDate.now())
                         && items.hasDisposalForLot(requestedLot.getLotId(), NoteStatus.PENDING, StockOutType.DISPOSAL)) {
-                    throw new AppException(WarehouseErrorCode.CONFLICT, "This expired lot already has a disposal awaiting approval");
+                    throw WarehouseSupport.error(WarehouseErrorCode.LOT_DISPOSAL_PENDING, WarehouseSupport.lotData(requestedLot.getLotId(), requestedLot));
                 }
             }
             InventoryUnit baseUnit = support.baseUnit(inventoryProduct.productId());
@@ -150,16 +150,16 @@ public class StockOutServiceImpl implements StockOutService {
             pendingItem.setUnitId(baseUnit.unitId());
             BigDecimal baseQuantity = (stocktakeNoteId == null && !useReservedLots
                     ? itemRequest.quantity().multiply(requestedUnit.conversionFactor()) : itemRequest.quantity()).setScale(2, java.math.RoundingMode.HALF_UP);
-            if (baseQuantity.signum() <= 0 || baseQuantity.precision() - baseQuantity.scale() > 8) throw WarehouseSupport.error("Converted stock quantity exceeds the database precision limit");
+            if (baseQuantity.signum() <= 0 || baseQuantity.precision() - baseQuantity.scale() > 8) throw new AppException(WarehouseErrorCode.QUANTITY_OUT_OF_RANGE);
             pendingItem.setQuantity(baseQuantity);
             BigDecimal lineCost = WarehouseSupport.money(baseQuantity.multiply(unitCost));
-            if (lineCost.precision() - lineCost.scale() > 13) throw WarehouseSupport.error("Stock-out line cost exceeds the database precision limit");
+            if (lineCost.precision() - lineCost.scale() > 13) throw new AppException(WarehouseErrorCode.AMOUNT_OUT_OF_RANGE);
             pendingItem.setUnitPrice(unitCost);
             pendingItem.setTotalPrice(lineCost);
             estimatedCost = estimatedCost.add(lineCost);
             pendingItems.add(pendingItem);
         }
-        if (estimatedCost.precision() - estimatedCost.scale() > 13) throw WarehouseSupport.error("Stock-out total cost exceeds the database precision limit");
+        if (estimatedCost.precision() - estimatedCost.scale() > 13) throw new AppException(WarehouseErrorCode.AMOUNT_OUT_OF_RANGE);
         stockOutNote.setTotalCost(estimatedCost);
         StockOutNote savedNote = notes.save(stockOutNote);
         pendingItems.forEach(item -> item.setNoteId(savedNote.getNoteId()));
@@ -219,7 +219,8 @@ public class StockOutServiceImpl implements StockOutService {
         orderLines.forEach(line -> productIds.add(line.productId()));
         Set<UUID> requestedProductIds = Set.copyOf(productIds);
         previousAllocations.forEach(item -> productIds.add(item.getProductId()));
-        support.lockProducts(productIds).stream().filter(product -> requestedProductIds.contains(product.productId()))
+        List<InventoryProduct> lockedProducts = support.lockProducts(productIds);
+        lockedProducts.stream().filter(product -> requestedProductIds.contains(product.productId()))
                 .forEach(this::requireSaleProduct);
         LocalDateTime now = LocalDateTime.now();
         if (expiresAt == null || !expiresAt.isAfter(now)) throw WarehouseSupport.error("Reservation expiry must be in the future");
@@ -229,7 +230,7 @@ public class StockOutServiceImpl implements StockOutService {
         if (existing != null) {
             if (isActive(existing, now)) return existing.getExpiresAt();
             if (!allowRenewal || !isExpired(existing, now)) {
-                throw new AppException(WarehouseErrorCode.CONFLICT, "Order reservation is no longer active");
+                throw new AppException(WarehouseErrorCode.ORDER_RESERVATION_NOT_ACTIVE);
             }
             reservation = existing;
             reservationItems.deleteAll(previousAllocations);
@@ -263,7 +264,8 @@ public class StockOutServiceImpl implements StockOutService {
                 if (remaining.signum() == 0) break;
             }
             if (remaining.signum() > 0) {
-                throw new AppException(WarehouseErrorCode.INSUFFICIENT_STOCK, "Insufficient stock for product " + line.productId());
+                throw insufficientStock(lockedProducts, line.productId(), line.unitId(), line.lotId(),
+                        line.quantity(), line.quantity().subtract(remaining));
             }
         }
         verifyExpiryAllocations(orderItems, allocations, expiryByLot);
@@ -287,8 +289,7 @@ public class StockOutServiceImpl implements StockOutService {
                     })
                     .map(StockReservationItem::getQuantity).reduce(BigDecimal.ZERO, BigDecimal::add);
             if (allocated.compareTo(required) < 0) {
-                throw new AppException(WarehouseErrorCode.CONFLICT,
-                        "Số lượng hàng giảm giá sắp hết hạn đã thay đổi. Vui lòng kiểm tra giỏ hàng và đặt lại đơn.");
+                throw new AppException(WarehouseErrorCode.EXPIRY_DISCOUNT_STOCK_CHANGED);
             }
         }
     }
@@ -326,7 +327,7 @@ public class StockOutServiceImpl implements StockOutService {
             return List.of();
         }
         if (!isActive(reservation, now)) {
-            throw new AppException(WarehouseErrorCode.CONFLICT, "Order reservation is no longer active");
+            throw new AppException(WarehouseErrorCode.ORDER_RESERVATION_NOT_ACTIVE);
         }
         reservation.setStatus(StockReservationStatus.CONSUMED);
         reservation.setUpdatedAt(now);
@@ -363,7 +364,7 @@ public class StockOutServiceImpl implements StockOutService {
             InventoryUnit selectedUnit = products.getActiveInventoryUnit(orderItem.productId(), orderItem.productUnitId());
             BigDecimal baseQuantity = BigDecimal.valueOf(orderItem.quantity()).multiply(selectedUnit.conversionFactor());
             if (baseQuantity.signum() <= 0 || baseQuantity.precision() - baseQuantity.scale() > 8) {
-                throw WarehouseSupport.error("Converted stock quantity exceeds the database precision limit");
+                throw new AppException(WarehouseErrorCode.QUANTITY_OUT_OF_RANGE);
             }
             products.getSaleRequirements(orderItem.productId()).forEach((productId, perUnit) ->
                     baseQuantitiesByProduct.merge(productId, baseQuantity.multiply(perUnit), BigDecimal::add));
@@ -375,7 +376,7 @@ public class StockOutServiceImpl implements StockOutService {
             // Round the combined requirement once to the lot quantity precision.
             BigDecimal quantity = entry.getValue().setScale(2, RoundingMode.UP);
             if (quantity.precision() - quantity.scale() > 8) {
-                throw WarehouseSupport.error("Converted stock quantity exceeds the database precision limit");
+                throw new AppException(WarehouseErrorCode.QUANTITY_OUT_OF_RANGE);
             }
             UUID baseUnitId = products.getActiveBaseInventoryUnit(productId).unitId();
             expanded.add(new StockOutItemRequest(productId, baseUnitId, null, quantity));
@@ -411,7 +412,7 @@ public class StockOutServiceImpl implements StockOutService {
         for (StockOutItem stockOutItem : stockOutItems) {
             StockLot stockLot = lotsById.get(stockOutItem.getLotId());
             if (stockLot == null || !stockLot.getProductId().equals(stockOutItem.getProductId())) {
-                throw new AppException(WarehouseErrorCode.CONFLICT, "A stock-out lot is missing; inventory cannot be restored safely");
+                throw new AppException(WarehouseErrorCode.STOCK_RESTORE_LOT_MISSING);
             }
             stockLot.setCurrentQuantity(stockLot.getCurrentQuantity().add(stockOutItem.getQuantity()));
             stockLot.setStatus(stockLot.getExpiryDate() != null && stockLot.getExpiryDate().isBefore(today)
@@ -428,9 +429,28 @@ public class StockOutServiceImpl implements StockOutService {
         notes.save(stockOutNote);
     }
 
+    private AppException insufficientStock(List<InventoryProduct> lockedProducts, UUID productId, UUID unitId,
+            UUID lotId, BigDecimal requested, BigDecimal available) {
+        InventoryProduct product = lockedProducts.stream()
+                .filter(candidate -> candidate.productId().equals(productId)).findFirst().orElse(null);
+        Map<String, Object> data = WarehouseSupport.productData(productId, product);
+        data.put("requestedQuantity", requested);
+        data.put("available", available);
+        data.put("quantityUnit", "BASE");
+        if (unitId != null) {
+            data.put("unitId", unitId);
+            InventoryUnit baseUnit = products.getActiveBaseInventoryUnit(productId);
+            if (baseUnit != null && unitId.equals(baseUnit.unitId()) && baseUnit.unitName() != null) {
+                data.put("unitName", baseUnit.unitName());
+            }
+        }
+        if (lotId != null) data.put("lotId", lotId);
+        return WarehouseSupport.error(WarehouseErrorCode.INSUFFICIENT_STOCK, data);
+    }
+
     private void requireSaleProduct(InventoryProduct product) {
         if (product.status() == ProductStatus.DISCONTINUE) {
-            throw new AppException(WarehouseErrorCode.CONFLICT, "Product is discontinued: " + product.productId());
+            throw WarehouseSupport.error(WarehouseErrorCode.PRODUCT_DISCONTINUED, WarehouseSupport.productData(product.productId(), product));
         }
     }
 
@@ -439,10 +459,10 @@ public class StockOutServiceImpl implements StockOutService {
         WarehouseSupport.requireRole("STAFF");
         UUID userId = SecurityUtils.getCurrentUserId();
         StocktakeNote stocktake = lockStocktake(stocktakeNoteId);
-        if (!userId.equals(stocktake.getHandleBy())) throw new AppException(WarehouseErrorCode.FORBIDDEN);
-        if (stocktake.getStatus() != StocktakeStatus.PENDING_DISPOSAL) throw new AppException(WarehouseErrorCode.CONFLICT);
+        if (!userId.equals(stocktake.getHandleBy())) throw new AppException(WarehouseErrorCode.WAREHOUSE_NOTE_NOT_ASSIGNED);
+        if (stocktake.getStatus() != StocktakeStatus.PENDING_DISPOSAL) throw WarehouseSupport.error(WarehouseErrorCode.STOCKTAKE_INVALID_STATUS, Map.of("currentStatus", stocktake.getStatus()));
         if (notes.findByStocktakeNoteIdAndStatus(stocktakeNoteId, NoteStatus.PENDING).isPresent()) {
-            throw new AppException(WarehouseErrorCode.CONFLICT, "A disposal is already awaiting approval");
+            throw new AppException(WarehouseErrorCode.STOCKTAKE_DISPOSAL_PENDING);
         }
 
         Map<UUID, UUID> itemIdsByLot = new HashMap<>();
@@ -454,7 +474,7 @@ public class StockOutServiceImpl implements StockOutService {
             disposalItems.add(new StockOutItemRequest(item.getProductId(), support.baseUnit(item.getProductId()).unitId(),
                     item.getLotId(), quantity));
         }
-        if (disposalItems.isEmpty()) throw new AppException(WarehouseErrorCode.CONFLICT, "No stocktake items to dispose");
+        if (disposalItems.isEmpty()) throw new AppException(WarehouseErrorCode.STOCKTAKE_NOTHING_TO_DISPOSE);
         return createPending(new StockOutCreateRequest(StockOutType.DISPOSAL, null, stocktake.getCode(), disposalItems),
                 userId, stocktakeNoteId, itemIdsByLot);
     }
@@ -473,24 +493,29 @@ public class StockOutServiceImpl implements StockOutService {
         StocktakeNote stocktake = notes.findStocktakeNoteId(noteId).map(this::lockStocktake).orElse(null);
         StockOutNote note = lockStockOut(noteId);
         requirePendingDisposal(note);
-        if (note.getApprovedAt() != null || (stocktake != null && stocktake.getStatus() != StocktakeStatus.PENDING_DISPOSAL)) {
-            throw new AppException(WarehouseErrorCode.CONFLICT);
+        if (note.getApprovedAt() != null) throw new AppException(WarehouseErrorCode.STOCK_OUT_ALREADY_APPROVED);
+        if (stocktake != null && stocktake.getStatus() != StocktakeStatus.PENDING_DISPOSAL) {
+            throw WarehouseSupport.error(WarehouseErrorCode.STOCKTAKE_INVALID_STATUS, Map.of("currentStatus", stocktake.getStatus()));
         }
         List<StockOutItem> requests = items.findByNoteIdOrderByItemId(noteId);
-        if (requests.isEmpty()) throw WarehouseSupport.error("Disposal must contain items");
+        if (requests.isEmpty()) throw new AppException(WarehouseErrorCode.DISPOSAL_EMPTY);
         List<UUID> productIds = requests.stream().map(StockOutItem::getProductId).distinct().sorted().toList();
-        support.lockProducts(productIds);
+        List<InventoryProduct> lockedProducts = support.lockProducts(productIds);
         Map<UUID, BigDecimal> quantities = new HashMap<>();
         requests.forEach(item -> quantities.merge(item.getLotId(), item.getQuantity(), BigDecimal::add));
         List<UUID> lotIds = quantities.keySet().stream().sorted().toList();
         if (stocktake == null) support.ensureLotsNotInDraftStocktake(lotIds);
         List<StockLot> lockedLots = lots.lockByLotIds(lotIds);
-        if (lockedLots.size() != lotIds.size()) throw new AppException(WarehouseErrorCode.NOT_FOUND);
+        if (lockedLots.size() != lotIds.size()) throw new AppException(WarehouseErrorCode.LOT_NOT_FOUND);
         LocalDateTime now = LocalDateTime.now();
         for (StockLot lot : lockedLots) {
-            if (lot.getStatus() == LotStatus.EMPTY || lot.getStatus() == LotStatus.CANCELED
-                    || unreservedQuantity(lot, now, null, note.getStocktakeNoteId()).compareTo(quantities.get(lot.getLotId())) < 0) {
-                throw new AppException(WarehouseErrorCode.INSUFFICIENT_STOCK);
+            boolean unavailable = lot.getStatus() == LotStatus.EMPTY || lot.getStatus() == LotStatus.CANCELED;
+            BigDecimal available = unavailable ? BigDecimal.ZERO : unreservedQuantity(lot, now, null, note.getStocktakeNoteId()).max(BigDecimal.ZERO);
+            BigDecimal requested = quantities.get(lot.getLotId());
+            if (unavailable || available.compareTo(requested) < 0) {
+                UUID unitId = requests.stream().filter(item -> lot.getLotId().equals(item.getLotId()))
+                        .findFirst().orElseThrow().getUnitId();
+                throw insufficientStock(lockedProducts, lot.getProductId(), unitId, lot.getLotId(), requested, available);
             }
         }
         note.setApprovedBy(SecurityUtils.getCurrentUserId());
@@ -506,9 +531,8 @@ public class StockOutServiceImpl implements StockOutService {
         notes.findStocktakeNoteId(noteId).ifPresent(this::lockStocktake);
         StockOutNote note = lockStockOut(noteId);
         requirePendingDisposal(note);
-        if (note.getApprovedAt() == null || note.getStartedAt() != null) {
-            throw new AppException(WarehouseErrorCode.CONFLICT);
-        }
+        if (note.getApprovedAt() == null) throw new AppException(WarehouseErrorCode.STOCK_OUT_NOT_APPROVED);
+        if (note.getStartedAt() != null) throw new AppException(WarehouseErrorCode.STOCK_OUT_ALREADY_STARTED);
         LocalDateTime now = LocalDateTime.now();
         note.setStartedBy(SecurityUtils.getCurrentUserId());
         note.setStartedAt(now);
@@ -517,8 +541,9 @@ public class StockOutServiceImpl implements StockOutService {
     }
 
     private void requirePendingDisposal(StockOutNote note) {
-        if (note.getType() != StockOutType.DISPOSAL || note.getStatus() != NoteStatus.PENDING) {
-            throw new AppException(WarehouseErrorCode.CONFLICT);
+        if (note.getType() != StockOutType.DISPOSAL) throw new AppException(WarehouseErrorCode.STOCK_OUT_INVALID_TYPE);
+        if (note.getStatus() != NoteStatus.PENDING) {
+            throw WarehouseSupport.error(WarehouseErrorCode.STOCK_OUT_NOT_PENDING, Map.of("currentStatus", note.getStatus()));
         }
     }
 
@@ -531,11 +556,10 @@ public class StockOutServiceImpl implements StockOutService {
         if (stockOutNote.getType() == StockOutType.DISPOSAL) {
             WarehouseSupport.requireRole("STAFF");
             requirePendingDisposal(stockOutNote);
-            if (stockOutNote.getApprovedAt() == null || stockOutNote.getStartedAt() == null) {
-                throw new AppException(WarehouseErrorCode.CONFLICT);
-            }
+            if (stockOutNote.getApprovedAt() == null) throw new AppException(WarehouseErrorCode.STOCK_OUT_NOT_APPROVED);
+            if (stockOutNote.getStartedAt() == null) throw new AppException(WarehouseErrorCode.STOCK_OUT_NOT_STARTED);
             if (!SecurityUtils.getCurrentUserId().equals(stockOutNote.getStartedBy())) {
-                throw new AppException(WarehouseErrorCode.FORBIDDEN);
+                throw new AppException(WarehouseErrorCode.WAREHOUSE_NOTE_NOT_ASSIGNED);
             }
             stockOutNote.setCompletedAt(LocalDateTime.now());
         }
@@ -543,20 +567,20 @@ public class StockOutServiceImpl implements StockOutService {
     }
 
     private StocktakeNote lockStocktake(UUID stocktakeNoteId) {
-        return stocktakeNotes.lockById(stocktakeNoteId).orElseThrow(() -> new AppException(WarehouseErrorCode.NOT_FOUND));
+        return stocktakeNotes.lockById(stocktakeNoteId).orElseThrow(() -> new AppException(WarehouseErrorCode.STOCKTAKE_NOT_FOUND));
     }
 
     private StockOutNote lockStockOut(UUID noteId) {
-        return notes.lockById(noteId).orElseThrow(() -> new AppException(WarehouseErrorCode.NOT_FOUND));
+        return notes.lockById(noteId).orElseThrow(() -> new AppException(WarehouseErrorCode.STOCK_OUT_NOT_FOUND));
     }
 
     private StockOutNote postStockOut(StockOutNote stockOutNote, StocktakeNote stocktake) {
         UUID noteId = stockOutNote.getNoteId();
-        if (stockOutNote.getStatus() != NoteStatus.PENDING) throw new AppException(WarehouseErrorCode.CONFLICT, "Only PENDING stock-out notes can be completed");
+        if (stockOutNote.getStatus() != NoteStatus.PENDING) throw WarehouseSupport.error(WarehouseErrorCode.STOCK_OUT_NOT_PENDING, Map.of("currentStatus", stockOutNote.getStatus()));
         Map<UUID, StocktakeItem> disposalCounts = new HashMap<>();
         List<StocktakeItem> surplusItems = new ArrayList<>();
         if (stocktake != null) {
-            if (stocktake.getStatus() != StocktakeStatus.PENDING_DISPOSAL) throw new AppException(WarehouseErrorCode.CONFLICT);
+            if (stocktake.getStatus() != StocktakeStatus.PENDING_DISPOSAL) throw WarehouseSupport.error(WarehouseErrorCode.STOCKTAKE_INVALID_STATUS, Map.of("currentStatus", stocktake.getStatus()));
             for (StocktakeItem item : stocktakeItems.findByNoteIdOrderByItemId(stocktake.getNoteId())) {
                 if (stocktakeDisposalQuantity(stocktake, item).signum() > 0) disposalCounts.put(item.getItemId(), item);
                 if (stocktake.getReviewedAt() == null && item.getDiffQuantity() != null
@@ -568,7 +592,7 @@ public class StockOutServiceImpl implements StockOutService {
             Set<UUID> requestedCountIds = new HashSet<>(requestedItems.stream().map(StockOutItem::getStocktakeItemId).toList());
             if (disposalCounts.isEmpty() || requestedItems.size() != requestedCountIds.size()
                     || !requestedCountIds.equals(disposalCounts.keySet())) {
-                throw new AppException(WarehouseErrorCode.CONFLICT, "Disposal must cover every required stocktake item once");
+                throw new AppException(WarehouseErrorCode.DISPOSAL_STOCKTAKE_MISMATCH);
             }
         }
         Set<UUID> productIds = new HashSet<>();
@@ -597,10 +621,13 @@ public class StockOutServiceImpl implements StockOutService {
                         || eligibleLots.isEmpty()
                         || (stocktake.getReviewedAt() == null
                             && eligibleLots.getFirst().getCurrentQuantity().compareTo(count.getSystemQuantity()) != 0)) {
-                    throw new AppException(WarehouseErrorCode.CONFLICT, "Stocktake disposal or lot quantity has changed");
+                    throw new AppException(WarehouseErrorCode.DISPOSAL_STOCK_CHANGED);
                 }
             }
-            if (eligibleLots.isEmpty()) throw new AppException(WarehouseErrorCode.INSUFFICIENT_STOCK, "No eligible lot for product " + requestedItem.getProductId());
+            if (eligibleLots.isEmpty()) {
+                throw insufficientStock(lockedProducts, requestedItem.getProductId(), requestedItem.getUnitId(), requestedItem.getLotId(),
+                        requestedItem.getQuantity(), BigDecimal.ZERO);
+            }
             if (stockOutNote.getType() == StockOutType.SALE && requestedItem.getLotId() == null) {
                 eligibleLots = lots.lockByLotIds(eligibleLots.stream().map(StockLot::getLotId).toList());
                 eligibleLots.sort(Comparator.comparing(StockLot::getExpiryDate, Comparator.nullsLast(Comparator.naturalOrder())).thenComparing(StockLot::getCreatedAt).thenComparing(StockLot::getLotId));
@@ -614,7 +641,7 @@ public class StockOutServiceImpl implements StockOutService {
                 BigDecimal deductedQuantity = remainingQuantity.min(unreservedQuantity(stockLot, now, noteId, stockOutNote.getStocktakeNoteId()));
                 if (deductedQuantity.signum() <= 0) continue;
                 BigDecimal lineCost = WarehouseSupport.money(deductedQuantity.multiply(stockLot.getUnitCost()));
-                if (lineCost.precision() - lineCost.scale() > 13) throw WarehouseSupport.error("Stock-out line cost exceeds the database precision limit");
+                if (lineCost.precision() - lineCost.scale() > 13) throw new AppException(WarehouseErrorCode.AMOUNT_OUT_OF_RANGE);
                 StockOutItem outputItem = new StockOutItem();
                 outputItem.setNoteId(noteId); outputItem.setProductId(requestedItem.getProductId()); outputItem.setLotId(stockLot.getLotId());
                 outputItem.setUnitId(requestedItem.getUnitId()); outputItem.setQuantity(deductedQuantity); outputItem.setUnitPrice(stockLot.getUnitCost()); outputItem.setTotalPrice(lineCost);
@@ -631,7 +658,10 @@ public class StockOutServiceImpl implements StockOutService {
                 totalCost = totalCost.add(outputItem.getTotalPrice());
                 if (remainingQuantity.signum() == 0) break;
             }
-            if (remainingQuantity.signum() > 0) throw new AppException(WarehouseErrorCode.INSUFFICIENT_STOCK, "Insufficient stock for product " + requestedItem.getProductId());
+            if (remainingQuantity.signum() > 0) {
+                throw insufficientStock(lockedProducts, requestedItem.getProductId(), requestedItem.getUnitId(), requestedItem.getLotId(),
+                        requestedItem.getQuantity(), requestedItem.getQuantity().subtract(remainingQuantity));
+            }
             stockDeltas.merge(requestedItem.getProductId(), requestedItem.getQuantity().negate(), BigDecimal::add);
         }
         if (!surplusItems.isEmpty()) {
@@ -645,7 +675,7 @@ public class StockOutServiceImpl implements StockOutService {
         }
         support.adjustStock(stockDeltas);
         totalCost = WarehouseSupport.money(totalCost);
-        if (totalCost.precision() - totalCost.scale() > 13) throw WarehouseSupport.error("Stock-out total cost exceeds the database precision limit");
+        if (totalCost.precision() - totalCost.scale() > 13) throw new AppException(WarehouseErrorCode.AMOUNT_OUT_OF_RANGE);
         if (stocktake != null) {
             stocktake.setStatus(StocktakeStatus.COMPLETED);
             stocktake.setUpdatedAt(LocalDateTime.now());
@@ -664,13 +694,13 @@ public class StockOutServiceImpl implements StockOutService {
         StockOutNote stockOutNote = lockStockOut(noteId);
         if (stockOutNote.getType() == StockOutType.DISPOSAL) {
             WarehouseSupport.requireRole("MANAGER");
-            if (stockOutNote.getApprovedAt() != null) throw new AppException(WarehouseErrorCode.CONFLICT);
+            if (stockOutNote.getApprovedAt() != null) throw new AppException(WarehouseErrorCode.STOCK_OUT_ALREADY_APPROVED);
             if (reason == null || reason.isBlank() || reason.length() > 1000) {
-                throw WarehouseSupport.error("Enter a rejection reason of up to 1000 characters");
+                throw new AppException(WarehouseErrorCode.STOCK_OUT_REJECT_REASON_INVALID);
             }
             stockOutNote.setRejectionReason(reason.strip());
         }
-        if (stockOutNote.getStatus() != NoteStatus.PENDING) throw new AppException(WarehouseErrorCode.CONFLICT, "Only PENDING stock-out notes can be cancelled");
+        if (stockOutNote.getStatus() != NoteStatus.PENDING) throw WarehouseSupport.error(WarehouseErrorCode.STOCK_OUT_NOT_PENDING, Map.of("currentStatus", stockOutNote.getStatus()));
         stockOutNote.setStatus(NoteStatus.CANCELLED);
         stockOutNote.setUpdatedAt(LocalDateTime.now());
         return notes.save(stockOutNote);
@@ -687,18 +717,18 @@ public class StockOutServiceImpl implements StockOutService {
     public StockOutNote disposeExpiredLot(UUID lotId) {
         WarehouseSupport.requireRole("STAFF");
         StockLot existingLot = lots.findById(lotId)
-                .orElseThrow(() -> new AppException(WarehouseErrorCode.NOT_FOUND, "Lot not found"));
+                .orElseThrow(() -> new AppException(WarehouseErrorCode.LOT_NOT_FOUND));
         UUID productId = existingLot.getProductId();
         products.lockInventoryProducts(List.of(productId));
         StockLot expiredLot = lots.lockByLotIds(List.of(lotId)).stream().findFirst()
-                .orElseThrow(() -> new AppException(WarehouseErrorCode.NOT_FOUND, "Lot not found"));
+                .orElseThrow(() -> new AppException(WarehouseErrorCode.LOT_NOT_FOUND));
 
         if (expiredLot.getExpiryDate() == null || !expiredLot.getExpiryDate().isBefore(LocalDate.now())) {
-            throw WarehouseSupport.error("Only lots with an expiry date earlier than today can be disposed as expired");
+            throw new AppException(WarehouseErrorCode.LOT_NOT_EXPIRED);
         }
         if (expiredLot.getCurrentQuantity().signum() <= 0
                 || expiredLot.getStatus() == LotStatus.EMPTY || expiredLot.getStatus() == LotStatus.CANCELED) {
-            throw new AppException(WarehouseErrorCode.CONFLICT, "Lot has no remaining quantity to dispose");
+            throw new AppException(WarehouseErrorCode.LOT_EMPTY);
         }
 
         InventoryUnit baseUnit = products.getActiveBaseInventoryUnit(productId);

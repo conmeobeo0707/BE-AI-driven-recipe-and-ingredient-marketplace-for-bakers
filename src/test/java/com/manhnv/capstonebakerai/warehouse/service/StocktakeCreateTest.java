@@ -108,7 +108,7 @@ class StocktakeCreateTest {
 
         var error = assertThrows(AppException.class, () -> service.create(request));
 
-        assertEquals(WarehouseErrorCode.INVALID_REQUEST, error.getErrorCode());
+        assertEquals(WarehouseErrorCode.STOCKTAKE_PRODUCT_DUPLICATE, error.getErrorCode());
         verifyNoInteractions(support, lots, notes, items);
     }
 
@@ -122,7 +122,7 @@ class StocktakeCreateTest {
         var error = assertThrows(AppException.class,
                 () -> service.create(new StocktakeCreateRequest(List.of(productId), null)));
 
-        assertEquals(WarehouseErrorCode.CONFLICT, error.getErrorCode());
+        assertEquals(WarehouseErrorCode.LOT_HAS_ACTIVE_RESERVATION, error.getErrorCode());
         verifyNoInteractions(notes, items);
     }
 

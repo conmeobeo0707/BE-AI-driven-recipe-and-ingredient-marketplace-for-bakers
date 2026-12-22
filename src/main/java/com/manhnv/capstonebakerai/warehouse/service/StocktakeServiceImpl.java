@@ -42,7 +42,7 @@ public class StocktakeServiceImpl implements StocktakeService {
     public Page<StocktakeNote> list(StocktakeStatus status, String keyword, Pageable pageable) {
         WarehouseSupport.requireWarehouseUser();
         String searchTerm = keyword == null ? "" : keyword.strip().toLowerCase(Locale.ROOT);
-        if (searchTerm.length() > 100) throw WarehouseSupport.error("Search cannot exceed 100 characters");
+        if (searchTerm.length() > 100) throw new AppException(WarehouseErrorCode.KEYWORD_TOO_LONG);
         String pattern = searchTerm.isEmpty() ? "%"
                 : "%" + searchTerm.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
         Pageable stablePage = pageable;
@@ -56,7 +56,7 @@ public class StocktakeServiceImpl implements StocktakeService {
 
     @Override @Transactional(readOnly = true)
     public StocktakeDetailResponse get(UUID noteId) {
-        StocktakeNote stocktakeNote = notes.findById(noteId).orElseThrow(() -> new AppException(WarehouseErrorCode.NOT_FOUND, "Stocktake note not found"));
+        StocktakeNote stocktakeNote = notes.findById(noteId).orElseThrow(() -> new AppException(WarehouseErrorCode.STOCKTAKE_NOT_FOUND));
         if (!WarehouseSupport.hasRole("MANAGER")) requireAssignee(stocktakeNote);
         return detail(stocktakeNote, items.findByNoteIdOrderByItemId(noteId));
     }
@@ -66,18 +66,23 @@ public class StocktakeServiceImpl implements StocktakeService {
         WarehouseSupport.requireRole("MANAGER");
         if (request.handleBy() != null) validateStaff(request.handleBy());
         List<UUID> productIds = request.productIds().stream().distinct().sorted().toList();
-        if (productIds.size() != request.productIds().size()) throw WarehouseSupport.error("Duplicate productIds are not allowed");
-        support.lockProducts(productIds);
+        if (productIds.size() != request.productIds().size()) throw new AppException(WarehouseErrorCode.STOCKTAKE_PRODUCT_DUPLICATE);
+        var lockedProducts = support.lockProducts(productIds);
         List<StockLot> foundLots = lots.findCountableLots(productIds, List.of(LotStatus.STORAGE, LotStatus.EXPIRED));
         Map<UUID, List<StockLot>> lotsByProduct = new HashMap<>();
         foundLots.forEach(stockLot -> lotsByProduct.computeIfAbsent(stockLot.getProductId(), productId -> new ArrayList<>()).add(stockLot));
-        for (UUID productId : productIds) if (!lotsByProduct.containsKey(productId)) throw WarehouseSupport.error("Product has no stock lots to count: " + productId);
+        for (UUID productId : productIds) {
+            if (!lotsByProduct.containsKey(productId)) {
+                var product = lockedProducts.stream().filter(p -> p.productId().equals(productId)).findFirst().orElse(null);
+                throw WarehouseSupport.error(WarehouseErrorCode.STOCKTAKE_PRODUCT_NO_LOTS, WarehouseSupport.productData(productId, product));
+            }
+        }
         List<UUID> lotIds = foundLots.stream().map(StockLot::getLotId).toList();
         if (lots.hasActiveReservations(lotIds, StockReservationStatus.ACTIVE, LocalDateTime.now())) {
-            throw new AppException(WarehouseErrorCode.CONFLICT, "Wait for active order reservations before stocktaking these lots");
+            throw new AppException(WarehouseErrorCode.LOT_HAS_ACTIVE_RESERVATION);
         }
         if (lots.hasApprovedDisposal(lotIds)) {
-            throw new AppException(WarehouseErrorCode.CONFLICT, "A lot is held for an approved disposal");
+            throw new AppException(WarehouseErrorCode.LOT_HELD_FOR_DISPOSAL);
         }
         List<StockLot> lockedLots = lots.lockByLotIds(lotIds);
         support.ensureLotsNotInDraftStocktake(lotIds);
@@ -92,7 +97,7 @@ public class StocktakeServiceImpl implements StocktakeService {
         for (StockLot stockLot : lockedLots) {
             if (stockLot.getCurrentQuantity().signum() <= 0
                     || (stockLot.getStatus() != LotStatus.STORAGE && stockLot.getStatus() != LotStatus.EXPIRED)) {
-                throw new AppException(WarehouseErrorCode.CONFLICT, "Lot is no longer available for stocktaking");
+                throw new AppException(WarehouseErrorCode.LOT_NOT_COUNTABLE);
             }
             StocktakeItem stocktakeItem = new StocktakeItem();
             stocktakeItem.setNoteId(savedNote.getNoteId()); stocktakeItem.setProductId(stockLot.getProductId()); stocktakeItem.setLotId(stockLot.getLotId());
@@ -114,8 +119,8 @@ public class StocktakeServiceImpl implements StocktakeService {
     @Override @Transactional
     public StocktakeDetailResponse assign(UUID noteId, UUID staffId) {
         WarehouseSupport.requireRole("MANAGER");
-        StocktakeNote note = notes.lockById(noteId).orElseThrow(() -> new AppException(WarehouseErrorCode.NOT_FOUND));
-        if (note.getStatus() != StocktakeStatus.DRAFT) throw new AppException(WarehouseErrorCode.CONFLICT);
+        StocktakeNote note = notes.lockById(noteId).orElseThrow(() -> new AppException(WarehouseErrorCode.STOCKTAKE_NOT_FOUND));
+        if (note.getStatus() != StocktakeStatus.DRAFT) throw WarehouseSupport.error(WarehouseErrorCode.STOCKTAKE_INVALID_STATUS, Map.of("currentStatus", note.getStatus()));
         validateStaff(staffId);
         note.setHandleBy(staffId);
         note.setUpdatedAt(LocalDateTime.now());
@@ -125,22 +130,22 @@ public class StocktakeServiceImpl implements StocktakeService {
     private void validateStaff(UUID staffId) {
         if (users.findById(staffId).filter(user -> user.getRole() == Role.STAFF
                 && user.getStatus() == UserStatus.ACTIVE).isEmpty()) {
-            throw WarehouseSupport.error("Assign an active staff member");
+            throw new AppException(WarehouseErrorCode.STOCKTAKE_ASSIGNEE_INVALID);
         }
     }
 
     private void requireAssignee(StocktakeNote note) {
         WarehouseSupport.requireRole("STAFF");
         if (!Objects.equals(note.getHandleBy(), SecurityUtils.getCurrentUserId())) {
-            throw new AppException(WarehouseErrorCode.FORBIDDEN);
+            throw new AppException(WarehouseErrorCode.WAREHOUSE_NOTE_NOT_ASSIGNED);
         }
     }
 
     @Override @Transactional
     public StocktakeDetailResponse count(UUID noteId, StocktakeCountRequest request) {
-        StocktakeNote stocktakeNote = notes.lockById(noteId).orElseThrow(() -> new AppException(WarehouseErrorCode.NOT_FOUND, "Stocktake note not found"));
+        StocktakeNote stocktakeNote = notes.lockById(noteId).orElseThrow(() -> new AppException(WarehouseErrorCode.STOCKTAKE_NOT_FOUND));
         requireAssignee(stocktakeNote);
-        if (stocktakeNote.getStatus() != StocktakeStatus.ASSIGNED) throw new AppException(WarehouseErrorCode.CONFLICT, "Only ASSIGNED stocktakes accept counts");
+        if (stocktakeNote.getStatus() != StocktakeStatus.ASSIGNED) throw WarehouseSupport.error(WarehouseErrorCode.STOCKTAKE_INVALID_STATUS, Map.of("currentStatus", stocktakeNote.getStatus()));
         List<StocktakeItem> stocktakeItems = items.findByNoteIdOrderByItemId(noteId);
         updateCounts(stocktakeItems, request);
         return detail(stocktakeNote, stocktakeItems);
@@ -153,9 +158,9 @@ public class StocktakeServiceImpl implements StocktakeService {
         for (StocktakeCountRequest.CountedProduct productCount : request.products()) {
             Set<UUID> productLotItemIds = new HashSet<>();
             for (StocktakeCountRequest.CountedLot lotCount : productCount.lots()) {
-                if (!productLotItemIds.add(lotCount.itemId()) || !countedItemIds.add(lotCount.itemId())) throw WarehouseSupport.error("Duplicate stocktake item counts are not allowed");
+                if (!productLotItemIds.add(lotCount.itemId()) || !countedItemIds.add(lotCount.itemId())) throw new AppException(WarehouseErrorCode.STOCKTAKE_COUNT_DUPLICATE);
                 StocktakeItem stocktakeItem = itemsById.get(lotCount.itemId());
-                if (stocktakeItem == null || !stocktakeItem.getProductId().equals(productCount.productId())) throw WarehouseSupport.error("Stocktake item is not part of the specified product in this note");
+                if (stocktakeItem == null || !stocktakeItem.getProductId().equals(productCount.productId())) throw new AppException(WarehouseErrorCode.STOCKTAKE_ITEM_MISMATCH);
                 BigDecimal damaged = lotCount.damagedQuantity();
                 String damageReason = lotCount.damageReason();
                 if (damaged == null) {
@@ -163,9 +168,11 @@ public class StocktakeServiceImpl implements StocktakeService {
                     if (damaged == null) damaged = BigDecimal.ZERO;
                     if (damageReason == null) damageReason = stocktakeItem.getDamageReason();
                 }
-                if (lotCount.actualQuantity() == null || lotCount.actualQuantity().signum() < 0
-                        || damaged.signum() < 0 || damaged.compareTo(lotCount.actualQuantity()) > 0) {
-                    throw WarehouseSupport.error("Damaged quantity must be between zero and actual quantity");
+                if (lotCount.actualQuantity() == null || lotCount.actualQuantity().signum() < 0) {
+                    throw new AppException(WarehouseErrorCode.STOCKTAKE_ACTUAL_QUANTITY_INVALID);
+                }
+                if (damaged.signum() < 0 || damaged.compareTo(lotCount.actualQuantity()) > 0) {
+                    throw new AppException(WarehouseErrorCode.STOCKTAKE_DAMAGED_QUANTITY_INVALID);
                 }
                 stocktakeItem.setActualQuantity(lotCount.actualQuantity());
                 stocktakeItem.setDamagedQuantity(damaged);
@@ -178,12 +185,12 @@ public class StocktakeServiceImpl implements StocktakeService {
 
     @Override @Transactional
     public StocktakeDetailResponse complete(UUID noteId, StocktakeCountRequest request) {
-        StocktakeNote stocktakeNote = notes.lockById(noteId).orElseThrow(() -> new AppException(WarehouseErrorCode.NOT_FOUND, "Stocktake note not found"));
+        StocktakeNote stocktakeNote = notes.lockById(noteId).orElseThrow(() -> new AppException(WarehouseErrorCode.STOCKTAKE_NOT_FOUND));
         requireAssignee(stocktakeNote);
-        if (stocktakeNote.getStatus() != StocktakeStatus.ASSIGNED) throw new AppException(WarehouseErrorCode.CONFLICT, "Only ASSIGNED stocktakes can be completed");
+        if (stocktakeNote.getStatus() != StocktakeStatus.ASSIGNED) throw WarehouseSupport.error(WarehouseErrorCode.STOCKTAKE_INVALID_STATUS, Map.of("currentStatus", stocktakeNote.getStatus()));
         List<StocktakeItem> stocktakeItems = items.findByNoteIdOrderByItemId(noteId);
         if (request != null) updateCounts(stocktakeItems, request);
-        if (stocktakeItems.isEmpty()) throw WarehouseSupport.error("Stocktake must contain at least one lot");
+        if (stocktakeItems.isEmpty()) throw new AppException(WarehouseErrorCode.STOCKTAKE_EMPTY);
         List<UUID> productIds = stocktakeItems.stream().map(StocktakeItem::getProductId).distinct().sorted().toList();
         support.lockProducts(productIds);
         List<StockLot> lockedLots = lots.lockByLotIds(stocktakeItems.stream().map(StocktakeItem::getLotId).toList());
@@ -191,19 +198,19 @@ public class StocktakeServiceImpl implements StocktakeService {
         lockedLots.forEach(stockLot -> lotsById.put(stockLot.getLotId(), stockLot));
         boolean requiresReview = false;
         for (StocktakeItem stocktakeItem : stocktakeItems) {
-            if (stocktakeItem.getActualQuantity() == null) throw WarehouseSupport.error("Enter actual quantity for every lot before completing");
+            if (stocktakeItem.getActualQuantity() == null) throw new AppException(WarehouseErrorCode.STOCKTAKE_COUNT_INCOMPLETE);
             StockLot stockLot = lotsById.get(stocktakeItem.getLotId());
-            if (stockLot == null) throw new AppException(WarehouseErrorCode.NOT_FOUND, "Stocktake lot no longer exists");
-            if (stockLot.getCurrentQuantity().compareTo(stocktakeItem.getSystemQuantity()) != 0) throw new AppException(WarehouseErrorCode.CONFLICT, "Lot changed during stocktake; cancel and create a new stocktake");
+            if (stockLot == null) throw new AppException(WarehouseErrorCode.STOCKTAKE_LOT_MISSING);
+            if (stockLot.getCurrentQuantity().compareTo(stocktakeItem.getSystemQuantity()) != 0) throw WarehouseSupport.error(WarehouseErrorCode.STOCKTAKE_LOT_CHANGED, WarehouseSupport.lotData(stocktakeItem.getLotId(), stockLot));
             BigDecimal difference = stocktakeItem.getActualQuantity().subtract(stocktakeItem.getSystemQuantity());
-            if (difference.signum() != 0 && (stocktakeItem.getReason() == null || stocktakeItem.getReason().isBlank())) throw WarehouseSupport.error("Reason is required when counted quantity differs");
+            if (difference.signum() != 0 && (stocktakeItem.getReason() == null || stocktakeItem.getReason().isBlank())) throw new AppException(WarehouseErrorCode.STOCKTAKE_DIFF_REASON_REQUIRED);
             BigDecimal costAmount = WarehouseSupport.money(difference.multiply(stocktakeItem.getUnitCost()));
-            if (costAmount.precision() - costAmount.scale() > 13) throw WarehouseSupport.error("Stocktake cost amount exceeds the database precision limit");
+            if (costAmount.precision() - costAmount.scale() > 13) throw new AppException(WarehouseErrorCode.AMOUNT_OUT_OF_RANGE);
             stocktakeItem.setDiffQuantity(difference); stocktakeItem.setCostAmount(costAmount);
             BigDecimal damaged = stocktakeItem.getDamagedQuantity();
             if (damaged != null && damaged.signum() > 0
                     && (stocktakeItem.getDamageReason() == null || stocktakeItem.getDamageReason().isBlank())) {
-                throw WarehouseSupport.error("A damage reason is required");
+                throw new AppException(WarehouseErrorCode.STOCKTAKE_DAMAGE_REASON_REQUIRED);
             }
             requiresReview |= difference.signum() != 0 || (damaged != null && damaged.signum() > 0);
         }
@@ -222,7 +229,7 @@ public class StocktakeServiceImpl implements StocktakeService {
     public StocktakeDetailResponse approve(UUID noteId) {
         StocktakeNote note = lockPendingReview(noteId);
         List<StocktakeItem> counts = items.findByNoteIdOrderByItemId(noteId);
-        if (counts.isEmpty()) throw WarehouseSupport.error("Stocktake must contain at least one lot");
+        if (counts.isEmpty()) throw new AppException(WarehouseErrorCode.STOCKTAKE_EMPTY);
         List<UUID> productIds = counts.stream().map(StocktakeItem::getProductId).distinct().sorted().toList();
         support.lockProducts(productIds);
         List<UUID> lotIds = counts.stream().map(StocktakeItem::getLotId).toList();
@@ -235,7 +242,7 @@ public class StocktakeServiceImpl implements StocktakeService {
             StockLot lot = lockedLots.get(count.getLotId());
             if (lot == null || lot.getCurrentQuantity().compareTo(count.getSystemQuantity()) != 0
                     || (lot.getStatus() != LotStatus.STORAGE && lot.getStatus() != LotStatus.EXPIRED)) {
-                throw new AppException(WarehouseErrorCode.CONFLICT, "Lot changed during stocktake; cancel and create a new stocktake");
+                throw WarehouseSupport.error(WarehouseErrorCode.STOCKTAKE_LOT_CHANGED, WarehouseSupport.lotData(count.getLotId(), lot));
             }
             if (count.getDiffQuantity().signum() != 0) {
                 StocktakeSurplus.post(noteId, count, lot, now.toLocalDate(), stockTransactions, stockDeltas);
@@ -255,7 +262,7 @@ public class StocktakeServiceImpl implements StocktakeService {
     public StocktakeDetailResponse returnForCorrection(UUID noteId, String reason) {
         StocktakeNote note = lockPendingReview(noteId);
         if (reason == null || reason.isBlank() || reason.strip().length() > 1000) {
-            throw WarehouseSupport.error("Enter a return reason of up to 1000 characters");
+            throw new AppException(WarehouseErrorCode.STOCKTAKE_RETURN_REASON_INVALID);
         }
         note.setCountsSubmittedAt(null);
         note.setReviewReturnReason(reason.strip());
@@ -265,21 +272,21 @@ public class StocktakeServiceImpl implements StocktakeService {
 
     private StocktakeNote lockPendingReview(UUID noteId) {
         WarehouseSupport.requireRole("MANAGER");
-        StocktakeNote note = notes.lockById(noteId).orElseThrow(() -> new AppException(WarehouseErrorCode.NOT_FOUND));
-        if (note.getStatus() != StocktakeStatus.PENDING_REVIEW) throw new AppException(WarehouseErrorCode.CONFLICT);
+        StocktakeNote note = notes.lockById(noteId).orElseThrow(() -> new AppException(WarehouseErrorCode.STOCKTAKE_NOT_FOUND));
+        if (note.getStatus() != StocktakeStatus.PENDING_REVIEW) throw WarehouseSupport.error(WarehouseErrorCode.STOCKTAKE_INVALID_STATUS, Map.of("currentStatus", note.getStatus()));
         return note;
     }
 
     @Override @Transactional
     public StocktakeNote cancel(UUID noteId) {
-        StocktakeNote stocktakeNote = notes.lockById(noteId).orElseThrow(() -> new AppException(WarehouseErrorCode.NOT_FOUND, "Stocktake note not found"));
+        StocktakeNote stocktakeNote = notes.lockById(noteId).orElseThrow(() -> new AppException(WarehouseErrorCode.STOCKTAKE_NOT_FOUND));
         WarehouseSupport.requireRole("MANAGER");
         if (stocktakeNote.getStatus() == StocktakeStatus.COMPLETED || stocktakeNote.getStatus() == StocktakeStatus.CANCELLED || stocktakeNote.getReviewedAt() != null) {
-            throw new AppException(WarehouseErrorCode.CONFLICT);
+            throw WarehouseSupport.error(WarehouseErrorCode.STOCKTAKE_INVALID_STATUS, Map.of("currentStatus", stocktakeNote.getStatus()));
         }
         stockOutNotes.findByStocktakeNoteIdAndStatus(noteId, NoteStatus.PENDING).ifPresent(disposal -> {
             if (disposal.getApprovedAt() != null) {
-                throw new AppException(WarehouseErrorCode.CONFLICT, "An approved disposal is open for this stocktake");
+                throw new AppException(WarehouseErrorCode.STOCKTAKE_DISPOSAL_APPROVED);
             }
             disposal.setStatus(NoteStatus.CANCELLED);
             disposal.setUpdatedAt(LocalDateTime.now());

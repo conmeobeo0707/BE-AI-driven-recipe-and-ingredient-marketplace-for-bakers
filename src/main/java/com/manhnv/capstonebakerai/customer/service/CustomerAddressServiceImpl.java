@@ -113,8 +113,15 @@ public class CustomerAddressServiceImpl implements CustomerAddressService{
     }
 
     @Override
+    @Transactional
     public CustomerAddressResponse setDefault(UUID userId, UUID addressId) {
-        return null;
+        Customer customer = findCustomerByUserId(userId);
+        CustomerAddress address = findOwned(customer.getId(), addressId);
+        if (!address.isDefaultAddress()) {
+            unsetDefault(customer.getId());
+            address.setDefaultAddress(true);
+        }
+        return mapper.toResponse(addressRepository.save(address));
     }
 
     @Override
