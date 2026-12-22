@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.videorender.service;
 
+import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.media.enums.R2BucketType;
 import com.manhnv.capstonebakerai.media.service.R2StorageService;
 import com.manhnv.capstonebakerai.videorender.client.GeneratedAsset;
@@ -11,14 +12,13 @@ import com.manhnv.capstonebakerai.videorender.config.VideoClipProperties;
 import com.manhnv.capstonebakerai.videorender.entity.VideoActionClip;
 import com.manhnv.capstonebakerai.videorender.entity.VideoCostEntry;
 import com.manhnv.capstonebakerai.videorender.entity.VideoDishLook;
+import com.manhnv.capstonebakerai.videorender.exception.VideoRenderErrorCode;
 import com.manhnv.capstonebakerai.videorender.repository.VideoActionClipRepository;
 import com.manhnv.capstonebakerai.videorender.repository.VideoDishLookRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -344,7 +344,7 @@ public class VideoClipLibrary {
      * prompt, which its other angles are made from, is kept.
      */
     public VideoActionClip regenerate(UUID clipId, String newPrompt) {
-        if (!enabled()) throw new ResponseStatusException(HttpStatus.CONFLICT, "AI video clips are turned off");
+        if (!enabled()) throw new AppException(VideoRenderErrorCode.VIDEO_CLIP_LIBRARY_DISABLED);
         VideoActionClip current = findClip(clipId);
         String prompt = notBlank(newPrompt)
                 ? VideoActionCatalog.prompt(newPrompt, current.getVariant()) : current.getPrompt();
@@ -353,7 +353,7 @@ public class VideoClipLibrary {
         if (current.getUrl() != null && current.getErrorMessage() == null && prompt.equals(current.getPrompt())) prompt = retake(prompt);
 
         if (clipRepository.claimForRegeneration(clipId, Instant.now()) == 0) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "This clip is already being generated");
+            throw new AppException(VideoRenderErrorCode.VIDEO_CLIP_IN_PROGRESS);
         }
         VideoActionClip clip = findClip(clipId);
         clip.setPrompt(prompt);
@@ -364,7 +364,7 @@ public class VideoClipLibrary {
 
     private VideoActionClip findClip(UUID clipId) {
         return clipRepository.findById(clipId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Video clip not found"));
+                .orElseThrow(() -> new AppException(VideoRenderErrorCode.VIDEO_CLIP_NOT_FOUND));
     }
 
     /** The same shot worded a little differently: each retake moves on to the next ending. */
@@ -374,8 +374,7 @@ public class VideoClipLibrary {
             if (prompt.endsWith(RETAKES.get(i))) used = i;
         }
         if (used + 1 == RETAKES.size()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "This clip was already retaken several times, please send a new prompt");
+            throw new AppException(VideoRenderErrorCode.VIDEO_CLIP_RETAKE_LIMIT_REACHED);
         }
         String original = used < 0 ? prompt : prompt.substring(0, prompt.length() - RETAKES.get(used).length());
         return original + RETAKES.get(used + 1);

@@ -12,7 +12,7 @@ import com.manhnv.capstonebakerai.receipt.service.ReceiptVoucherService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
+import com.manhnv.capstonebakerai.common.helper.PageRequests;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.ResponseEntity;
@@ -53,10 +53,10 @@ public class ReceiptVoucherController {
     @PreAuthorize("hasAnyRole('MANAGER', 'STAFF')")
     public ResponseEntity<ApiResponse<Page<ReceiptVoucherResponse>>> getAll(
             @RequestParam(required = false) UUID categoryId,
-            @RequestParam(defaultValue = " 0") int page,
+            @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size
     ) {
-        Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
+        Pageable pageable = PageRequests.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
         return ResponseEntity.ok(ApiResponse.success(service.getAll(categoryId, pageable)));
     }
 }

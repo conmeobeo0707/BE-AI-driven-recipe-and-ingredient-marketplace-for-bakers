@@ -7,10 +7,8 @@ import org.springframework.http.HttpStatus;
 
 @Getter @AllArgsConstructor
 public enum ProductErrorCode implements ErrorCode {
-    NOT_FOUND("Product or category was not found", HttpStatus.NOT_FOUND),
     DUPLICATE_SKU("SKU is already in use", HttpStatus.CONFLICT),
     INVALID_REQUEST("Product request is invalid", HttpStatus.BAD_REQUEST),
-    CONFLICT("Product cannot be changed because it conflicts with existing data", HttpStatus.CONFLICT),
     PRODUCT_UNIT_NAME_DUPLICATE("Unit names must be unique within a product", HttpStatus.BAD_REQUEST),
     PRODUCT_BASE_UNIT_INVALID("Exactly one active unit must be the base unit", HttpStatus.BAD_REQUEST),
     PRODUCT_UNIT_WEIGHT_REQUIRED("A positive weight is required for a sale unit", HttpStatus.BAD_REQUEST),

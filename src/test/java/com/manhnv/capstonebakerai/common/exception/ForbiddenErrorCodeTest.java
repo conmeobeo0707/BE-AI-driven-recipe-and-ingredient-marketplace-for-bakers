@@ -21,7 +21,7 @@ class ForbiddenErrorCodeTest {
     // UTCID01
     @Test
     void handleAccessDenied_preAuthorizeRefuses_shouldReturnForbiddenCode() {
-        ResponseEntity<ApiResponse<Void>> response = new GlobalExceptionHandler()
+        ResponseEntity<ApiResponse<Object>> response = new GlobalExceptionHandler()
                 .handleAccessDenied(new AccessDeniedException("Access Denied"));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);

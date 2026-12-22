@@ -7,6 +7,7 @@ import com.manhnv.capstonebakerai.expense.repository.ExpenseVoucherRepository;
 import com.manhnv.capstonebakerai.order.enums.OrderStatus;
 import com.manhnv.capstonebakerai.order.enums.OrderType;
 import com.manhnv.capstonebakerai.order.exception.OrderErrorCode;
+import com.manhnv.capstonebakerai.report.exception.ReportErrorCode;
 import com.manhnv.capstonebakerai.order.repository.OrderRepository;
 import com.manhnv.capstonebakerai.report.dto.response.FinancialReportResponse;
 import com.manhnv.capstonebakerai.report.dto.response.MonthAmount;
@@ -45,7 +46,8 @@ public class FinancialReportServiceImpl implements FinancialReportService{
     public FinancialReportResponse getMonthlyReport(YearMonth from, YearMonth to) {
         if (from.isAfter(to)) throw new AppException(OrderErrorCode.INVALID_DATE_RANGE);
         if (from.until(to, java.time.temporal.ChronoUnit.MONTHS) >= MAX_MONTHS) {
-            throw new IllegalArgumentException("Tối đa " + MAX_MONTHS + " tháng");
+            ReportErrorCode code = ReportErrorCode.DATE_RANGE_TOO_LONG;
+            throw new AppException(code, code.getMessage(), Map.of("maxMonths", MAX_MONTHS));
         }
 
         LocalDateTime start = from.atDay(1).atStartOfDay();

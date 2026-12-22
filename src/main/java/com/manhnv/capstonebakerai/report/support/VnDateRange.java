@@ -3,6 +3,7 @@ package com.manhnv.capstonebakerai.report.support;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.order.exception.OrderErrorCode;
 import com.manhnv.capstonebakerai.report.constant.DashboardThresholds;
+import com.manhnv.capstonebakerai.report.exception.ReportErrorCode;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -10,6 +11,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.Map;
 import java.util.stream.Stream;
 
 /**
@@ -46,7 +48,8 @@ public record VnDateRange(LocalDate from, LocalDate to) {
     public static VnDateRange ofSeries(LocalDate from, LocalDate to, int defaultDays) {
         VnDateRange range = of(from, to, defaultDays);
         if (ChronoUnit.DAYS.between(range.from(), range.to()) >= DashboardThresholds.MAX_SERIES_DAYS) {
-            throw new AppException(OrderErrorCode.INVALID_DATE_RANGE);
+            ReportErrorCode code = ReportErrorCode.DATE_RANGE_TOO_LONG;
+            throw new AppException(code, code.getMessage(), Map.of("maxDays", DashboardThresholds.MAX_SERIES_DAYS));
         }
         return range;
     }
