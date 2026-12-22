@@ -303,11 +303,36 @@ class SupportRequestServiceImplTest {
 
     // UTCID03
     @Test
-    void createRefund_notRefundable_shouldThrow() {
+    void createRefund_invalidStatus_shouldIncludeCurrentStatus() {
         stubOrderForUpdate(order(OrderStatus.DELIVERED));
 
+        assertThatThrownBy(() -> service.createRefund(userId, orderId, mock(RefundRequest.class)))
+                .isInstanceOfSatisfying(AppException.class, ex -> {
+                    assertThat(ex.getErrorCode()).isEqualTo(SupportErrorCode.REFUND_ORDER_STATUS_INVALID);
+                    assertThat(ex.getData()).isEqualTo(Map.of("currentStatus", OrderStatus.DELIVERED));
+                });
+        verifyNoInteractions(paymentService, requestRepository);
+    }
+
+    @Test
+    void createRefund_unpaid_shouldThrowBeforeCheckingDuplicates() {
+        stubOrderForUpdate(order(OrderStatus.CANCELLED));
+        when(paymentService.isPaid(orderId)).thenReturn(false);
+
         assertError(() -> service.createRefund(userId, orderId, mock(RefundRequest.class)),
-                SupportErrorCode.REFUND_NOT_ALLOWED);
+                SupportErrorCode.REFUND_ORDER_NOT_PAID);
+        verifyNoInteractions(requestRepository);
+    }
+
+    @Test
+    void createRefund_existingNonRejectedRefund_shouldThrow() {
+        stubOrderForUpdate(order(OrderStatus.RETURNED));
+        when(paymentService.isPaid(orderId)).thenReturn(true);
+        when(requestRepository.existsByOrderIdAndTypeAndStatusNot(
+                orderId, RequestType.REFUND, RequestStatus.REJECTED)).thenReturn(true);
+
+        assertError(() -> service.createRefund(userId, orderId, mock(RefundRequest.class)),
+                SupportErrorCode.REFUND_ALREADY_REQUESTED);
         verify(requestRepository, never()).save(any());
     }
 
@@ -377,7 +402,26 @@ class SupportRequestServiceImplTest {
     void claim_notPending_shouldThrow(RequestStatus status) {
         stubFindForUpdate(request(RequestType.REFUND, RequestReason.CANCELLED_PAID, status));
 
-        assertError(() -> service.claim(managerId, requestId), SupportErrorCode.INVALID_REQUEST_STATE);
+        assertRequestStatusError(() -> service.claim(managerId, requestId),
+                SupportErrorCode.SUPPORT_REQUEST_NOT_PENDING, status);
+        verify(requestRepository, never()).save(any());
+    }
+
+    private void assertRequestStatusError(ThrowingCallable call, SupportErrorCode code, RequestStatus status) {
+        assertThatThrownBy(call).isInstanceOfSatisfying(AppException.class, ex -> {
+            assertThat(ex.getErrorCode()).isEqualTo(code);
+            assertThat(ex.getData()).isEqualTo(Map.of("currentStatus", status));
+        });
+    }
+
+    @Test
+    void claim_alreadyClaimedComplaint_shouldPreserveOwner() {
+        SupportRequest entity = claimed(RequestType.COMPLAINT, RequestReason.MISSING_ITEM);
+        stubFindForUpdate(entity);
+
+        assertRequestStatusError(() -> service.claim(UUID.randomUUID(), requestId),
+                SupportErrorCode.SUPPORT_REQUEST_NOT_PENDING, RequestStatus.IN_PROGRESS);
+        assertThat(entity.getClaimedBy()).isEqualTo(managerId);
         verify(requestRepository, never()).save(any());
     }
 
@@ -420,17 +464,18 @@ class SupportRequestServiceImplTest {
         stubFindForUpdate(claimed(RequestType.COMPLAINT, RequestReason.MISSING_ITEM));
 
         assertError(() -> service.complete(managerId, requestId, mock(CompleteRefundRequest.class)),
-                SupportErrorCode.INVALID_REQUEST_STATE);
+                SupportErrorCode.SUPPORT_REQUEST_TYPE_MISMATCH);
         verifyNoInteractions(expenseVoucherService, eventPublisher);
     }
 
     // UTCID03
-    @Test
-    void complete_notInProgress_shouldThrow() {
-        stubFindForUpdate(request(RequestType.REFUND, RequestReason.CANCELLED_PAID, RequestStatus.PENDING));
+    @ParameterizedTest
+    @EnumSource(value = RequestStatus.class, names = {"PENDING", "COMPLETED", "REJECTED"})
+    void complete_notInProgress_shouldThrow(RequestStatus status) {
+        stubFindForUpdate(request(RequestType.REFUND, RequestReason.CANCELLED_PAID, status));
 
-        assertError(() -> service.complete(managerId, requestId, mock(CompleteRefundRequest.class)),
-                SupportErrorCode.INVALID_REQUEST_STATE);
+        assertRequestStatusError(() -> service.complete(managerId, requestId, mock(CompleteRefundRequest.class)),
+                SupportErrorCode.SUPPORT_REQUEST_NOT_IN_PROGRESS, status);
         verifyNoInteractions(expenseVoucherService, eventPublisher);
     }
 
@@ -492,7 +537,7 @@ class SupportRequestServiceImplTest {
         stubFindForUpdate(claimed(RequestType.COMPLAINT, RequestReason.MISSING_ITEM));
 
         assertError(() -> service.reply(managerId, requestId, mock(ReplyComplaintRequest.class)),
-                SupportErrorCode.INVALID_REQUEST_STATE);
+                SupportErrorCode.SUPPORT_REQUEST_TYPE_MISMATCH);
         verify(requestRepository, never()).save(any());
         verifyNoInteractions(eventPublisher);
     }
@@ -523,8 +568,8 @@ class SupportRequestServiceImplTest {
     void createComplaint_quantityOverBought_shouldThrow() {
         stubOrderForUpdate(deliveredOrder());
 
-        assertError(() -> service.createComplaint(userId, orderId, missingItem(3)),
-                SupportErrorCode.INVALID_REQUEST_STATE);
+        assertComplaintError(missingItem(3),
+                SupportErrorCode.COMPLAINT_ITEMS_INVALID, Map.of("orderItemId", itemId));
         verify(requestRepository, never()).save(any());
     }
 
@@ -535,7 +580,8 @@ class SupportRequestServiceImplTest {
         ComplaintItemRequest item = itemRequest(1);
         ComplaintRequest req = complaint(RequestReason.MISSING_ITEM, List.of(item, item), List.of("img.jpg"));
 
-        assertError(() -> service.createComplaint(userId, orderId, req), SupportErrorCode.INVALID_REQUEST_STATE);
+        assertComplaintError(req,
+                SupportErrorCode.COMPLAINT_ITEMS_INVALID, Map.of("orderItemId", itemId));
         verify(requestRepository, never()).save(any());
     }
 
@@ -546,7 +592,8 @@ class SupportRequestServiceImplTest {
         ComplaintItemRequest item = itemRequest(1);
         ComplaintRequest req = complaint(RequestReason.MISSING_ITEM, List.of(item), List.of());
 
-        assertError(() -> service.createComplaint(userId, orderId, req), SupportErrorCode.INVALID_REQUEST_STATE);
+        assertError(() -> service.createComplaint(userId, orderId, req),
+                SupportErrorCode.COMPLAINT_EVIDENCE_REQUIRED);
     }
 
     // UTCID05
@@ -555,7 +602,8 @@ class SupportRequestServiceImplTest {
         stubOrderForUpdate(deliveredOrder());
         ComplaintRequest req = complaint(RequestReason.MISSING_ITEM, List.of(), List.of("img.jpg"));
 
-        assertError(() -> service.createComplaint(userId, orderId, req), SupportErrorCode.INVALID_REQUEST_STATE);
+        assertError(() -> service.createComplaint(userId, orderId, req),
+                SupportErrorCode.COMPLAINT_ITEMS_REQUIRED);
     }
 
     // UTCID06
@@ -566,7 +614,7 @@ class SupportRequestServiceImplTest {
         stubOrderForUpdate(order);
 
         assertError(() -> service.createComplaint(userId, orderId, missingItem(1)),
-                SupportErrorCode.INVALID_REQUEST_STATE);
+                SupportErrorCode.COMPLAINT_REPLACEMENT_NOT_ALLOWED);
     }
 
     // UTCID07
@@ -574,8 +622,8 @@ class SupportRequestServiceImplTest {
     void createComplaint_missingItemNotDelivered_shouldThrow() {
         stubOrderForUpdate(order(OrderStatus.SHIPPING));
 
-        assertError(() -> service.createComplaint(userId, orderId, missingItem(1)),
-                SupportErrorCode.INVALID_REQUEST_STATE);
+        assertComplaintError(missingItem(1),
+                SupportErrorCode.COMPLAINT_ORDER_STATUS_INVALID, Map.of("currentStatus", OrderStatus.SHIPPING));
     }
 
     // UTCID08
@@ -585,8 +633,8 @@ class SupportRequestServiceImplTest {
         when(requestRepository.existsByOrderIdAndReasonAndStatusNot(
                 orderId, RequestReason.MISSING_ITEM, RequestStatus.REJECTED)).thenReturn(true);
 
-        assertError(() -> service.createComplaint(userId, orderId, missingItem(1)),
-                SupportErrorCode.INVALID_REQUEST_STATE);
+        assertComplaintError(missingItem(1),
+                SupportErrorCode.COMPLAINT_ALREADY_EXISTS, null);
     }
 
     // UTCID09
@@ -611,8 +659,8 @@ class SupportRequestServiceImplTest {
     void createComplaint_lateDeliveryWrongStatus_shouldThrow(OrderStatus status) {
         stubOrderForUpdate(order(status));
 
-        assertError(() -> service.createComplaint(userId, orderId,
-                complaint(RequestReason.LATE_DELIVERY, null, null)), SupportErrorCode.INVALID_REQUEST_STATE);
+        assertComplaintError(complaint(RequestReason.LATE_DELIVERY, null, null),
+                SupportErrorCode.COMPLAINT_ORDER_STATUS_INVALID, Map.of("currentStatus", status));
     }
 
     // UTCID11
@@ -622,8 +670,8 @@ class SupportRequestServiceImplTest {
         when(requestRepository.existsByOrderIdAndReasonAndStatusIn(orderId, RequestReason.LATE_DELIVERY,
                 List.of(RequestStatus.PENDING, RequestStatus.IN_PROGRESS))).thenReturn(true);
 
-        assertError(() -> service.createComplaint(userId, orderId,
-                complaint(RequestReason.LATE_DELIVERY, null, null)), SupportErrorCode.INVALID_REQUEST_STATE);
+        assertComplaintError(complaint(RequestReason.LATE_DELIVERY, null, null),
+                SupportErrorCode.COMPLAINT_ALREADY_EXISTS, null);
     }
 
     // UTCID12
@@ -631,8 +679,49 @@ class SupportRequestServiceImplTest {
     void createComplaint_unsupportedReason_shouldThrow() {
         stubOrderForUpdate(order(OrderStatus.DELIVERED));
 
-        assertError(() -> service.createComplaint(userId, orderId,
-                complaint(RequestReason.CANCELLED_PAID, null, null)), SupportErrorCode.INVALID_REQUEST_STATE);
+        assertError(() -> service.createComplaint(userId, orderId, complaint(RequestReason.CANCELLED_PAID, null, null)),
+                SupportErrorCode.COMPLAINT_REASON_INVALID);
+    }
+
+    private void assertComplaintError(ComplaintRequest req, SupportErrorCode code, Map<String, ?> data) {
+        assertThatThrownBy(() -> service.createComplaint(userId, orderId, req))
+                .isInstanceOfSatisfying(AppException.class, ex -> {
+                    assertThat(ex.getErrorCode()).isEqualTo(code);
+                    assertThat(ex.getData()).isEqualTo(data);
+                });
+    }
+
+    @Test
+    void createComplaint_unknownItem_shouldIdentifyOffendingItem() {
+        stubOrderForUpdate(deliveredOrder());
+        UUID otherId = UUID.randomUUID();
+        ComplaintItemRequest other = itemRequest(1);
+        when(other.orderItemId()).thenReturn(otherId);
+        ComplaintRequest req = complaint(RequestReason.MISSING_ITEM,
+                List.of(itemRequest(1), other), List.of("img.jpg"));
+
+        assertComplaintError(req, SupportErrorCode.COMPLAINT_ITEMS_INVALID, Map.of("orderItemId", otherId));
+        verify(requestRepository, never()).save(any());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = RequestReason.class, names = {"MISSING_ITEM", "LATE_DELIVERY"})
+    void createComplaint_invalidStatus_shouldPrecedeFormAndDuplicateChecks(RequestReason reason) {
+        stubOrderForUpdate(order(OrderStatus.CANCELLED));
+
+        assertComplaintError(complaint(reason, null, null), SupportErrorCode.COMPLAINT_ORDER_STATUS_INVALID,
+                Map.of("currentStatus", OrderStatus.CANCELLED));
+        verifyNoInteractions(requestRepository);
+    }
+
+    @Test
+    void createComplaint_duplicateMissingItem_shouldPrecedeQuantityCheck() {
+        stubOrderForUpdate(deliveredOrder());
+        when(requestRepository.existsByOrderIdAndReasonAndStatusNot(
+                orderId, RequestReason.MISSING_ITEM, RequestStatus.REJECTED)).thenReturn(true);
+
+        assertComplaintError(missingItem(3), SupportErrorCode.COMPLAINT_ALREADY_EXISTS, null);
+        verify(requestRepository, never()).save(any());
     }
 
     // ---------- Replacement ----------
@@ -654,7 +743,16 @@ class SupportRequestServiceImplTest {
         SupportRequest entity = request(RequestType.COMPLAINT, RequestReason.LATE_DELIVERY, RequestStatus.PENDING);
         when(requestRepository.findById(requestId)).thenReturn(Optional.of(entity));
 
-        assertError(() -> service.getReplacementRates(requestId), SupportErrorCode.INVALID_REQUEST_STATE);
+        assertError(() -> service.getReplacementRates(requestId), SupportErrorCode.SUPPORT_REQUEST_TYPE_MISMATCH);
+        verifyNoInteractions(orderService);
+    }
+
+    @Test
+    void createReplacement_lateDelivery_shouldRejectWrongType() {
+        stubFindForUpdate(claimed(RequestType.COMPLAINT, RequestReason.LATE_DELIVERY));
+
+        assertError(() -> service.createReplacement(managerId, requestId, mock(CreateReplacementRequest.class)),
+                SupportErrorCode.SUPPORT_REQUEST_TYPE_MISMATCH);
         verifyNoInteractions(orderService);
     }
 

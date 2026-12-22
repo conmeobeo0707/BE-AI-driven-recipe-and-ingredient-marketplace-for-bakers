@@ -72,8 +72,19 @@ public class SupportRequestServiceImpl implements SupportRequestService{
         Order order = orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> new AppException(OrderErrorCode.ORDER_NOT_FOUND));
         Customer customer = requireOwner(order, userId);
-        if (!isRefundable(order)) {
-            throw new AppException(SupportErrorCode.REFUND_NOT_ALLOWED);
+        OrderStatus status = order.getStatus();
+        if (status != OrderStatus.CANCELLED && status != OrderStatus.RETURNED) {
+            SupportErrorCode code = SupportErrorCode.REFUND_ORDER_STATUS_INVALID;
+            Map<String, Object> data = new HashMap<>();
+            data.put("currentStatus", status);
+            throw new AppException(code, code.getMessage(), data);
+        }
+        if (!paymentService.isPaid(order.getId())) {
+            throw new AppException(SupportErrorCode.REFUND_ORDER_NOT_PAID);
+        }
+        if (requestRepository.existsByOrderIdAndTypeAndStatusNot(
+                order.getId(), RequestType.REFUND, RequestStatus.REJECTED)) {
+            throw new AppException(SupportErrorCode.REFUND_ALREADY_REQUESTED);
         }
 
         SupportRequest entity = SupportRequest.builder()
@@ -118,7 +129,7 @@ public class SupportRequestServiceImpl implements SupportRequestService{
     public SupportRequestResponse claim(UUID managerId, UUID id) {
         SupportRequest entity = findForUpdate(id);
         if (entity.getStatus() != RequestStatus.PENDING) {
-            throw new AppException(SupportErrorCode.INVALID_REQUEST_STATE);
+            throw requestStatusError(SupportErrorCode.SUPPORT_REQUEST_NOT_PENDING, entity.getStatus());
         }
         entity.setStatus(RequestStatus.IN_PROGRESS);
         entity.setClaimedBy(managerId);
@@ -161,27 +172,47 @@ public class SupportRequestServiceImpl implements SupportRequestService{
         List<ComplaintItem> items = new ArrayList<>();
 
         if (req.reason() == RequestReason.MISSING_ITEM) {
-            boolean valid = order.getStatus() == OrderStatus.DELIVERED && !order.isReplacement()
-                    && req.items() != null && !req.items().isEmpty()
-                    && req.evidenceUrls() != null && !req.evidenceUrls().isEmpty()
-                    && !requestRepository.existsByOrderIdAndReasonAndStatusNot(
-                    orderId, req.reason(), RequestStatus.REJECTED);
-            require(valid);
+            if (order.getStatus() != OrderStatus.DELIVERED) {
+                throw invalidComplaintStatus(order.getStatus());
+            }
+            if (order.isReplacement()) {
+                throw new AppException(SupportErrorCode.COMPLAINT_REPLACEMENT_NOT_ALLOWED);
+            }
+            if (req.items() == null || req.items().isEmpty()) {
+                throw new AppException(SupportErrorCode.COMPLAINT_ITEMS_REQUIRED);
+            }
+            if (req.evidenceUrls() == null || req.evidenceUrls().isEmpty()) {
+                throw new AppException(SupportErrorCode.COMPLAINT_EVIDENCE_REQUIRED);
+            }
+            if (requestRepository.existsByOrderIdAndReasonAndStatusNot(
+                    orderId, req.reason(), RequestStatus.REJECTED)) {
+                throw new AppException(SupportErrorCode.COMPLAINT_ALREADY_EXISTS);
+            }
 
             Map<UUID, Integer> bought = order.getItems().stream()
                     .collect(Collectors.toMap(OrderItem::getId, OrderItem::getQuantity));
             Set<UUID> seen = new HashSet<>();
             for (ComplaintItemRequest i : req.items()) {
-                require(seen.add(i.orderItemId()) && i.quantity() <= bought.getOrDefault(i.orderItemId(), 0));
+                if (!seen.add(i.orderItemId()) || i.quantity() > bought.getOrDefault(i.orderItemId(), 0)) {
+                    SupportErrorCode code = SupportErrorCode.COMPLAINT_ITEMS_INVALID;
+                    Map<String, Object> data = new HashMap<>();
+                    data.put("orderItemId", i.orderItemId());
+                    throw new AppException(code, code.getMessage(), data);
+                }
                 items.add(new ComplaintItem(i.orderItemId(), i.quantity()));
             }
         } else if (req.reason() == RequestReason.LATE_DELIVERY) {
-            require(Set.of(OrderStatus.PENDING, OrderStatus.CONFIRMED,
-                    OrderStatus.READY_TO_SHIP, OrderStatus.SHIPPING).contains(order.getStatus()));
-            require(!requestRepository.existsByOrderIdAndReasonAndStatusIn(orderId, req.reason(),
-                    List.of(RequestStatus.PENDING, RequestStatus.IN_PROGRESS)));
+            OrderStatus status = order.getStatus();
+            if (status == null || !Set.of(OrderStatus.PENDING, OrderStatus.CONFIRMED,
+                    OrderStatus.READY_TO_SHIP, OrderStatus.SHIPPING).contains(status)) {
+                throw invalidComplaintStatus(status);
+            }
+            if (requestRepository.existsByOrderIdAndReasonAndStatusIn(orderId, req.reason(),
+                    List.of(RequestStatus.PENDING, RequestStatus.IN_PROGRESS))) {
+                throw new AppException(SupportErrorCode.COMPLAINT_ALREADY_EXISTS);
+            }
         } else {
-            require(false);
+            throw new AppException(SupportErrorCode.COMPLAINT_REASON_INVALID);
         }
 
         if (req.evidenceUrls() != null) {
@@ -238,6 +269,13 @@ public class SupportRequestServiceImpl implements SupportRequestService{
                 .orElseThrow(() -> new AppException(SupportErrorCode.SUPPORT_REQUEST_NOT_FOUND));
     }
 
+    private AppException invalidComplaintStatus(OrderStatus status) {
+        SupportErrorCode code = SupportErrorCode.COMPLAINT_ORDER_STATUS_INVALID;
+        Map<String, Object> data = new HashMap<>();
+        data.put("currentStatus", status);
+        return new AppException(code, code.getMessage(), data);
+    }
+
     private boolean isRefundable(Order order) {
         return (order.getStatus() == OrderStatus.CANCELLED || order.getStatus() == OrderStatus.RETURNED)
                 && paymentService.isPaid(order.getId())
@@ -262,7 +300,7 @@ public class SupportRequestServiceImpl implements SupportRequestService{
     private SupportRequest findClaimed(UUID managerId, UUID id) {
         SupportRequest entity = findForUpdate(id);
         if (entity.getStatus() != RequestStatus.IN_PROGRESS) {
-            throw new AppException(SupportErrorCode.INVALID_REQUEST_STATE);
+            throw requestStatusError(SupportErrorCode.SUPPORT_REQUEST_NOT_IN_PROGRESS, entity.getStatus());
         }
         if (!managerId.equals(entity.getClaimedBy())) {
             throw new AppException(SupportErrorCode.NOT_CLAIMED_BY_YOU);
@@ -294,8 +332,14 @@ public class SupportRequestServiceImpl implements SupportRequestService{
         return enrich(requestRepository.save(entity));
     }
 
+    private AppException requestStatusError(SupportErrorCode code, RequestStatus status) {
+        Map<String, Object> data = new HashMap<>();
+        data.put("currentStatus", status);
+        return new AppException(code, code.getMessage(), data);
+    }
+
     private void require(boolean ok) {
-        if (!ok) throw new AppException(SupportErrorCode.INVALID_REQUEST_STATE);
+        if (!ok) throw new AppException(SupportErrorCode.SUPPORT_REQUEST_TYPE_MISMATCH);
     }
 
     private void publishResolved(SupportRequest entity) {
