@@ -10,7 +10,7 @@ import org.springframework.http.HttpStatus;
 public enum CustomerAddressErrorCode implements ErrorCode {
     CUSTOMER_NOT_FOUND("Customer not found", HttpStatus.NOT_FOUND),
     ADDRESS_NOT_FOUND("Address not found", HttpStatus.NOT_FOUND),
-    ADDRESS_LIMIT_REACHED("Maximum number of address reached", HttpStatus.BAD_REQUEST)
+    ADDRESS_LIMIT_REACHED("Maximum number(5) of address reached", HttpStatus.BAD_REQUEST)
     ;
 
     private final String message;
