@@ -100,9 +100,12 @@ class RecipeAuthorizationTest {
         }
         assertStatus(new Endpoint(HttpMethod.POST, "/api/v1/recipes/video-extractions"), "CUSTOMER", 200);
         assertStatus(new Endpoint(HttpMethod.POST, "/api/v1/recipes/video-extractions"), "ADMIN", 403);
-        assertStatus(new Endpoint(HttpMethod.GET, "/api/v1/recipes/video-extractions/jobs/id"), "CUSTOMER", 200);
-        assertStatus(new Endpoint(HttpMethod.GET, "/api/v1/recipes/video-extractions/jobs/id"), "ADMIN", 403);
-        assertStatus(new Endpoint(HttpMethod.GET, "/api/v1/recipes/video-extractions/jobs/id"), null, 401);
+        for (String path : List.of("/jobs/id", "/recipes/id/quality")) {
+            Endpoint endpoint = new Endpoint(HttpMethod.GET, "/api/v1/recipes/video-extractions" + path);
+            assertStatus(endpoint, "CUSTOMER", 200);
+            assertStatus(endpoint, "ADMIN", 403);
+            assertStatus(endpoint, null, 401);
+        }
     }
 
     @Test

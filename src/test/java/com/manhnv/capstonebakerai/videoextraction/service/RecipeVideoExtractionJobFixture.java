@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.videoextraction.service;
 
+import com.manhnv.capstonebakerai.catalog.service.UnitConverter;
+import com.manhnv.capstonebakerai.catalog.service.IngredientNormalizer;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.videoextraction.dto.RecipeVideoExtractionJobResponse;
 import com.manhnv.capstonebakerai.videoextraction.dto.RecipeVideoExtractionSaveResponse;
@@ -31,9 +33,7 @@ final class RecipeVideoExtractionJobFixture {
     final List<Runnable> queued = new ArrayList<>();
     final RecipeVideoExtractionJobRepository repository = mock(RecipeVideoExtractionJobRepository.class);
     final RecipeVideoExtractionJobDispatcher dispatcher = mock(RecipeVideoExtractionJobDispatcher.class);
-    final SourceStatsCalculator sourceStatsCalculator =
-            new SourceStatsCalculator(new com.manhnv.capstonebakerai.videoextraction.config.RecipeVideoExtractionProperties());
-    final SourceStatsJson sourceStatsJson = new SourceStatsJson(tools.jackson.databind.json.JsonMapper.builder().build());
+    final RecipeQualityJson qualityJson = new RecipeQualityJson(tools.jackson.databind.json.JsonMapper.builder().build());
     boolean runImmediately = true;
 
     RecipeVideoExtractionJobFixture() {
@@ -55,10 +55,11 @@ final class RecipeVideoExtractionJobFixture {
         when(repository.findByActiveKey(anyString())).thenAnswer(inv -> jobs.values().stream()
                 .filter(job -> inv.getArgument(0).equals(job.getActiveKey())).findFirst());
         when(repository.findById(any(UUID.class))).thenAnswer(inv -> Optional.ofNullable(jobs.get(inv.<UUID>getArgument(0))));
+        when(repository.findFirstByRecipeId(any(UUID.class))).thenAnswer(inv -> jobs.values().stream()
+                .filter(job -> inv.getArgument(0).equals(job.getRecipeId())).findFirst());
         when(repository.findByIdAndUserId(any(UUID.class), any(UUID.class))).thenAnswer(inv ->
                 Optional.ofNullable(jobs.get(inv.<UUID>getArgument(0)))
                         .filter(job -> job.getUserId().equals(inv.getArgument(1))));
-        doAnswer(inv -> jobs.remove(inv.<UUID>getArgument(0))).when(repository).deleteById(any(UUID.class));
         when(repository.attachAiUsage(any(UUID.class), any(UUID.class))).thenAnswer(inv -> update(inv.getArgument(0), job -> {
             job.setAiUsageId(inv.getArgument(1));
             return true;
@@ -81,7 +82,7 @@ final class RecipeVideoExtractionJobFixture {
                     }
                     job.setStatus(RecipeVideoExtractionJobStatus.SUCCEEDED);
                     job.setRecipeId(inv.getArgument(1));
-                    job.setSourceStats(inv.getArgument(2));
+                    job.setQuality(inv.getArgument(2));
                     job.setFinishedAt(inv.getArgument(3));
                     return true;
                 }));
@@ -115,8 +116,18 @@ final class RecipeVideoExtractionJobFixture {
         }).when(dispatcher).dispatch(any(Runnable.class));
     }
 
+    // No real transaction here: what is rolled back is tested in RecipeVideoExtractionJobBillingPostgresTest.
+    RecipeVideoExtractionJobBilling billing(com.manhnv.capstonebakerai.loyalty.service.LoyaltyService loyaltyService) {
+        return new RecipeVideoExtractionJobBilling(repository, loyaltyService);
+    }
+
+    static ExtractedRecipeSanitizer sanitizer() {
+        IngredientNormalizer normalizer = new IngredientNormalizer();
+        return new ExtractedRecipeSanitizer(new IngredientAmountReconciler(new UnitConverter(normalizer), normalizer));
+    }
+
     RecipeVideoExtractionJobCompleter completer(ExtractedRecipePersister persister) {
-        return new RecipeVideoExtractionJobCompleter(persister, repository, sourceStatsCalculator, sourceStatsJson);
+        return new RecipeVideoExtractionJobCompleter(persister, repository, qualityJson);
     }
 
     RecipeVideoExtractionJob only() {
