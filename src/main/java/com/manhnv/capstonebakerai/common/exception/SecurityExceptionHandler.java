@@ -25,8 +25,9 @@ public class SecurityExceptionHandler implements AuthenticationEntryPoint, Acces
     public void commence(HttpServletRequest request, HttpServletResponse response,
                          AuthenticationException exception) throws IOException {
         response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
-        writeError(response, HttpServletResponse.SC_UNAUTHORIZED,
-                "Authentication is required or the access token is invalid or expired");
+        writeError(response, HttpServletResponse.SC_UNAUTHORIZED, ApiResponse.error(
+                CommonErrorCode.UNAUTHENTICATED.name(),
+                "Authentication is required or the access token is invalid or expired", null));
     }
 
     @Override
@@ -34,10 +35,6 @@ public class SecurityExceptionHandler implements AuthenticationEntryPoint, Acces
                        AccessDeniedException exception) throws IOException {
         CommonErrorCode code = CommonErrorCode.FORBIDDEN;
         writeError(response, HttpServletResponse.SC_FORBIDDEN, ApiResponse.error(code.name(), code.getMessage(), null));
-    }
-
-    private void writeError(HttpServletResponse response, int status, String message) throws IOException {
-        writeError(response, status, ApiResponse.error(message));
     }
 
     private void writeError(HttpServletResponse response, int status, ApiResponse<?> body) throws IOException {
