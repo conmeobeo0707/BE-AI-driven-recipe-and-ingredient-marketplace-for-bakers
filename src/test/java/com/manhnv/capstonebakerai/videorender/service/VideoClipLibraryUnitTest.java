@@ -397,7 +397,8 @@ class VideoClipLibraryUnitTest {
         VideoActionClip bad = doneClip();
         library.regenerate(bad.getId(), null);
         assertThat(bad.getStatus()).isEqualTo("PENDING");
-        assertThat(bad.getUrl()).isNull();
+        // The old footage stays until the new clip is stored.
+        assertThat(bad.getUrl()).isEqualTo("https://r2/bad.mp4");
         assertThat(bad.getPrompt()).startsWith("Hands whisking eggs. Overhead.").isNotEqualTo("Hands whisking eggs. Overhead.");
         // A second retake differs from the first one too.
         String first = bad.getPrompt();
@@ -413,6 +414,61 @@ class VideoClipLibraryUnitTest {
         library.regenerate(bad.getId(), "one hand whisking eggs slowly");
         assertThat(bad.getPrompt()).startsWith("One hand whisking eggs slowly.");
         assertThat(bad.getBasePrompt()).isEqualTo("hands whisking eggs");
+    }
+
+    // UTCID05
+    @Test
+    void regenerateClip_newPromptOfCustomAction_shouldKeepBasePromptForOtherAngles() {
+        VideoActionClip bad = doneClip();
+        bad.setActionCode("slice_beef");
+        bad.setBasePrompt("slicing raw beef into strips");
+        library.regenerate(bad.getId(), "one hand slicing beef slowly");
+        assertThat(bad.getPrompt()).startsWith("One hand slicing beef slowly.");
+        assertThat(bad.getBasePrompt()).isEqualTo("slicing raw beef into strips");
+    }
+
+    // UTCID06
+    @Test
+    void regenerateClip_noCredits_shouldGoBackToOldClip() {
+        VideoActionClip bad = doneClip();
+        when(shotstack.generate(any(), anyString())).thenThrow(
+                new com.manhnv.capstonebakerai.videorender.client.InsufficientCreditsException("{\"available\":0.2}", null));
+        assertThatThrownBy(() -> library.regenerate(bad.getId(), null)).isInstanceOf(ResponseStatusException.class);
+        assertThat(bad.getStatus()).isEqualTo("DONE");
+        assertThat(bad.getUrl()).isEqualTo("https://r2/bad.mp4");
+        assertThat(bad.getErrorMessage()).isNotBlank();
+        // Nothing was made from this wording, so trying again doesn't use up another ending.
+        String tried = bad.getPrompt();
+        assertThatThrownBy(() -> library.regenerate(bad.getId(), null)).isInstanceOf(ResponseStatusException.class);
+        assertThat(bad.getPrompt()).isEqualTo(tried);
+    }
+
+    // UTCID07
+    @Test
+    void regenerateClip_generationTimesOut_shouldGoBackToOldClip() {
+        VideoActionClip bad = doneClip();
+        library.regenerate(bad.getId(), null);
+        bad.setUpdatedAt(Instant.now().minus(31, ChronoUnit.MINUTES));
+        when(repository.findAllByStatus("PENDING")).thenReturn(List.of(bad));
+        when(shotstack.getGeneration("g-9")).thenReturn(new GeneratedAsset("g-9", "processing", null, null));
+        library.refreshPending();
+        assertThat(bad.getStatus()).isEqualTo("DONE");
+        assertThat(bad.getUrl()).isEqualTo("https://r2/bad.mp4");
+        assertThat(bad.getErrorMessage()).isEqualTo("Generation timed out");
+    }
+
+    // UTCID08
+    @Test
+    void regenerateClip_generationDone_shouldReplaceOldClip() {
+        VideoActionClip bad = doneClip();
+        bad.setErrorMessage("Generation timed out");
+        library.regenerate(bad.getId(), null);
+        when(repository.findAllByStatus("PENDING")).thenReturn(List.of(bad));
+        when(shotstack.getGeneration("g-9")).thenReturn(new GeneratedAsset("g-9", "done", "https://cdn.shotstack.io/a.mp4", null));
+        library.refreshPending();
+        assertThat(bad.getStatus()).isEqualTo("DONE");
+        assertThat(bad.getUrl()).startsWith("https://r2/media/videos/clips/whisk_eggs-0-");
+        assertThat(bad.getErrorMessage()).isNull();
     }
 
     // UTCID03

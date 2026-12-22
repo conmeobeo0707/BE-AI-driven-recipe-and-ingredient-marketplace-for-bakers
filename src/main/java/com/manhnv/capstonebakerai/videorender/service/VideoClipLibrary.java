@@ -339,7 +339,9 @@ public class VideoClipLibrary {
 
     /**
      * Makes a bad clip again, optionally from a new description. Videos already rendered keep the old footage;
-     * ones waiting for clips wait for the new one.
+     * ones waiting for clips wait for the new one. The old footage stays in the library until the new clip is
+     * stored, and is used again when making it fails. The description only applies to this clip: the action's base
+     * prompt, which its other angles are made from, is kept.
      */
     public VideoActionClip regenerate(UUID clipId, String newPrompt) {
         if (!enabled()) throw new ResponseStatusException(HttpStatus.CONFLICT, "AI video clips are turned off");
@@ -347,17 +349,14 @@ public class VideoClipLibrary {
         String prompt = notBlank(newPrompt)
                 ? VideoActionCatalog.prompt(newPrompt, current.getVariant()) : current.getPrompt();
         // Shotstack answers a request it already generated with that same clip, so the prompt must differ.
-        if (current.getUrl() != null && prompt.equals(current.getPrompt())) prompt = retake(prompt);
+        // After a failed try there is no such clip, so the wording is kept.
+        if (current.getUrl() != null && current.getErrorMessage() == null && prompt.equals(current.getPrompt())) prompt = retake(prompt);
 
         if (clipRepository.claimForRegeneration(clipId, Instant.now()) == 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This clip is already being generated");
         }
         VideoActionClip clip = findClip(clipId);
         clip.setPrompt(prompt);
-        // A built-in action keeps its catalog description here, or the next video would see the clip as
-        // outdated (staleBuiltIn) and replace it.
-        if (notBlank(newPrompt) && !catalog.isBuiltIn(clip.getActionCode())) clip.setBasePrompt(newPrompt.trim());
-        clip.setUrl(null);
         clip.setAttempts(0);
         submit(clip, VideoCosts.Payer.LIBRARY);
         return clip;
@@ -459,8 +458,9 @@ public class VideoClipLibrary {
         clipRepository.save(clip);
     }
 
+    /** Gives up on a generation: a clip made again goes back to its old footage, keeping the error to show. */
     private void fail(VideoActionClip clip, String error) {
-        clip.setStatus(FAILED);
+        clip.setStatus(clip.getUrl() == null ? FAILED : DONE);
         clip.setErrorMessage(error == null ? null : error.length() <= 2000 ? error : error.substring(0, 2000));
         clipRepository.save(clip);
     }

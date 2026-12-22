@@ -38,7 +38,7 @@ public class VideoActionClip {
     @Column(nullable = false, columnDefinition = "TEXT")
     private String prompt;
 
-    /** PENDING (being generated), DONE (url set) or FAILED. */
+    /** PENDING (being generated), DONE (url set; with an error message when making it again failed) or FAILED. */
     @Column(nullable = false, length = 16)
     private String status;
 

@@ -36,7 +36,7 @@ public class RecipeVideoExtractionProperties {
 
     private int maxOutputTokens = 65536;
 
-    private long maxVideoBytes = 100L * 1024 * 1024;
+    private long maxVideoBytes = 250L * 1024 * 1024;
 
     private int jobConcurrency = 2;
 
