@@ -15,6 +15,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -71,7 +72,7 @@ public class SupplierServiceImpl implements SupplierService {
     @Override
     public void delete(UUID supplierId) {
         Supplier supplier = suppliers.findById(supplierId).orElseThrow(() -> notFound(supplierId));
-        if (stockInNotes.existsBySupplierId(supplierId)) throw new AppException(WarehouseErrorCode.CONFLICT, "Supplier is referenced by stock-in notes and cannot be deleted");
+        if (stockInNotes.existsBySupplierId(supplierId)) throw new AppException(WarehouseErrorCode.SUPPLIER_IN_USE);
         suppliers.delete(supplier);
     }
 
@@ -88,5 +89,5 @@ public class SupplierServiceImpl implements SupplierService {
         return new SupplierResponse(supplier.getSupplierId(), supplier.getSupplierName(), supplier.getPhoneNumber(), supplier.getEmail(), supplier.getAddress(), supplier.getCreatedAt());
     }
 
-    private AppException notFound(UUID supplierId) { return new AppException(WarehouseErrorCode.NOT_FOUND, "Supplier not found: " + supplierId); }
+    private AppException notFound(UUID supplierId) { return WarehouseSupport.error(WarehouseErrorCode.SUPPLIER_NOT_FOUND, Map.of("supplierId", supplierId)); }
 }

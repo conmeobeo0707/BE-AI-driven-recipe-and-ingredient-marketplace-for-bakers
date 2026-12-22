@@ -7,6 +7,7 @@ import com.manhnv.capstonebakerai.product.entities.ChildProduct;
 import com.manhnv.capstonebakerai.product.entities.Product;
 import com.manhnv.capstonebakerai.product.entities.ProductUnit;
 import com.manhnv.capstonebakerai.product.enums.ProductStatus;
+import com.manhnv.capstonebakerai.product.exception.ProductErrorCode;
 import com.manhnv.capstonebakerai.product.repository.*;
 import com.manhnv.capstonebakerai.warehouse.repository.StockLotRepository;
 import org.junit.jupiter.api.Test;
@@ -177,12 +178,24 @@ class ProductAvailabilityTest {
         assertEquals(ProductStatus.ACTIVE, inStock.status());
         assertEquals(0, BigDecimal.ONE.compareTo(inStock.saleableQuantity()));
 
+        second.setName("Second combo");
         second.setStatus(ProductStatus.DISCONTINUE);
         service.refreshStatuses(List.of(butter.getProductId()));
         assertEquals(ProductStatus.DISCONTINUE, second.getStatus());
         assertEquals(ProductStatus.INACTIVE, bundle.getStatus());
         assertEquals(BigDecimal.ZERO, service.calculateComboStock(bundle.getProductId()));
-        assertThrows(AppException.class, () -> service.getSaleRequirements(bundle.getProductId()));
+        var discontinued = assertThrows(AppException.class, () -> service.getSaleRequirements(bundle.getProductId()));
+        assertEquals(ProductErrorCode.PRODUCT_DISCONTINUED, discontinued.getErrorCode());
+        assertEquals(Map.of("productId", second.getProductId(), "productName", "Second combo"), discontinued.getData());
+
+        second.setStatus(ProductStatus.ACTIVE);
+        when(components.findByParentProductId(second.getProductId())).thenReturn(List.of());
+        service.refreshStatuses(List.of(butter.getProductId()));
+        assertEquals(ProductStatus.INACTIVE, bundle.getStatus());
+        assertEquals(BigDecimal.ZERO, service.calculateComboStock(bundle.getProductId()));
+        var incomplete = assertThrows(AppException.class, () -> service.getSaleRequirements(bundle.getProductId()));
+        assertEquals(ProductErrorCode.COMBO_REQUIREMENTS_INCOMPLETE, incomplete.getErrorCode());
+        assertEquals(Map.of("productId", second.getProductId(), "productName", "Second combo"), incomplete.getData());
     }
 
     private Product product(boolean combo, BigDecimal stock) {

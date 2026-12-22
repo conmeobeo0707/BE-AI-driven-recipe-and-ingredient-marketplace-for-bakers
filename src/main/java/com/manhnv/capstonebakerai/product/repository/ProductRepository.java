@@ -16,6 +16,7 @@ import java.util.UUID;
 @Repository
 public interface ProductRepository extends JpaRepository<Product, UUID>, JpaSpecificationExecutor<Product> {
     boolean existsBySkuIgnoreCase(String sku);
+    boolean existsByCategoryId(UUID categoryId);
 
     @Query("select p.productId from Product p where p.status <> :status order by p.productId")
     List<UUID> findIdsWithDifferentStatus(@Param("status") com.manhnv.capstonebakerai.product.enums.ProductStatus status);

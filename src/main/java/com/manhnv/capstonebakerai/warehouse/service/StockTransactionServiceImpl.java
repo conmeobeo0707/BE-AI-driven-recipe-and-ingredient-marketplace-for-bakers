@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.warehouse.service;
 
+import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.warehouse.exception.WarehouseErrorCode;
 import com.manhnv.capstonebakerai.warehouse.dto.StockTransactionFilter;
 import com.manhnv.capstonebakerai.warehouse.dto.StockTransactionResponse;
 import com.manhnv.capstonebakerai.user.repository.UserRepository;
@@ -52,7 +54,7 @@ public class StockTransactionServiceImpl implements StockTransactionService {
     @Transactional(readOnly = true)
     public Page<StockTransactionResponse> search(StockTransactionFilter filter, Pageable pageable) {
         if (filter.from() != null && filter.to() != null && filter.from().isAfter(filter.to())) {
-            throw WarehouseSupport.error("The from date must be before or equal to the to date");
+            throw new AppException(WarehouseErrorCode.INVALID_DATE_RANGE);
         }
 
         boolean filterByCode = filter.refCode() != null && !filter.refCode().isBlank();

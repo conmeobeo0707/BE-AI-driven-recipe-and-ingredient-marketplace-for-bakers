@@ -54,14 +54,14 @@ class ExpiredLotDisposalTest {
         lot.setExpiryDate(LocalDate.now().minusDays(1));
         lot.setCurrentQuantity(BigDecimal.TEN);
         lot.setUnitCost(new BigDecimal("2500.00"));
-        var unit = new InventoryUnit(unitId, productId, BigDecimal.ONE, true);
+        var unit = new InventoryUnit(unitId, productId, BigDecimal.ONE, true, "Pack");
         when(lots.findById(lotId)).thenReturn(Optional.of(lot));
         when(lots.lockByLotIds(List.of(lotId))).thenReturn(List.of(lot));
         when(products.getActiveBaseInventoryUnit(productId)).thenReturn(unit);
         when(support.unit(productId, unitId)).thenReturn(unit);
         when(support.baseUnit(productId)).thenReturn(unit);
         when(support.lockProducts(List.of(productId))).thenReturn(
-                List.of(new InventoryProduct(productId, BigDecimal.TEN, false, ProductStatus.INACTIVE)));
+                List.of(new InventoryProduct(productId, BigDecimal.TEN, false, ProductStatus.INACTIVE, "Test product")));
         when(items.hasDisposalForLot(lotId, NoteStatus.PENDING, StockOutType.DISPOSAL))
                 .thenReturn(false, true, false);
         when(notes.save(any(StockOutNote.class))).thenAnswer(invocation -> {
@@ -82,7 +82,7 @@ class ExpiredLotDisposalTest {
         inOrder.verify(items).hasDisposalForLot(lotId, NoteStatus.PENDING, StockOutType.DISPOSAL);
 
         var duplicate = assertThrows(AppException.class, () -> service.disposeExpiredLot(lotId));
-        assertEquals(WarehouseErrorCode.CONFLICT, duplicate.getErrorCode());
+        assertEquals(WarehouseErrorCode.LOT_DISPOSAL_PENDING, duplicate.getErrorCode());
         verify(notes, times(1)).save(any(StockOutNote.class));
 
         StockOutNote replacement = service.disposeExpiredLot(lotId);
