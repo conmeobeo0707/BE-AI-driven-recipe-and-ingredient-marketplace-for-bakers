@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.videoextraction.service;
 
+import java.math.BigDecimal;
+import java.util.Map;
 import com.manhnv.capstonebakerai.videoextraction.service.impl.RecipeVideoExtractionServiceImpl;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.common.exception.RetryLaterException;
@@ -25,7 +27,6 @@ import com.manhnv.capstonebakerai.videoextraction.dto.RecipeVideoExtractionJobRe
 import com.manhnv.capstonebakerai.videoextraction.entity.RecipeVideoExtractionJob;
 import com.manhnv.capstonebakerai.videoextraction.enums.RecipeVideoExtractionJobStatus;
 import com.manhnv.capstonebakerai.videoextraction.exception.RecipeVideoExtractionErrorCode;
-import com.manhnv.capstonebakerai.videoextraction.repository.RecipeExtractionDiscrepancyRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -64,14 +65,13 @@ class RecipeVideoExtractionChargeTest {
     private final CustomerRepository customerRepository = mock(CustomerRepository.class);
     private final LoyaltyService loyaltyService = mock(LoyaltyService.class);
     private final RecipeRepository recipeRepository = mock(RecipeRepository.class);
-    private final RecipeExtractionDiscrepancyRepository discrepancyRepository = mock(RecipeExtractionDiscrepancyRepository.class);
     private final RecipeVideoExtractionJobFixture jobs = new RecipeVideoExtractionJobFixture();
 
     private final RecipeVideoExtractionServiceImpl service = new RecipeVideoExtractionServiceImpl(
-            properties, mediaRepository, storageService, geminiClient, new ExtractedRecipeSanitizer(),
-            matcher, recipeService, customerRepository, loyaltyService,
-            recipeRepository, discrepancyRepository, jobs.repository, jobs.completer(persister), jobs.dispatcher,
-            jobs.sourceStatsCalculator, jobs.sourceStatsJson);
+            properties, mediaRepository, storageService, geminiClient, RecipeVideoExtractionJobFixture.sanitizer(),
+            matcher, recipeService, customerRepository,
+            recipeRepository, jobs.repository, jobs.billing(loyaltyService), jobs.completer(persister), jobs.dispatcher,
+            jobs.qualityJson);
 
     private final UUID userId = UUID.randomUUID();
     private final UUID customerId = UUID.randomUUID();
@@ -195,6 +195,19 @@ class RecipeVideoExtractionChargeTest {
     }
 
     @Test
+    void submit_recipeWithoutIngredients_shouldFailAndRefund() {
+        RawExtractedRecipe full = recipe(true);
+        when(geminiClient.extractRecipe(any(), any(), any())).thenReturn(new RawExtractedRecipe(null, null, true, null, full.title(),
+                null, null, null, null, null, null, null, null, List.of(), List.of(), full.steps()));
+
+        RecipeVideoExtractionJobResponse job = service.getJob(service.submit(mediaId).jobId());
+
+        assertThat(job.errorCode()).isEqualTo("AI_INVALID_RESPONSE");
+        verify(loyaltyService).refundAiError(eq(usageId), any());
+        verifyNoInteractions(persister);
+    }
+
+    @Test
     void submit_videoNotARecipe_shouldKeepPoints() {
         when(geminiClient.extractRecipe(any(), any(), any())).thenReturn(recipe(false));
 
@@ -218,7 +231,7 @@ class RecipeVideoExtractionChargeTest {
     }
 
     @Test
-    void submit_insufficientPoints_shouldFailAtOnceAndLeaveNoJob() {
+    void submit_insufficientPoints_shouldFailAtOnceWithoutCallingAi() {
         when(loyaltyService.chargeForAi(customerId, AiFeature.RECIPE_VIDEO))
                 .thenThrow(new AppException(LoyaltyErrorCode.INSUFFICIENT_POINTS));
 
@@ -226,7 +239,7 @@ class RecipeVideoExtractionChargeTest {
                 .isInstanceOfSatisfying(AppException.class, error ->
                         assertThat(error.getErrorCode()).isEqualTo(LoyaltyErrorCode.INSUFFICIENT_POINTS));
 
-        assertThat(jobs.jobs).isEmpty();
+        assertThat(jobs.queued).isEmpty();
         verifyNoInteractions(geminiClient);
     }
 
@@ -284,6 +297,26 @@ class RecipeVideoExtractionChargeTest {
     }
 
     @Test
+    void failStaleJobs_refundOfOneJobFails_shouldStillCloseTheOthers() {
+        jobs.runImmediately = false;
+        service.submit(mediaId);
+        RecipeVideoExtractionJob broken = jobs.only();
+        broken.setCreatedAt(LocalDateTime.now().minusMinutes(31));
+        UUID otherUsageId = UUID.randomUUID();
+        RecipeVideoExtractionJob other = RecipeVideoExtractionJob.builder().id(UUID.randomUUID()).userId(userId)
+                .aiUsageId(otherUsageId).status(RecipeVideoExtractionJobStatus.PENDING)
+                .createdAt(LocalDateTime.now().minusMinutes(31)).build();
+        jobs.jobs.put(other.getId(), other);
+        when(loyaltyService.refundAiError(eq(usageId), any())).thenThrow(new IllegalStateException("db down"));
+
+        service.failStaleJobs();
+
+        verify(loyaltyService).refundAiError(eq(usageId), any());
+        verify(loyaltyService).refundAiError(eq(otherUsageId), any());
+        assertThat(other.getStatus()).isEqualTo(RecipeVideoExtractionJobStatus.FAILED);
+    }
+
+    @Test
     void failStaleJobs_freshJob_shouldStayPending() {
         jobs.runImmediately = false;
         service.submit(mediaId);
@@ -298,7 +331,7 @@ class RecipeVideoExtractionChargeTest {
     void failStaleJobs_lateWorkerAfterSweep_shouldNotSaveRecipe() {
         jobs.runImmediately = false;
         when(geminiClient.extractRecipe(any(), any(), any())).thenReturn(recipe(true));
-        when(persister.save(any(), any(), any())).thenReturn(UUID.randomUUID());
+        when(persister.save(any(), any(), any())).thenReturn(new ExtractedRecipePersister.SavedRecipe(UUID.randomUUID(), Map.of()));
         service.submit(mediaId);
         RecipeVideoExtractionJob job = jobs.only();
         job.setStatus(RecipeVideoExtractionJobStatus.PROCESSING);
@@ -315,7 +348,7 @@ class RecipeVideoExtractionChargeTest {
 
     private UUID givenSavedRecipe() {
         UUID recipeId = UUID.randomUUID();
-        when(persister.save(eq(mediaId), eq(userId), any())).thenReturn(recipeId);
+        when(persister.save(eq(mediaId), eq(userId), any())).thenReturn(new ExtractedRecipePersister.SavedRecipe(recipeId, Map.of()));
         when(recipeRepository.existsById(recipeId)).thenReturn(true);
         when(recipeService.getDetail(recipeId)).thenReturn(RecipeResponse.builder().id(recipeId).build());
         return recipeId;
@@ -330,7 +363,8 @@ class RecipeVideoExtractionChargeTest {
     }
 
     private static RawExtractedRecipe recipe(boolean isRecipe) {
-        return new RawExtractedRecipe(isRecipe, null, "Bánh", null, null, null, null, null, null, null, null, null,
-                List.of(), List.of(), List.of(), null, null, null, null, null, null, null, null);
+        return new RawExtractedRecipe(null, null, isRecipe, null, "Bánh", null, null, null, null, null, null, null, null, List.of(),
+                List.of(new RawExtractedRecipe.Ingredient("i1", "Bột mì", "g", BigDecimal.TEN, null, null, null)),
+                List.of(new RawExtractedRecipe.Step(1, "Trộn", null, 5, null, null, null, "PREPARATION", null, null)));
     }
 }

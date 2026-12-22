@@ -18,6 +18,12 @@ public interface RecipeVideoExtractionJobRepository extends JpaRepository<Recipe
 
     Optional<RecipeVideoExtractionJob> findByIdAndUserId(UUID id, UUID userId);
 
+    Optional<RecipeVideoExtractionJob> findFirstByRecipeId(UUID recipeId);
+
+    @Modifying
+    @Query("update RecipeVideoExtractionJob j set j.quality = null where j.recipeId = :recipeId")
+    int clearQualityByRecipeId(@Param("recipeId") UUID recipeId);
+
     @Query("""
             select j.id from RecipeVideoExtractionJob j
             where j.status in (com.manhnv.capstonebakerai.videoextraction.enums.RecipeVideoExtractionJobStatus.PENDING,
@@ -42,13 +48,13 @@ public interface RecipeVideoExtractionJobRepository extends JpaRepository<Recipe
             update RecipeVideoExtractionJob j
             set j.status = com.manhnv.capstonebakerai.videoextraction.enums.RecipeVideoExtractionJobStatus.SUCCEEDED,
                 j.recipeId = :recipeId,
-                j.sourceStats = :sourceStats,
+                j.quality = :quality,
                 j.finishedAt = :now
             where j.id = :id
               and j.status = com.manhnv.capstonebakerai.videoextraction.enums.RecipeVideoExtractionJobStatus.PROCESSING
             """)
     int markSucceeded(@Param("id") UUID id, @Param("recipeId") UUID recipeId,
-                      @Param("sourceStats") String sourceStats, @Param("now") LocalDateTime now);
+                      @Param("quality") String quality, @Param("now") LocalDateTime now);
 
     @Transactional
     @Modifying(flushAutomatically = true, clearAutomatically = true)

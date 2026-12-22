@@ -222,7 +222,7 @@ public class SecurityConfig {
                                 HttpMethod.POST, "/api/v1/recipes/video-extractions"
                         ).hasRole("CUSTOMER")
                         .requestMatchers(
-                                HttpMethod.GET, "/api/v1/recipes/video-extractions/recipes/{recipeId}/discrepancies"
+                                HttpMethod.GET, "/api/v1/recipes/video-extractions/recipes/{recipeId}/quality"
                         ).hasRole("CUSTOMER")
                         .requestMatchers(
                                 HttpMethod.GET, "/api/v1/recipes/video-extractions/jobs/{jobId}"

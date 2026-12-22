@@ -14,7 +14,7 @@ import java.util.UUID;
 @JsonInclude(JsonInclude.Include.ALWAYS)
 @JsonPropertyOrder({"mediaId", "isRecipe", "title", "description", "difficulty",
         "prepTimeMinutes", "cookTimeMinutes", "servings", "category", "ingredients", "tools", "steps",
-        "discrepancies", "sourceStats"})
+        "quality"})
 public record RecipeVideoExtractionResponse(
         UUID mediaId,
         @JsonProperty("isRecipe")
@@ -30,16 +30,10 @@ public record RecipeVideoExtractionResponse(
         List<Ingredient> ingredients,
         List<Tool> tools,
         List<Step> steps,
-        @Schema(description = "Sai lệch giữa tổng (nguyên liệu, thời gian) và các bước; rỗng khi khớp")
-        List<RecipeExtractionDiscrepancyResponse> discrepancies,
-        @Schema(nullable = true, description = "Tỉ lệ nguồn thông tin; null khi isRecipe=false")
-        RecipeSourceStatsResponse sourceStats
+        @Schema(nullable = true, description = "summary, warnings và sources; dùng ingredientKey vì chưa lưu. "
+                + "null khi isRecipe=false")
+        RecipeQualityResponse quality
 ) {
-
-    public RecipeVideoExtractionResponse withSourceStats(RecipeSourceStatsResponse stats) {
-        return new RecipeVideoExtractionResponse(mediaId, isRecipe, title, description, difficulty, prepTimeMinutes,
-                cookTimeMinutes, servings, category, ingredients, tools, steps, discrepancies, stats);
-    }
 
     @JsonInclude(JsonInclude.Include.ALWAYS)
     @JsonPropertyOrder({"rawName", "categoryId", "matched", "matchedName"})
@@ -96,10 +90,12 @@ public record RecipeVideoExtractionResponse(
     }
 
     @JsonInclude(JsonInclude.Include.ALWAYS)
-    @JsonPropertyOrder({"key", "quantity"})
+    @JsonPropertyOrder({"key", "quantity", "note"})
     public record ItemRef(
             @Schema(description = "key của tool/ingredient ở cấp recipe", example = "i1") String key,
-            @Schema(nullable = true, description = "Lượng dùng trong bước này") BigDecimal quantity
+            @Schema(nullable = true, description = "Lượng dùng trong bước này, theo đơn vị của nguyên liệu ở cấp recipe")
+            BigDecimal quantity,
+            @Schema(nullable = true, description = "Lượng không quy đổi được về đơn vị đó", example = "2 chén") String note
     ) {
     }
 }

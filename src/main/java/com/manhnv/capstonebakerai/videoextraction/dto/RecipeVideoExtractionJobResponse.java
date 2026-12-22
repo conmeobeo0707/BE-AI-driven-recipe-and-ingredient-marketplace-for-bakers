@@ -23,7 +23,7 @@ public record RecipeVideoExtractionJobResponse(
         String errorMessage,
         LocalDateTime createdAt,
         LocalDateTime finishedAt,
-        @Schema(description = "Chỉ có khi SUCCEEDED và recipe còn tồn tại: recipe + discrepancies + sourceStats")
+        @Schema(description = "Chỉ có khi SUCCEEDED và recipe còn tồn tại: recipe + quality")
         RecipeVideoExtractionSaveResponse result
 ) {
 }

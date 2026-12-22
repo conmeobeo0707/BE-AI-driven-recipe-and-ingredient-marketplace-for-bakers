@@ -3,255 +3,359 @@ package com.manhnv.capstonebakerai.videoextraction.service;
 import com.manhnv.capstonebakerai.recipe.enums.DifficultyEnum;
 import com.manhnv.capstonebakerai.recipe.enums.RecipeStepType;
 import com.manhnv.capstonebakerai.videoextraction.client.RawExtractedRecipe;
+import com.manhnv.capstonebakerai.videoextraction.client.RawExtractedRecipe.Evidence;
 import com.manhnv.capstonebakerai.videoextraction.client.RawExtractedRecipe.Ingredient;
 import com.manhnv.capstonebakerai.videoextraction.client.RawExtractedRecipe.IngredientRef;
+import com.manhnv.capstonebakerai.videoextraction.client.RawExtractedRecipe.InstructionSource;
 import com.manhnv.capstonebakerai.videoextraction.client.RawExtractedRecipe.Step;
 import com.manhnv.capstonebakerai.videoextraction.client.RawExtractedRecipe.Tool;
 import com.manhnv.capstonebakerai.videoextraction.client.RawExtractedRecipe.ToolRef;
-import com.manhnv.capstonebakerai.videoextraction.enums.ExtractionDiscrepancyCause;
-import com.manhnv.capstonebakerai.videoextraction.enums.ExtractionDiscrepancyType;
+import com.manhnv.capstonebakerai.videoextraction.dto.RecipeQualityResponse;
+import com.manhnv.capstonebakerai.videoextraction.enums.EvidenceChannel;
+import com.manhnv.capstonebakerai.videoextraction.enums.QualitySourceField;
+import com.manhnv.capstonebakerai.videoextraction.enums.QualitySourceType;
+import com.manhnv.capstonebakerai.videoextraction.enums.QualityWarningType;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 class ExtractedRecipeSanitizerTest {
 
-    private final ExtractedRecipeSanitizer sanitizer = new ExtractedRecipeSanitizer();
+    private final ExtractedRecipeSanitizer sanitizer = RecipeVideoExtractionJobFixture.sanitizer();
 
     @Test
     void sanitize_notRecipe_shouldKeepEveryFieldNullOrEmpty() {
-        RawExtractedRecipe raw = recipe(false, 1, 2, null, List.of(), List.of());
+        ExtractedRecipe result = sanitizer.sanitize(new RawExtractedRecipe(null, null, false, null, "Món", null, null, 1, 2, null,
+                2, null, null, List.of(), List.of(), List.of()));
 
-        ExtractedRecipe result = sanitizer.sanitize(raw);
-
-        assertThat(result.isBakingRecipe()).isFalse();
-        assertThat(result.title()).isNull();
-        assertThat(result.tools()).isEmpty();
-        assertThat(result.steps()).isEmpty();
-        assertThat(result.discrepancies()).isEmpty();
+        assertThat(result).isEqualTo(ExtractedRecipe.notRecipe());
+        assertThat(result.quality()).isNull();
     }
 
     @Test
     void sanitize_steps_shouldReferenceOnlyKnownKeysAndBeRenumbered() {
-        RawExtractedRecipe raw = new RawExtractedRecipe(true, " Bánh mì ", "  Bánh mì chảo ", "Ngon", "medium",
-                null, null, null, null, null, null, 0,
-                List.of(new Tool("t1", "Chảo", BigDecimal.ONE, " chống dính ", null, null, null, null), new Tool("t1", "Tô", null, null, null, null, null, null),
-                        new Tool("t3", " ", null, null, null, null, null, null)),
-                List.of(new Ingredient("i1", "Hành tím", "g", new BigDecimal("20"), "STATED", null, "băm nhỏ", null, null),
-                        new Ingredient(null, "Trứng", "quả", new BigDecimal("-2"), null, null, "  ", null, null)),
-                List.of(
-                        new Step(5, "Chiên trứng", 10, "STATED", null, null, "COOKING",
-                                List.of(new ToolRef("t1", null, null, null), new ToolRef("t9", null, null, null)),
-                                List.of(stated("i1", "20"), new IngredientRef("i1", null, null, null),
-                                        new IngredientRef("missing", null, null, null)), null, null, null, null),
-                        new Step(2, "Băm hành", 5, "STATED", null, "Băm nhỏ", "PREPARATION", List.of(), null, null, null, null, null),
-                        new Step(3, "  ", 7, null, null, null, "COOKING", null, null, null, null, null, null),
-                        new Step(4, "Trộn", null, null, null, null, "unknown", null, null, null, null, null, null)), null, null, null, null, null, null, null, null);
+        RawExtractedRecipe raw = new RawExtractedRecipe(null, null, true, " Bánh mì ", "  Bánh mì chảo ", "Ngon", "medium",
+                null, null, null, 0, null, null,
+                List.of(new Tool("t1", "Chảo", BigDecimal.ONE, " chống dính "), new Tool("t1", "Tô", null, null),
+                        new Tool("t3", " ", null, null)),
+                List.of(new Ingredient("i1", "Hành tím", "g", new BigDecimal("20"), "STATED", said("20 g"), "băm nhỏ"),
+                        new Ingredient(null, "Trứng", "quả", new BigDecimal("-2"), null, null, "  ")),
+                List.of(new Step(5, "Chiên trứng", null, 10, "STATED", said("10 phút"), null, "COOKING",
+                                List.of(new ToolRef("t1", null), new ToolRef("t9", null)),
+                                List.of(ref("i1", "20", "g"), ref("i1", null, null), ref("missing", null, null))),
+                        step(2, 5, "PREPARATION"),
+                        new Step(3, "  ", null, 7, null, null, null, "COOKING", null, null),
+                        new Step(4, "Trộn", null, null, null, null, null, "unknown", null, null)));
 
         ExtractedRecipe result = sanitizer.sanitize(raw);
 
-        assertThat(result.categoryName()).isEqualTo("Bánh mì");
         assertThat(result.title()).isEqualTo("Bánh mì chảo");
         assertThat(result.difficulty()).isEqualTo(DifficultyEnum.MEDIUM);
         assertThat(result.servings()).isNull();
         assertThat(result.tools()).extracting(ExtractedRecipe.Tool::key).containsExactly("t1", "t2");
         assertThat(result.ingredients()).extracting(ExtractedRecipe.Ingredient::key).containsExactly("i1", "i2");
         assertThat(result.ingredients().get(1).quantity()).isNull();
-        assertThat(result.ingredients().get(1).note()).isNull();
-
         assertThat(result.steps()).extracting(ExtractedRecipe.Step::instruction)
-                .containsExactly("Băm hành", "Trộn", "Chiên trứng");
+                .containsExactly("Bước 2", "Trộn", "Chiên trứng");
         assertThat(result.steps().get(1).recipeStepType()).isEqualTo(RecipeStepType.COOKING);
         ExtractedRecipe.Step fry = result.steps().get(2);
         assertThat(fry.tools()).extracting(ExtractedRecipe.ItemRef::key).containsExactly("t1");
-        assertThat(fry.ingredients()).containsExactly(new ExtractedRecipe.ItemRef("i1", new BigDecimal("20")));
+        assertThat(fry.ingredients()).containsExactly(new ExtractedRecipe.ItemRef("i1", new BigDecimal("20"), null));
+    }
 
-        assertThat(result.prepTimeMinutes()).isEqualTo(5);
-        assertThat(result.cookTimeMinutes()).isEqualTo(10);
-        assertThat(result.discrepancies()).singleElement().satisfies(d -> {
-            assertThat(d.type()).isEqualTo(ExtractionDiscrepancyType.MISSING_DATA);
-            assertThat(d.message()).contains("Bước 2");
+    // ---- Ingredient totals ----
+
+    @Test
+    void total_matchesSteps_shouldKeepItWithoutWarning() {
+        ExtractedRecipe result = sanitize(List.of(stated("i1", "Đường", "150.00", "g")),
+                use(1, ref("i1", "0.1", "kg")), use(2, ref("i1", "50", "g")));
+
+        assertQuantity(result, "150", "g");
+        assertThat(result.steps().getFirst().ingredients().getFirst().quantity()).isEqualByComparingTo("100");
+        assertThat(result.quality().warnings()).isEmpty();
+        assertThat(sources(result, QualitySourceField.STEP_INGREDIENT_QUANTITY)).hasSize(2);
+    }
+
+    @Test
+    void total_statedAndDiffersFromSteps_shouldKeepVideoTotalAndWarn() {
+        ExtractedRecipe result = sanitize(List.of(stated("i1", "Đường", "100", "g")),
+                use(1, ref("i1", "70", "g")), use(2, ref("i1", "50", "g")));
+
+        assertQuantity(result, "100", "g");
+        assertWarning(result, QualityWarningType.MISMATCH, "i1", List.of(1, 2),
+                "Đường: video nói tổng 100 g nhưng các bước cộng lại 120 g. Đã lưu 100 g, hãy kiểm tra lại.");
+    }
+
+    @Test
+    void total_estimatedAndStepsStated_shouldTakeSteps() {
+        ExtractedRecipe result = sanitize(List.of(
+                        new Ingredient("i1", "Đường", "g", new BigDecimal("100"), "ESTIMATED", List.of(), null)),
+                use(1, ref("i1", "70", "g")), use(2, ref("i1", "50", "g")));
+
+        assertQuantity(result, "120", "g");
+        assertThat(result.quality().warnings().getFirst().type()).isEqualTo(QualityWarningType.MISMATCH);
+        assertThat(sources(result, QualitySourceField.INGREDIENT_QUANTITY)).isEmpty();
+    }
+
+    @Test
+    void total_unitCannotBeConverted_shouldKeepTotalAndPutStepAmountInNote() {
+        ExtractedRecipe result = sanitize(List.of(stated("i1", "Bột mì", "250", "g")),
+                use(1, ref("i1", "2", "chén")), use(2, ref("i1", "50", "g")));
+
+        assertQuantity(result, "250", "g");
+        assertThat(result.steps().getFirst().ingredients())
+                .containsExactly(new ExtractedRecipe.ItemRef("i1", null, "2 chén"));
+        assertThat(result.quality().warnings()).singleElement().satisfies(warning -> {
+            assertThat(warning.type()).isEqualTo(QualityWarningType.UNIT_MISMATCH);
+            assertThat(warning.steps()).containsExactly(1);
         });
     }
 
     @Test
-    void sanitize_missingTotals_shouldBeFilledFromStepsWithoutDiscrepancy() {
-        RawExtractedRecipe raw = recipe(true, null, null, null,
-                List.of(ingredient("i1", null, null)),
-                List.of(step(1, 10, "STATED", "PREPARATION", stated("i1", "100")),
-                        step(2, 20, "ESTIMATED", "COOKING", stated("i1", "50"))));
+    void total_missingAndAllStepsKnown_shouldAddUpStepsWithoutWarning() {
+        ExtractedRecipe result = sanitize(List.of(unknown("i1", "Đường")),
+                use(1, ref("i1", "15", "g")), use(2, ref("i1", "100", "g")));
 
-        ExtractedRecipe result = sanitizer.sanitize(raw);
-
-        assertThat(result.ingredients().getFirst().quantity()).isEqualByComparingTo("150");
-        assertThat(result.prepTimeMinutes()).isEqualTo(10);
-        assertThat(result.cookTimeMinutes()).isEqualTo(20);
-        assertThat(result.discrepancies()).isEmpty();
+        assertQuantity(result, "115", "g");
+        assertThat(result.quality().warnings()).isEmpty();
+        assertThat(sources(result, QualitySourceField.INGREDIENT_QUANTITY)).isEmpty();
+        assertThat(result.quality().summary().missing()).isZero();
     }
 
     @Test
-    void sanitize_stepsAboveStatedTotal_shouldRaiseTotalAndBlameVideo() {
-        RawExtractedRecipe raw = recipe(true, null, null, null,
-                List.of(new Ingredient("i1", "Bột mì", "g", new BigDecimal("200"), "STATED", "00:30 - 200g bột", null, null, null)),
-                List.of(step(1, 10, "STATED", "PREPARATION",
-                                new IngredientRef("i1", new BigDecimal("150"), "STATED", "01:00 - 150g")),
-                        step(2, 5, "STATED", "PREPARATION",
-                                new IngredientRef("i1", new BigDecimal("100"), "STATED", "02:00 - 100g"))));
+    void total_missingAndOneStepUnknown_shouldStayEmptyAndWarn() {
+        ExtractedRecipe result = sanitize(List.of(unknown("i1", "Dầu ăn")),
+                use(1, ref("i1", "1", "muỗng canh")), use(2, ref("i1", null, null)));
 
-        ExtractedRecipe result = sanitizer.sanitize(raw);
-
-        assertThat(result.ingredients().getFirst().quantity()).isEqualByComparingTo("250");
-        assertThat(result.discrepancies()).singleElement().satisfies(d -> {
-            assertThat(d.type()).isEqualTo(ExtractionDiscrepancyType.INGREDIENT_QUANTITY);
-            assertThat(d.cause()).isEqualTo(ExtractionDiscrepancyCause.VIDEO_INCONSISTENT);
-            assertThat(d.targetKey()).isEqualTo("i1");
-            assertThat(d.statedValue()).isEqualByComparingTo("200");
-            assertThat(d.computedValue()).isEqualByComparingTo("250");
-            assertThat(d.evidence()).contains("Tổng: 00:30", "Bước 1: 01:00", "Bước 2: 02:00");
-            assertThat(d.message()).contains("Bột mì", "250 g", "bước 1: 150");
-        });
+        assertQuantity(result, null, "muỗng canh");
+        assertWarning(result, QualityWarningType.MISSING, "i1", List.of(2),
+                "Dầu ăn: video không nói rõ lượng ở bước 2 nên chưa có tổng.");
+        assertThat(result.quality().summary().missing()).isEqualTo(2);
     }
 
     @Test
-    void sanitize_totalAboveEstimatedSteps_shouldKeepTotalAndBlameAi() {
-        RawExtractedRecipe raw = recipe(true, null, null, null,
-                List.of(ingredient("i1", "200", "STATED")),
-                List.of(step(1, 10, "STATED", "PREPARATION", stated("i1", "100")),
-                        step(2, 5, "STATED", "PREPARATION",
-                                new IngredientRef("i1", new BigDecimal("50"), "ESTIMATED", null))));
+    void total_missingAndUsedOnceWithKnownAmount_shouldTakeThatAmountAndItsSource() {
+        ExtractedRecipe result = sanitize(List.of(unknown("i1", "Bơ")), use(1, ref("i1", "50", "g")));
 
-        ExtractedRecipe result = sanitizer.sanitize(raw);
-
-        assertThat(result.ingredients().getFirst().quantity()).isEqualByComparingTo("200");
-        assertThat(result.discrepancies()).singleElement().satisfies(d -> {
-            assertThat(d.cause()).isEqualTo(ExtractionDiscrepancyCause.AI_ESTIMATE);
-            assertThat(d.computedValue()).isEqualByComparingTo("150");
-        });
+        assertQuantity(result, "50", "g");
+        assertThat(result.quality().warnings()).isEmpty();
+        assertThat(sources(result, QualitySourceField.INGREDIENT_QUANTITY)).singleElement()
+                .satisfies(source -> assertThat(source.source()).isEqualTo(QualitySourceType.FROM_VIDEO));
+        assertThat(sources(result, QualitySourceField.STEP_INGREDIENT_QUANTITY)).isEmpty();
     }
 
     @Test
-    void sanitize_exactMatchWithDifferentScale_shouldNotReportDiscrepancy() {
-        RawExtractedRecipe raw = recipe(true, 15, null, 15,
-                List.of(ingredient("i1", "150.00", "STATED")),
-                List.of(step(1, 10, "STATED", "PREPARATION", stated("i1", "100")),
-                        step(2, 5, "STATED", "PREPARATION", stated("i1", "50"))));
+    void total_usedOnceWithoutStepAmount_shouldMeanWholeAmount() {
+        ExtractedRecipe result = sanitize(List.of(stated("i1", "Bơ", "50", "g")), use(1, ref("i1", null, null)));
 
-        assertThat(sanitizer.sanitize(raw).discrepancies()).isEmpty();
+        assertQuantity(result, "50", "g");
+        assertThat(result.quality().warnings()).isEmpty();
+        assertThat(result.quality().summary().missing()).isZero();
     }
 
     @Test
-    void sanitize_ingredientInOneStepWithoutQuantity_shouldUseWholeAmount() {
-        RawExtractedRecipe raw = recipe(true, null, null, null,
-                List.of(ingredient("i1", "200", "STATED")),
-                List.of(step(1, 10, "STATED", "PREPARATION", new IngredientRef("i1", null, null, null))));
+    void ingredient_repeatedInOneStep_shouldBeAddedUp() {
+        ExtractedRecipe result = sanitize(List.of(unknown("i1", "Đường")),
+                use(1, ref("i1", "20", "g"), ref("i1", "30", "g")));
 
-        ExtractedRecipe result = sanitizer.sanitize(raw);
-
-        assertThat(result.ingredients().getFirst().quantity()).isEqualByComparingTo("200");
-        assertThat(result.discrepancies()).isEmpty();
+        assertQuantity(result, "50", "g");
+        assertThat(result.steps().getFirst().ingredients())
+                .containsExactly(new ExtractedRecipe.ItemRef("i1", new BigDecimal("50"), null));
     }
 
     @Test
-    void sanitize_ingredientSplitWithMissingQuantity_shouldReportMissingData() {
-        RawExtractedRecipe raw = recipe(true, null, null, null,
-                List.of(ingredient("i1", "100", "STATED")),
-                List.of(step(1, 10, "STATED", "PREPARATION", stated("i1", "150")),
-                        step(2, 5, "STATED", "PREPARATION", new IngredientRef("i1", null, null, null))));
+    void ingredient_listedTwice_shouldBeMergedAndKeepTheAmountOfEachStep() {
+        ExtractedRecipe result = sanitize(List.of(stated("i1", "Đường", "15", "g"), stated("i2", "đường", "100", "g")),
+                use(1, ref("i1", null, null)), use(2, ref("i2", "100", "g")));
 
-        ExtractedRecipe result = sanitizer.sanitize(raw);
+        assertThat(result.ingredients()).hasSize(1);
+        assertQuantity(result, "115", "g");
+        assertThat(result.steps()).extracting(step -> step.ingredients().getFirst())
+                .containsExactly(new ExtractedRecipe.ItemRef("i1", new BigDecimal("15"), null),
+                        new ExtractedRecipe.ItemRef("i1", new BigDecimal("100"), null));
+        assertThat(result.quality().warnings()).isEmpty();
+    }
 
-        assertThat(result.ingredients().getFirst().quantity()).isEqualByComparingTo("150");
-        assertThat(result.discrepancies()).singleElement().satisfies(d -> {
-            assertThat(d.type()).isEqualTo(ExtractionDiscrepancyType.MISSING_DATA);
-            assertThat(d.cause()).isNull();
-            assertThat(d.targetKey()).isEqualTo("i1");
-            assertThat(d.message()).contains("Bước 2");
-        });
+    // ---- What is only seen ----
+
+    @Test
+    void amount_spoonOnlySeen_shouldBeKeptAsEstimate() {
+        ExtractedRecipe result = sanitize(List.of(new Ingredient("i1", "Muối", "muỗng cà phê", BigDecimal.ONE, "STATED",
+                List.of(new Evidence("VISUAL", "00:31", "múc 1 muỗng")), null)), use(1, ref("i1", null, null)));
+
+        assertQuantity(result, "1", "muỗng cà phê");
+        assertWarning(result, QualityWarningType.ESTIMATED, "i1", List.of(1),
+                "Muối: video không nói rõ lượng, 1 muỗng cà phê là do AI ước lượng.");
     }
 
     @Test
-    void sanitize_statedTimes_shouldBeComparedExactlyAndSavedFromSteps() {
-        RawExtractedRecipe raw = new RawExtractedRecipe(true, null, "Món", null, null,
-                20, "00:10 - chuẩn bị 20 phút", 30, null, 90, "00:05 - tổng 1 tiếng rưỡi", null,
-                List.of(), List.of(),
-                List.of(step(1, 10, "STATED", "PREPARATION"),
-                        step(2, 60, "STATED", "PREPARATION"),
-                        step(3, 30, "ESTIMATED", "COOKING")), null, null, null, null, null, null, null, null);
+    void amount_gramsGuessedFromPicture_shouldBeDropped() {
+        ExtractedRecipe result = sanitize(List.of(new Ingredient("i1", "Bột mì", "g", new BigDecimal("300"), "ESTIMATED",
+                List.of(new Evidence("VISUAL", "00:20", "đổ bột vào tô")), null)), use(1, ref("i1", null, null)));
 
-        ExtractedRecipe result = sanitizer.sanitize(raw);
+        assertQuantity(result, null, "g");
+        assertThat(result.quality().warnings().getFirst().type()).isEqualTo(QualityWarningType.MISSING);
+    }
+
+    @Test
+    void amount_eggsCountedOnScreen_shouldBeFromVideo() {
+        ExtractedRecipe result = sanitize(List.of(new Ingredient("i1", "Trứng", "quả", BigDecimal.TWO, "STATED",
+                List.of(new Evidence("VISUAL", "00:35", "đập 2 quả trứng")), null)), use(1, ref("i1", null, null)));
+
+        assertThat(sources(result, QualitySourceField.INGREDIENT_QUANTITY).getFirst().source())
+                .isEqualTo(QualitySourceType.FROM_VIDEO);
+        assertThat(result.quality().warnings()).isEmpty();
+    }
+
+    // ---- Evidence ----
+
+    @Test
+    void evidence_tooManyOrInvalid_shouldKeepOnePerChannelAndAtMostTwo() {
+        ExtractedRecipe result = sanitize(List.of(new Ingredient("i1", "Đường", "g", new BigDecimal("100"), "STATED",
+                List.of(new Evidence("SMELL", "00:01", "x"), new Evidence("SPEECH", "lúc đầu", "x"),
+                        new Evidence("SPEECH", "5:55", "a".repeat(100)), new Evidence("SPEECH", "06:00", "lặp"),
+                        new Evidence("ON_SCREEN_TEXT", "1:02:03", "100g"), new Evidence("VISUAL", "00:10", "thừa")), null)),
+                use(1, ref("i1", null, null)));
+
+        assertThat(sources(result, QualitySourceField.INGREDIENT_QUANTITY).getFirst().evidence()).containsExactly(
+                new RecipeQualityResponse.Evidence(EvidenceChannel.SPEECH, "05:55", "a".repeat(80)),
+                new RecipeQualityResponse.Evidence(EvidenceChannel.ON_SCREEN_TEXT, "62:03", "100g"));
+    }
+
+    @Test
+    void evidence_statedWithoutAnyMoment_shouldCountAsEstimated() {
+        ExtractedRecipe result = sanitize(List.of(new Ingredient("i1", "Đường", "g", new BigDecimal("100"), "STATED",
+                List.of(), null)), use(1, ref("i1", null, null)));
+
+        assertThat(result.quality().warnings().getFirst().type()).isEqualTo(QualityWarningType.ESTIMATED);
+    }
+
+    @Test
+    void instructionSource_shouldBeOneRangePerStep() {
+        ExtractedRecipe result = sanitizer.sanitize(recipe(null, null, null, List.of(), List.of(
+                instruction(1, new InstructionSource(List.of("SPEECH", "VISUAL", "SPEECH"), "05:55", "07:44")),
+                instruction(2, new InstructionSource(List.of("SPEECH"), "08:00", "07:00")),
+                instruction(3, null))));
+
+        assertThat(sources(result, QualitySourceField.STEP_INSTRUCTION))
+                .extracting(RecipeQualityResponse.Source::source, RecipeQualityResponse.Source::channels,
+                        RecipeQualityResponse.Source::from, RecipeQualityResponse.Source::to)
+                .containsExactly(
+                        tuple(QualitySourceType.FROM_VIDEO, List.of(EvidenceChannel.SPEECH, EvidenceChannel.VISUAL), "05:55", "07:44"),
+                        tuple(QualitySourceType.FROM_VIDEO, List.of(EvidenceChannel.SPEECH), "08:00", null),
+                        tuple(QualitySourceType.ESTIMATED, null, null, null));
+    }
+
+    @Test
+    void evidence_channelTheVideoDoesNotHave_shouldBeRemoved() {
+        List<Ingredient> sugar = List.of(new Ingredient("i1", "Đường", "g", new BigDecimal("15"), "STATED",
+                List.of(new Evidence("SPEECH", "00:22", "15 g đường"), new Evidence("VISUAL", "00:22", "đổ đường")), null));
+        List<Step> steps = List.of(instruction(1, new InstructionSource(List.of("SPEECH", "VISUAL"), "00:18", "01:41")));
+
+        ExtractedRecipe black = sanitizer.sanitize(new RawExtractedRecipe(false, true, true, null, "Món", null, null,
+                null, null, null, null, null, null, null, sugar, steps));
+        ExtractedRecipe silent = sanitizer.sanitize(new RawExtractedRecipe(true, false, true, null, "Món", null, null,
+                null, null, null, null, null, null, null, sugar, steps));
+
+        assertThat(sources(black, QualitySourceField.STEP_INSTRUCTION).getFirst().channels())
+                .containsExactly(EvidenceChannel.SPEECH);
+        assertThat(sources(black, QualitySourceField.INGREDIENT_QUANTITY).getFirst().evidence())
+                .extracting(RecipeQualityResponse.Evidence::channel).containsExactly(EvidenceChannel.SPEECH);
+        assertThat(sources(silent, QualitySourceField.STEP_INSTRUCTION).getFirst().channels())
+                .containsExactly(EvidenceChannel.VISUAL);
+    }
+
+    // ---- Times ----
+
+    @Test
+    void times_allStepsKnown_shouldBeAddedUpAndOnlyTotalCompared() {
+        ExtractedRecipe result = sanitizer.sanitize(recipe(20, 30, 90, List.of(), List.of(
+                step(1, 10, "PREPARATION"), step(2, 60, "PREPARATION"), step(3, 30, "COOKING"))));
 
         assertThat(result.prepTimeMinutes()).isEqualTo(70);
         assertThat(result.cookTimeMinutes()).isEqualTo(30);
-        assertThat(result.discrepancies()).extracting(ExtractedRecipe.Discrepancy::type)
-                .containsExactly(ExtractionDiscrepancyType.PREP_TIME, ExtractionDiscrepancyType.TOTAL_TIME);
-        ExtractedRecipe.Discrepancy prep = result.discrepancies().get(0);
-        assertThat(prep.cause()).isEqualTo(ExtractionDiscrepancyCause.VIDEO_INCONSISTENT);
-        assertThat(prep.statedValue()).isEqualByComparingTo("20");
-        assertThat(prep.computedValue()).isEqualByComparingTo("70");
-        assertThat(prep.evidence()).startsWith("Video: 00:10");
-        assertThat(prep.message()).contains("bước 2: 60", "Đã lưu 70 phút");
-        ExtractedRecipe.Discrepancy total = result.discrepancies().get(1);
-        assertThat(total.cause()).isEqualTo(ExtractionDiscrepancyCause.AI_ESTIMATE);
-        assertThat(total.computedValue()).isEqualByComparingTo("100");
+        assertWarning(result, QualityWarningType.MISMATCH, null, null,
+                "Video nói tổng thời gian 90 phút nhưng các bước cộng lại 100 phút. Đã lưu theo các bước, hãy kiểm tra lại.");
     }
 
     @Test
-    void sanitize_missingStepDuration_shouldSkipComparisonOfThatTypeOnly() {
-        RawExtractedRecipe raw = recipe(true, 99, 15, 99,
-                List.of(), List.of(step(1, null, null, "PREPARATION"), step(2, 20, "STATED", "COOKING")));
+    void times_someStepsUnknown_shouldUseVideoFigureOrStayEmpty() {
+        ExtractedRecipe result = sanitizer.sanitize(recipe(20, null, 99, List.of(), List.of(
+                step(1, 10, "PREPARATION"), step(2, null, "PREPARATION"), step(3, 30, "COOKING"), step(4, null, "COOKING"))));
 
-        ExtractedRecipe result = sanitizer.sanitize(raw);
-
-        assertThat(result.prepTimeMinutes()).isNull();
-        assertThat(result.cookTimeMinutes()).isEqualTo(20);
-        assertThat(result.discrepancies()).extracting(ExtractedRecipe.Discrepancy::type)
-                .containsExactly(ExtractionDiscrepancyType.MISSING_DATA, ExtractionDiscrepancyType.COOK_TIME);
-        assertThat(result.discrepancies().getFirst().message()).contains("Bước 1");
+        assertThat(result.prepTimeMinutes()).isEqualTo(20);
+        assertThat(result.cookTimeMinutes()).isNull();
+        assertWarning(result, QualityWarningType.MISSING, null, List.of(2, 4),
+                "Video không nói thời gian của bước 2, 4 nên chưa có thời gian nấu.");
     }
 
     @Test
-    void sanitize_statedTimeWithoutStepsOfThatType_shouldBlameAi() {
-        RawExtractedRecipe raw = recipe(true, 15, null, null, List.of(), List.of(step(1, 20, "STATED", "COOKING")));
+    void times_onlySeenDuration_shouldBeEstimated() {
+        ExtractedRecipe result = sanitizer.sanitize(recipe(null, null, null, List.of(), List.of(
+                new Step(1, "Nhồi", null, 3, "STATED", List.of(new Evidence("VISUAL", "00:53", "nhồi bột")), null,
+                        "PREPARATION", null, null))));
 
-        ExtractedRecipe result = sanitizer.sanitize(raw);
-
-        assertThat(result.prepTimeMinutes()).isNull();
-        assertThat(result.discrepancies()).singleElement().satisfies(d -> {
-            assertThat(d.type()).isEqualTo(ExtractionDiscrepancyType.PREP_TIME);
-            assertThat(d.cause()).isEqualTo(ExtractionDiscrepancyCause.AI_ESTIMATE);
-            assertThat(d.computedValue()).isEqualByComparingTo("0");
-        });
+        assertWarning(result, QualityWarningType.ESTIMATED, null, List.of(1),
+                "Thời gian của bước 1 là do AI ước lượng.");
     }
 
-    @Test
-    void sanitize_noSteps_shouldUseStatedTimes() {
-        RawExtractedRecipe raw = recipe(true, 15, 30, null, List.of(), List.of());
-
-        ExtractedRecipe result = sanitizer.sanitize(raw);
-
-        assertThat(result.prepTimeMinutes()).isEqualTo(15);
-        assertThat(result.cookTimeMinutes()).isEqualTo(30);
-        assertThat(result.discrepancies()).isEmpty();
+    private ExtractedRecipe sanitize(List<Ingredient> ingredients, Step... steps) {
+        return sanitizer.sanitize(recipe(null, null, null, ingredients, List.of(steps)));
     }
 
-    private static RawExtractedRecipe recipe(boolean isRecipe, Integer prep, Integer cook, Integer total,
-                                             List<Ingredient> ingredients, List<Step> steps) {
-        return new RawExtractedRecipe(isRecipe, null, "Món", null, null, prep, null, cook, null, total, null, 2,
-                List.of(), ingredients, steps, null, null, null, null, null, null, null, null);
+    private static List<RecipeQualityResponse.Source> sources(ExtractedRecipe recipe, QualitySourceField field) {
+        return recipe.quality().sources().stream().filter(source -> source.field() == field).toList();
     }
 
-    private static Ingredient ingredient(String key, String quantity, String source) {
-        return new Ingredient(key, "Bột mì", "g", quantity == null ? null : new BigDecimal(quantity), source, null, null, null, null);
+    private static void assertQuantity(ExtractedRecipe recipe, String quantity, String unit) {
+        ExtractedRecipe.Ingredient ingredient = recipe.ingredients().getFirst();
+        assertThat(ingredient.quantity()).isEqualTo(quantity == null ? null : new BigDecimal(quantity));
+        assertThat(ingredient.unit()).isEqualTo(unit);
     }
 
-    private static IngredientRef stated(String key, String quantity) {
-        return new IngredientRef(key, new BigDecimal(quantity), "STATED", null);
+    private static void assertWarning(ExtractedRecipe recipe, QualityWarningType type, String key, List<Integer> steps,
+                                      String message) {
+        assertThat(recipe.quality().warnings())
+                .containsExactly(new RecipeQualityResponse.Warning(type, key, null, steps, message));
     }
 
-    private static Step step(int number, Integer duration, String source, String type, IngredientRef... refs) {
-        return new Step(number, "Bước " + number, duration, source, null, null, type, List.of(), List.of(refs), null, null, null, null);
+    private static RawExtractedRecipe recipe(Integer prep, Integer cook, Integer total, List<Ingredient> ingredients,
+                                             List<Step> steps) {
+        return new RawExtractedRecipe(null, null, true, null, "Món", null, null, prep, cook, total, 2, "STATED", said("2 người"),
+                List.of(), ingredients, steps);
+    }
+
+    private static List<Evidence> said(String text) {
+        return List.of(new Evidence("SPEECH", "00:10", text));
+    }
+
+    private static Ingredient stated(String key, String name, String quantity, String unit) {
+        return new Ingredient(key, name, unit, new BigDecimal(quantity), "STATED", said(quantity + " " + unit), null);
+    }
+
+    private static Ingredient unknown(String key, String name) {
+        return new Ingredient(key, name, null, null, null, List.of(), null);
+    }
+
+    private static IngredientRef ref(String key, String quantity, String unit) {
+        return quantity == null ? new IngredientRef(key, null, null, null, null)
+                : new IngredientRef(key, new BigDecimal(quantity), unit, "STATED", said(quantity + " " + unit));
+    }
+
+    private static Step use(int number, IngredientRef... refs) {
+        return new Step(number, "Bước " + number, null, 5, "STATED", said("5 phút"), null, "PREPARATION", null,
+                List.of(refs));
+    }
+
+    private static Step step(int number, Integer duration, String type) {
+        return new Step(number, "Bước " + number, null, duration, "STATED", said(duration + " phút"), null, type, null, null);
+    }
+
+    private static Step instruction(int number, InstructionSource source) {
+        return new Step(number, "Bước " + number, source, 5, "STATED", said("5 phút"), null, "PREPARATION", null, null);
     }
 }

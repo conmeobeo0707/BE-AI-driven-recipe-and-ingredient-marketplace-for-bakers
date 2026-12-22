@@ -354,10 +354,28 @@ class GeminiVideoClientUnitTest {
 
     // UTCID11
     @Test
-    void extractRecipeWithGemini_recitationFinish_shouldThrowAiRefused() {
+    void extractRecipeWithGemini_recitationFinish_shouldThrowRefundableInvalidResponse() {
         generate("m1", generateBody("", "RECITATION"));
-        assertCode(this::extract, RecipeVideoExtractionErrorCode.AI_REFUSED);
+        assertCode(this::extract, RecipeVideoExtractionErrorCode.AI_INVALID_RESPONSE);
         assertThat(deletedUploadedFile()).isTrue();
+    }
+
+    @Test
+    void extractRecipeWithGemini_otherFinish_shouldThrowRefundableInvalidResponse() {
+        generate("m1", generateBody("", "OTHER"));
+        assertCode(this::extract, RecipeVideoExtractionErrorCode.AI_INVALID_RESPONSE);
+    }
+
+    @Test
+    void extractRecipeWithGemini_safetyFinish_shouldThrowAiRefused() {
+        generate("m1", generateBody("", "SAFETY"));
+        assertCode(this::extract, RecipeVideoExtractionErrorCode.AI_REFUSED);
+    }
+
+    @Test
+    void extractRecipeWithGemini_promptBlockedForOtherReason_shouldThrowRefundableInvalidResponse() {
+        generate("m1", "{\"promptFeedback\":{\"blockReason\":\"OTHER\"}}");
+        assertCode(this::extract, RecipeVideoExtractionErrorCode.AI_INVALID_RESPONSE);
     }
 
     // UTCID12
@@ -417,7 +435,7 @@ class GeminiVideoClientUnitTest {
         assertThat(properties).containsKeys(fields);
         assertThat((List<String>) object.get("required")).containsExactlyElementsOf(properties.keySet());
         for (String field : fields) {
-            if (field.endsWith("Source")) {
+            if (field.endsWith("Source") && !field.equals("instructionSource")) {
                 assertThat((List<String>) ((Map<String, Object>) properties.get(field)).get("enum"))
                         .containsExactly("STATED", "ESTIMATED");
             }
@@ -427,34 +445,30 @@ class GeminiVideoClientUnitTest {
     @Test
     void responseSchema_always_shouldRequireEverySourceAndEvidenceField() {
         Map<String, Object> schema = RecipeExtractionPrompt.responseSchema();
-        assertHasRequired(schema, "isBakingRecipe", "titleSource", "titleEvidence", "categorySource",
-                "categoryEvidence", "difficultySource", "difficultyEvidence", "servingsSource", "servingsEvidence");
-        assertHasRequired(objectAt(schema, "ingredients"), "quantitySource", "evidence", "noteSource", "noteEvidence");
-        assertHasRequired(objectAt(schema, "tools"), "quantitySource", "quantityEvidence", "noteSource", "noteEvidence");
-        assertHasRequired(objectAt(schema, "steps"), "instructionSource", "instructionEvidence", "durationSource",
-                "durationEvidence", "notesSource", "notesEvidence");
-        assertHasRequired(objectAt(schema, "steps", "tools"), "quantitySource", "evidence");
-        assertHasRequired(objectAt(schema, "steps", "ingredients"), "quantitySource", "evidence");
-        assertThat(((Map<?, ?>) schema.get("properties")).keySet())
-                .noneMatch(name -> name.equals("descriptionSource"));
-        assertThat(((Map<?, ?>) objectAt(schema, "steps").get("properties")).keySet())
-                .noneMatch(name -> name.equals("recipeStepTypeSource"));
+        assertHasRequired(schema, "hasPicture", "hasSpeech", "isBakingRecipe", "servingsSource", "servingsEvidence");
+        assertHasRequired(objectAt(schema, "ingredients"), "quantitySource", "quantityEvidence");
+        assertHasRequired(objectAt(schema, "steps"), "instructionSource", "durationSource", "durationEvidence");
+        assertHasRequired(objectAt(schema, "steps", "instructionSource"), "channels", "from", "to");
+        assertHasRequired(objectAt(schema, "steps", "ingredients"), "unit", "quantitySource", "quantityEvidence");
+        assertHasRequired(objectAt(schema, "steps", "ingredients", "quantityEvidence"), "channel", "at", "text");
     }
 
     @Test
     void extractRecipeWithGemini_replyWithSourceFields_shouldParseThem() {
-        String json = "{\\\"isBakingRecipe\\\":true,\\\"title\\\":\\\"Bánh flan\\\",\\\"titleSource\\\":\\\"STATED\\\","
-                + "\\\"titleEvidence\\\":\\\"00:01 - bánh flan\\\",\\\"servingsSource\\\":\\\"ESTIMATED\\\","
-                + "\\\"steps\\\":[{\\\"instruction\\\":\\\"Hấp\\\",\\\"instructionSource\\\":\\\"STATED\\\","
-                + "\\\"tools\\\":[{\\\"key\\\":\\\"t1\\\",\\\"quantitySource\\\":\\\"ESTIMATED\\\"}]}]}";
+        String json = """
+                {"isBakingRecipe":true,"servings":4,"servingsSource":"STATED",
+                 "servingsEvidence":[{"channel":"SPEECH","at":"00:05","text":"cho 4 người"}],
+                 "steps":[{"instruction":"Hấp","instructionSource":{"channels":["SPEECH","VISUAL"],"from":"05:55","to":"07:44"},
+                 "ingredients":[{"key":"i1","quantity":100,"unit":"g","quantitySource":"STATED","quantityEvidence":[]}]}]}
+                """.replace("\n", "").replace("\"", "\\\"");
         generate("m1", generateBody(json, "STOP"));
 
         RawExtractedRecipe result = extract();
 
-        assertThat(result.titleSource()).isEqualTo("STATED");
-        assertThat(result.titleEvidence()).isEqualTo("00:01 - bánh flan");
-        assertThat(result.servingsSource()).isEqualTo("ESTIMATED");
-        assertThat(result.steps().getFirst().instructionSource()).isEqualTo("STATED");
-        assertThat(result.steps().getFirst().tools().getFirst().quantitySource()).isEqualTo("ESTIMATED");
+        assertThat(result.servingsEvidence())
+                .containsExactly(new RawExtractedRecipe.Evidence("SPEECH", "00:05", "cho 4 người"));
+        assertThat(result.steps().getFirst().instructionSource())
+                .isEqualTo(new RawExtractedRecipe.InstructionSource(List.of("SPEECH", "VISUAL"), "05:55", "07:44"));
+        assertThat(result.steps().getFirst().ingredients().getFirst().unit()).isEqualTo("g");
     }
 }

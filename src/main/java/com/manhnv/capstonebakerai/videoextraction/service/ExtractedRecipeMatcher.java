@@ -11,7 +11,6 @@ import com.manhnv.capstonebakerai.catalog.repository.RecipeCategoryRepository;
 import com.manhnv.capstonebakerai.catalog.repository.ToolRepository;
 import com.manhnv.capstonebakerai.catalog.service.CatalogItemResolver;
 import com.manhnv.capstonebakerai.catalog.entity.MeasurementUnit;
-import com.manhnv.capstonebakerai.videoextraction.dto.RecipeExtractionDiscrepancyResponse;
 import com.manhnv.capstonebakerai.videoextraction.dto.RecipeVideoExtractionResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -48,7 +47,7 @@ public class ExtractedRecipeMatcher {
     public RecipeVideoExtractionResponse match(UUID mediaId, ExtractedRecipe recipe, boolean createOtherCategory) {
         if (!recipe.isBakingRecipe()) {
             return new RecipeVideoExtractionResponse(mediaId, false, null, null, null, null, null, null,
-                    null, List.of(), List.of(), List.of(), List.of(), null);
+                    null, List.of(), List.of(), List.of(), null);
         }
         return new RecipeVideoExtractionResponse(
                 mediaId,
@@ -63,14 +62,7 @@ public class ExtractedRecipeMatcher {
                 matchIngredients(recipe.ingredients()),
                 matchTools(recipe.tools()),
                 recipe.steps().stream().map(ExtractedRecipeMatcher::toStep).toList(),
-                recipe.discrepancies().stream().map(ExtractedRecipeMatcher::toDiscrepancy).toList(),
-                null);
-    }
-
-    private static RecipeExtractionDiscrepancyResponse toDiscrepancy(ExtractedRecipe.Discrepancy discrepancy) {
-        return new RecipeExtractionDiscrepancyResponse(null, discrepancy.type(), discrepancy.cause(),
-                discrepancy.targetKey(), null, discrepancy.statedValue(), discrepancy.computedValue(),
-                discrepancy.evidence(), discrepancy.message());
+                recipe.quality());
     }
 
     private RecipeVideoExtractionResponse.Category matchCategory(String rawName, boolean createOther) {
@@ -144,7 +136,7 @@ public class ExtractedRecipeMatcher {
     }
 
     private static RecipeVideoExtractionResponse.ItemRef toRef(ExtractedRecipe.ItemRef ref) {
-        return new RecipeVideoExtractionResponse.ItemRef(ref.key(), ref.quantity());
+        return new RecipeVideoExtractionResponse.ItemRef(ref.key(), ref.quantity(), ref.note());
     }
 
     private <T> Map<String, T> byNormalizedName(List<T> entities, Function<T, String> name) {

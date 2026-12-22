@@ -76,7 +76,7 @@ class ExtractedRecipeMatcherTest {
         assertThat(result.tools()).extracting(RecipeVideoExtractionResponse.Tool::toolId)
                 .containsExactly(whisk.getId(), null);
         assertThat(result.steps().getFirst().ingredients())
-                .containsExactly(new RecipeVideoExtractionResponse.ItemRef("i1", BigDecimal.ONE));
+                .containsExactly(new RecipeVideoExtractionResponse.ItemRef("i1", BigDecimal.ONE, null));
         verify(categoryRepository, never()).save(any());
     }
 
@@ -114,7 +114,7 @@ class ExtractedRecipeMatcherTest {
                         new ExtractedRecipe.Ingredient("i3", "sốt chocolate", null, null, null),
                         new ExtractedRecipe.Ingredient("i4", "Bánh  OREO", null, null, null)),
                 List.of(new ExtractedRecipe.Step(1, "Đập bánh", null, null, RecipeStepType.PREPARATION,
-                        List.of(), List.of(new ExtractedRecipe.ItemRef("i1", BigDecimal.ONE)))),
-                List.of(), SourceTally.empty());
+                        List.of(), List.of(new ExtractedRecipe.ItemRef("i1", BigDecimal.ONE, null)))),
+                null);
     }
 }

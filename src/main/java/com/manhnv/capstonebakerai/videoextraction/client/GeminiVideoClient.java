@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -32,6 +33,10 @@ public class GeminiVideoClient {
 
     private static final String BASE_URL = "https://generativelanguage.googleapis.com";
     private static final Duration POLL_INTERVAL = Duration.ofSeconds(2);
+
+    /** Block and finish reasons caused by the video itself; the customer is not refunded for these. */
+    private static final Set<String> CONTENT_REFUSALS =
+            Set.of("SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "IMAGE_SAFETY");
 
     private final RecipeVideoExtractionProperties properties;
     private final ObjectMapper objectMapper;
@@ -231,7 +236,7 @@ public class GeminiVideoClient {
         GenerateResponse body = objectMapper.readValue(response.body(), GenerateResponse.class);
         if (body.promptFeedback() != null && body.promptFeedback().blockReason() != null) {
             log.warn("Gemini blocked the video: {}", body.promptFeedback().blockReason());
-            throw new AppException(RecipeVideoExtractionErrorCode.AI_REFUSED);
+            throw new AppException(noAnswerCode(body.promptFeedback().blockReason()));
         }
         if (body.candidates() == null || body.candidates().isEmpty()) {
             throw new AppException(RecipeVideoExtractionErrorCode.AI_INVALID_RESPONSE);
@@ -240,10 +245,7 @@ public class GeminiVideoClient {
         String finishReason = candidate.finishReason();
         if (finishReason != null && !"STOP".equals(finishReason)) {
             log.warn("Gemini recipe extraction finished with {}", finishReason);
-            if ("MAX_TOKENS".equals(finishReason)) {
-                throw new AppException(RecipeVideoExtractionErrorCode.AI_INVALID_RESPONSE);
-            }
-            throw new AppException(RecipeVideoExtractionErrorCode.AI_REFUSED);
+            throw new AppException(noAnswerCode(finishReason));
         }
         String text = candidate.content() == null || candidate.content().parts() == null ? ""
                 : candidate.content().parts().stream()
@@ -255,6 +257,13 @@ public class GeminiVideoClient {
             throw new AppException(RecipeVideoExtractionErrorCode.AI_INVALID_RESPONSE);
         }
         return text;
+    }
+
+    // RECITATION, OTHER, MAX_TOKENS and unknown reasons are not the customer's fault, so they are refundable.
+    private static RecipeVideoExtractionErrorCode noAnswerCode(String reason) {
+        return CONTENT_REFUSALS.contains(reason)
+                ? RecipeVideoExtractionErrorCode.AI_REFUSED
+                : RecipeVideoExtractionErrorCode.AI_INVALID_RESPONSE;
     }
 
     private void deleteQuietly(String fileName) {

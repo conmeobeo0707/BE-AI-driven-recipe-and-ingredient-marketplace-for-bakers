@@ -1,10 +1,9 @@
 package com.manhnv.capstonebakerai.videoextraction.service;
 
-import com.manhnv.capstonebakerai.videoextraction.dto.RecipeExtractionDiscrepancyResponse;
+import com.manhnv.capstonebakerai.videoextraction.dto.RecipeQualityResponse;
 import com.manhnv.capstonebakerai.videoextraction.dto.RecipeVideoExtractionResponse;
 import com.manhnv.capstonebakerai.videoextraction.dto.RecipeVideoExtractionJobResponse;
 
-import java.util.List;
 import java.util.UUID;
 
 public interface RecipeVideoExtractionService {
@@ -17,5 +16,5 @@ public interface RecipeVideoExtractionService {
 
     RecipeVideoExtractionResponse preview(UUID mediaId);
 
-    List<RecipeExtractionDiscrepancyResponse> discrepancies(UUID recipeId);
+    RecipeQualityResponse quality(UUID recipeId);
 }
