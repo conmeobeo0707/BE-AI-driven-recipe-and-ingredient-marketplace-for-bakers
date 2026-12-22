@@ -180,7 +180,9 @@ public class ExpenseVoucherServiceImpl implements ExpenseVoucherService {
     @Transactional
     public void createByType(UUID userId, ExpenseCategoryType type, BigDecimal amount, String reason) {
         ExpenseCategory category = categoryRepository.findFirstByType(type)
-                .orElseThrow(() -> new AppException(ExpenseCategoryErrorCode.EXPENSE_CATEGORY_NOT_FOUND));
+                .orElseThrow(() -> new AppException(ExpenseCategoryErrorCode.SYSTEM_EXPENSE_CATEGORY_MISSING,
+                        ExpenseCategoryErrorCode.SYSTEM_EXPENSE_CATEGORY_MISSING.getMessage(),
+                        Map.of("type", type)));
         voucherRepository.save(ExpenseVoucher.builder()
                 .code(generateCode())
                 .expenseCategory(category)

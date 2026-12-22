@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -43,7 +44,8 @@ public class CustomerAddressServiceImpl implements CustomerAddressService{
 
         long count = addressRepository.countByCustomerId(customer.getId());
         if (count >= MAX_ADDRESSES) {
-            throw new AppException(CustomerAddressErrorCode.ADDRESS_LIMIT_REACHED);
+            CustomerAddressErrorCode code = CustomerAddressErrorCode.ADDRESS_LIMIT_REACHED;
+            throw new AppException(code, code.getMessage(), Map.of("max", MAX_ADDRESSES));
         }
 
         boolean makeDefault = count == 0 || Boolean.TRUE.equals(request.defaultAddress());

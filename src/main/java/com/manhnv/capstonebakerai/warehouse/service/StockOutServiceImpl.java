@@ -126,7 +126,7 @@ public class StockOutServiceImpl implements StockOutService {
         List<StockOutItem> pendingItems = new ArrayList<>();
         for (StockOutItemRequest itemRequest : request.items()) {
             InventoryProduct inventoryProduct = productsById.get(itemRequest.productId());
-            if (inventoryProduct == null) throw new AppException(WarehouseErrorCode.NOT_FOUND, "Product not found");
+            if (inventoryProduct == null) throw new AppException(WarehouseErrorCode.PRODUCT_NOT_FOUND);
             InventoryUnit requestedUnit = support.unit(itemRequest.productId(), itemRequest.unitId());
             if (request.type() == StockOutType.SALE && itemRequest.lotId() != null && !useReservedLots) throw WarehouseSupport.error("SALE items use FEFO and must not specify lotId");
             if (request.type() == StockOutType.DISPOSAL && itemRequest.lotId() == null) throw new AppException(WarehouseErrorCode.DISPOSAL_LOT_REQUIRED);

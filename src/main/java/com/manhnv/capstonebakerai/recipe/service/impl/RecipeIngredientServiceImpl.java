@@ -147,7 +147,7 @@ public class RecipeIngredientServiceImpl implements RecipeIngredientService {
 
     private Recipe findEditableRecipe(UUID recipeId) {
         Recipe recipe = recipeRepository.findById(recipeId)
-                .orElseThrow(() -> new RuntimeException("Recipe not found"));
+                .orElseThrow(() -> new AppException(RecipeErrorCode.RECIPE_NOT_FOUND));
         requireNotPersonal(recipe);
         return recipe;
     }

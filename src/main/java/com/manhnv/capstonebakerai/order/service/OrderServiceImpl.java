@@ -348,7 +348,7 @@ public class OrderServiceImpl implements OrderService {
         }
         Order order = findOrThrow(orderId);
         if (order.getStatus() == OrderStatus.AWAITING_PAYMENT) {
-            throw new AppException(OrderErrorCode.ORDER_INVALID_STATUS_TRANSITION);
+            throw new AppException(OrderErrorCode.ORDER_PAYMENT_REQUIRED);
         }
         applyTransition(order, next, null);
         return enrich(orderRepository.save(order));
@@ -479,17 +479,17 @@ public class OrderServiceImpl implements OrderService {
         List<ResolvedLine> result = new ArrayList<>();
         for (OrderItemRequest line : lines) {
             ProductUnit unit = units.get(line.productUnitId());
-            if (unit == null) throw new AppException(OrderErrorCode.PRODUCT_UNIT_NOT_FOUND);
+            if (unit == null) throw lineError(OrderErrorCode.PRODUCT_UNIT_NOT_FOUND, line.productUnitId(), null);
 
             Product product = products.get(unit.getProductId());
             if (product == null || product.getStatus() != ProductStatus.ACTIVE
                     || unit.getStatus() != UnitStatus.ACTIVE || !unit.isSale()) {
-                throw new AppException(OrderErrorCode.PRODUCT_NOT_AVAILABLE);
+                throw lineError(OrderErrorCode.PRODUCT_NOT_AVAILABLE, line.productUnitId(), product);
             }
 
             Integer weight = unit.getWeightGram();
             if (weight == null || weight <= 0) {
-                throw new AppException(OrderErrorCode.PRODUCT_WEIGHT_MISSING);
+                throw lineError(OrderErrorCode.PRODUCT_WEIGHT_MISSING, line.productUnitId(), product);
             }
 
             if (preview != null) {
@@ -588,9 +588,21 @@ public class OrderServiceImpl implements OrderService {
         return order.getPaymentMethod() == PaymentMethod.COD ? order.getProductsPrice() : BigDecimal.ZERO;
     }
 
+    /** Line-level error naming the unit (and product, when it still exists) the client should fix. */
+    private static AppException lineError(OrderErrorCode code, UUID productUnitId, Product product) {
+        Map<String, Object> data = new HashMap<>();
+        data.put("productUnitId", productUnitId);
+        if (product != null) {
+            data.put("productName", product.getName());
+        }
+        return new AppException(code, code.getMessage(), data);
+    }
+
     private void applyTransition(Order order, OrderStatus next, String note) {
         if (!order.getStatus().canTransitionTo(next)) {
-            throw new AppException(OrderErrorCode.ORDER_INVALID_STATUS_TRANSITION);
+            OrderErrorCode code = OrderErrorCode.ORDER_INVALID_STATUS_TRANSITION;
+            throw new AppException(code, code.getMessage(),
+                    Map.of("currentStatus", order.getStatus(), "nextStatus", next));
         }
         OrderStatus previous = order.getStatus();
 

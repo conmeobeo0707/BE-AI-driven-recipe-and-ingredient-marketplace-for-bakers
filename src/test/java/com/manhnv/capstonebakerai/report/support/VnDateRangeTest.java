@@ -1,11 +1,14 @@
 package com.manhnv.capstonebakerai.report.support;
 
 import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.order.exception.OrderErrorCode;
 import com.manhnv.capstonebakerai.report.constant.DashboardThresholds;
+import com.manhnv.capstonebakerai.report.exception.ReportErrorCode;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -34,7 +37,16 @@ class VnDateRangeTest {
         LocalDate longest = end.minusDays(DashboardThresholds.MAX_SERIES_DAYS - 1L);
 
         assertEquals(DashboardThresholds.MAX_SERIES_DAYS, VnDateRange.ofSeries(longest, end).days().count());
-        assertThrows(AppException.class, () -> VnDateRange.ofSeries(longest.minusDays(1), end));
+        AppException tooLong = assertThrows(AppException.class, () -> VnDateRange.ofSeries(longest.minusDays(1), end));
+        assertEquals(ReportErrorCode.DATE_RANGE_TOO_LONG, tooLong.getErrorCode());
+        assertEquals(Map.of("maxDays", DashboardThresholds.MAX_SERIES_DAYS), tooLong.getData());
+    }
+
+    @Test
+    void reversedDatesStayInvalidDateRange() {
+        LocalDate day = LocalDate.of(2026, 12, 31);
+        AppException reversed = assertThrows(AppException.class, () -> VnDateRange.ofSeries(day, day.minusDays(1)));
+        assertEquals(OrderErrorCode.INVALID_DATE_RANGE, reversed.getErrorCode());
     }
 
     @Test

@@ -109,7 +109,7 @@ public class RecipeStepServiceImpl implements RecipeStepService {
     @Transactional
     public RecipeStepResponse createRecipeStep(RecipeStepRequest request) {
         Recipe recipe = recipeRepository.findById(request.getRecipeId())
-                .orElseThrow(() -> new RuntimeException("Recipe not found"));
+                .orElseThrow(() -> new AppException(RecipeErrorCode.RECIPE_NOT_FOUND));
         requireNotPersonal(recipe);
 
         List<RecipeStep> existingSteps = recipeStepRepository.findByRecipe_IdOrderByStepNumberAsc(request.getRecipeId());

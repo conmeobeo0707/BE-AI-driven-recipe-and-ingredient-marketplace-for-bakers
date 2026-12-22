@@ -91,7 +91,7 @@ public class StockInServiceImpl implements StockInService {
         stockInNote.setNote(request.note());
         for (StockInItemRequest itemRequest : request.items()) {
             InventoryProduct inventoryProduct = productsById.get(itemRequest.productId());
-            if (inventoryProduct == null) throw new AppException(WarehouseErrorCode.NOT_FOUND, "Product not found");
+            if (inventoryProduct == null) throw new AppException(WarehouseErrorCode.PRODUCT_NOT_FOUND);
             InventoryUnit inventoryUnit = support.unit(itemRequest.productId(), itemRequest.unitId());
             BigDecimal lineTotal = WarehouseSupport.money(itemRequest.quantity().multiply(itemRequest.unitPrice()));
             if (lineTotal.precision() - lineTotal.scale() > 13) throw new AppException(WarehouseErrorCode.AMOUNT_OUT_OF_RANGE);

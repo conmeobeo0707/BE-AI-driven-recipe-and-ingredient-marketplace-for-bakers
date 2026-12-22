@@ -69,6 +69,7 @@ public enum WarehouseErrorCode implements ErrorCode {
     SUPPLIER_PAYMENT_NOTE_INVALID("Completed stock-in notes do not belong to this supplier", HttpStatus.NOT_FOUND),
     SUPPLIER_PAYMENT_NOT_FOUND("Supplier payment not found", HttpStatus.NOT_FOUND),
     SUPPLIER_NOT_FOUND("Supplier not found", HttpStatus.NOT_FOUND),
+    PRODUCT_NOT_FOUND("Product not found", HttpStatus.NOT_FOUND),
     COMBO_NOT_STOCKABLE("Inventory movements are not supported for combo products", HttpStatus.BAD_REQUEST),
     INVALID_DATE_RANGE("Invalid date range", HttpStatus.BAD_REQUEST),
     PRODUCT_UNIT_CONVERSION_INVALID("Unit conversion factor is invalid", HttpStatus.BAD_REQUEST),

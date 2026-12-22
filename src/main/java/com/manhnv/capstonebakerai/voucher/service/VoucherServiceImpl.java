@@ -277,7 +277,8 @@ public class VoucherServiceImpl implements VoucherService {
             throw new AppException(VoucherErrorCode.VOUCHER_OUT_OF_STOCK);
         }
         if (base.compareTo(v.getMinOrderValue()) < 0) {
-            throw new AppException(VoucherErrorCode.VOUCHER_MIN_ORDER_NOT_MET);
+            VoucherErrorCode code = VoucherErrorCode.VOUCHER_MIN_ORDER_NOT_MET;
+            throw new AppException(code, code.getMessage(), Map.of("minOrderValue", v.getMinOrderValue()));
         }
     }
 

@@ -320,6 +320,16 @@ public class RequestQuoteServiceImpl implements RequestQuoteService {
         }
     }
 
+    /** Line-level error naming the unit (and product, when it still exists) the client should fix. */
+    private static AppException lineError(RequestQuoteErrorCode code, UUID productUnitId, Product product) {
+        Map<String, Object> data = new HashMap<>();
+        data.put("productUnitId", productUnitId);
+        if (product != null) {
+            data.put("productName", product.getName());
+        }
+        return new AppException(code, code.getMessage(), data);
+    }
+
     private void applyItems(RequestQuote q, List<RequestQuoteItemRequest> items) {
         List<UUID> unitIds = items.stream().map(RequestQuoteItemRequest::productUnitId).toList();
         if (unitIds.size() != new HashSet<>(unitIds).size()) {
@@ -330,11 +340,11 @@ public class RequestQuoteServiceImpl implements RequestQuoteService {
 
         for (RequestQuoteItemRequest item : items) {
             ProductUnit unit = units.get(item.productUnitId());
-            if (unit == null) throw new AppException(RequestQuoteErrorCode.PRODUCT_UNIT_NOT_FOUND);
+            if (unit == null) throw lineError(RequestQuoteErrorCode.PRODUCT_UNIT_NOT_FOUND, item.productUnitId(), null);
             Product product = products.get(unit.getProductId());
             if (product == null || product.getStatus() == ProductStatus.DISCONTINUE
                     || unit.getStatus() != UnitStatus.ACTIVE || !unit.isSale()) {
-                throw new AppException(RequestQuoteErrorCode.PRODUCT_NOT_AVAILABLE);
+                throw lineError(RequestQuoteErrorCode.PRODUCT_NOT_AVAILABLE, item.productUnitId(), product);
             }
             q.addDetail(RequestQuoteDetail.builder()
                     .productUnitId(item.productUnitId())

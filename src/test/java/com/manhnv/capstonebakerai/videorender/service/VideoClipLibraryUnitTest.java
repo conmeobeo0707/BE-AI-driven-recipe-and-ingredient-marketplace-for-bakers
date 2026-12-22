@@ -14,6 +14,8 @@ import com.manhnv.capstonebakerai.videorender.composer.DishLook;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.videorender.exception.VideoRenderErrorCode;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -476,16 +478,16 @@ class VideoClipLibraryUnitTest {
     void regenerateClip_alreadyGenerating_shouldThrowConflict() {
         VideoActionClip bad = doneClip();
         when(repository.claimForRegeneration(eq(bad.getId()), any())).thenReturn(0);
-        assertThatThrownBy(() -> library.regenerate(bad.getId(), null)).isInstanceOf(ResponseStatusException.class)
-                .satisfies(e -> assertThat(((ResponseStatusException) e).getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+        assertThatThrownBy(() -> library.regenerate(bad.getId(), null)).isInstanceOf(AppException.class)
+                .extracting("errorCode").isEqualTo(VideoRenderErrorCode.VIDEO_CLIP_IN_PROGRESS);
         verify(shotstack, never()).generate(any(), anyString());
     }
 
     // UTCID04
     @Test
     void regenerateClip_unknownClip_shouldThrowNotFound() {
-        assertThatThrownBy(() -> library.regenerate(UUID.randomUUID(), null)).isInstanceOf(ResponseStatusException.class)
-                .satisfies(e -> assertThat(((ResponseStatusException) e).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
+        assertThatThrownBy(() -> library.regenerate(UUID.randomUUID(), null)).isInstanceOf(AppException.class)
+                .extracting("errorCode").isEqualTo(VideoRenderErrorCode.VIDEO_CLIP_NOT_FOUND);
     }
 
     // UTCID01
