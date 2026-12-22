@@ -57,7 +57,7 @@ public class ProductServiceImpl implements ProductService {
     public ProductResponse create(ProductUpsertRequest request) {
         validateProductRequest(request);
         if (request.units() == null || request.units().isEmpty())
-            throw invalid("At least one product unit is required when creating a product");
+            throw new AppException(ProductErrorCode.PRODUCT_UNIT_REQUIRED);
         if (request.units().stream().anyMatch(unit -> unit != null && unit.unitId() != null))
             throw invalid("Unit IDs must not be provided when creating a product");
         if (products.existsBySkuIgnoreCase(request.sku().trim()))
@@ -89,7 +89,7 @@ public class ProductServiceImpl implements ProductService {
         apply(product, request, false);
         Product updatedProduct = products.save(product);
         if (request.units() != null) {
-            if (request.units().isEmpty()) throw invalid("The unit list cannot be empty");
+            if (request.units().isEmpty()) throw new AppException(ProductErrorCode.PRODUCT_UNIT_REQUIRED);
             synchronizeUnits(productId, request.units());
         }
         applyComboItems(updatedProduct, request.comboItems(), creatingCombo);
@@ -105,12 +105,12 @@ public class ProductServiceImpl implements ProductService {
         boolean replacingImage = !url.equals(previousUrl);
         if (media == null) {
             if (replacingImage && storageService.publicObjectKey(url).filter(key -> key.startsWith("media/images/")).isPresent()) {
-                throw invalid("Product image no longer exists. Upload it again.");
+                throw new AppException(ProductErrorCode.PRODUCT_IMAGE_UNAVAILABLE);
             }
             return;
         }
         if (media.getType() != MediaType.IMAGE || media.getStatus() == MediaStatus.DELETING) {
-            if (replacingImage) throw invalid("Product image is unavailable. Upload it again.");
+            if (replacingImage) throw new AppException(ProductErrorCode.PRODUCT_IMAGE_UNAVAILABLE);
             return;
         }
         if (media.getStatus() == MediaStatus.TEMP) {
@@ -127,9 +127,9 @@ public class ProductServiceImpl implements ProductService {
         if (pageable == null || pageable.isUnpaged() || pageable.getPageNumber() < 0
                 || pageable.getPageSize() < 1 || pageable.getPageSize() > 100)
             throw invalid("Page must be non-negative and page size cannot exceed 100");
-        if (brand != null && brand.length() > 255) throw invalid("Brand filter cannot exceed 255 characters");
-        if (name != null && name.length() > 255) throw invalid("Product name search cannot exceed 255 characters");
-        if (keyword != null && keyword.length() > 255) throw invalid("Product search cannot exceed 255 characters");
+        if (brand != null && brand.length() > 255) throw error(ProductErrorCode.KEYWORD_TOO_LONG, Map.of("field", "brand", "maxLength", 255));
+        if (name != null && name.length() > 255) throw error(ProductErrorCode.KEYWORD_TOO_LONG, Map.of("field", "name", "maxLength", 255));
+        if (keyword != null && keyword.length() > 255) throw error(ProductErrorCode.KEYWORD_TOO_LONG, Map.of("field", "keyword", "maxLength", 255));
         Set<String> sortableFields = Set.of("productId", "sku", "name", "brand", "status", "createdAt", "updatedAt", "stockQuantity");
         for (Sort.Order order : pageable.getSort()) {
             if (!sortableFields.contains(order.getProperty())) throw invalid("Unsupported product sort field");
@@ -172,7 +172,7 @@ public class ProductServiceImpl implements ProductService {
 
     private void synchronizeUnits(UUID productId, List<ProductUnitRequest> requests) {
         getEntity(productId);
-        if (requests == null || requests.isEmpty()) throw invalid("At least one product unit is required");
+        if (requests == null || requests.isEmpty()) throw new AppException(ProductErrorCode.PRODUCT_UNIT_REQUIRED);
         List<ProductUnit> existingUnits = units.findByProductId(productId);
         Set<UUID> seen = new HashSet<>();
         Set<String> requestedNames = new HashSet<>();
@@ -180,21 +180,21 @@ public class ProductServiceImpl implements ProductService {
         for (ProductUnitRequest request : requests) {
             validateUnit(request);
             if (request.unitId() != null) {
-                if (!seen.add(request.unitId())) throw invalid("Duplicate unit id");
+                if (!seen.add(request.unitId())) throw new AppException(ProductErrorCode.PRODUCT_UNIT_DUPLICATE);
                 if (units.findByUnitIdAndProductId(request.unitId(), productId).isEmpty())
-                    throw new AppException(ProductErrorCode.NOT_FOUND, "Unit was not found for this product");
+                    throw new AppException(ProductErrorCode.PRODUCT_UNIT_NOT_FOUND);
             }
             boolean active = request.status() == null || request.status() == UnitStatus.ACTIVE;
             if (!requestedNames.add(request.unitName().trim().toLowerCase(Locale.ROOT)))
-                throw invalid("Unit names must be unique within a product");
+                throw error(ProductErrorCode.PRODUCT_UNIT_NAME_DUPLICATE, Map.of("unitName", request.unitName().trim()));
             if (active) {
                 if (Boolean.TRUE.equals(request.base())) activeBaseCount++;
             }
             if (active && Boolean.TRUE.equals(request.base())
                     && request.conversionFactor().compareTo(BigDecimal.ONE) != 0)
-                throw invalid("Base unit conversion_factor must be 1");
+                throw new AppException(ProductErrorCode.PRODUCT_BASE_UNIT_FACTOR_INVALID);
         }
-        if (activeBaseCount != 1) throw invalid("Exactly one active unit must be the base unit");
+        if (activeBaseCount != 1) throw new AppException(ProductErrorCode.PRODUCT_BASE_UNIT_INVALID);
 
         Map<UUID, ProductUnit> existingById = new HashMap<>();
         existingUnits.forEach(unit -> existingById.put(unit.getUnitId(), unit));
@@ -233,7 +233,7 @@ public class ProductServiceImpl implements ProductService {
     @Override @Transactional(readOnly = true)
     public List<UnitPriceHistoryResponse> getUnitPriceHistory(UUID productId, UUID unitId) {
         if (units.findByUnitIdAndProductId(unitId, productId).isEmpty())
-            throw new AppException(ProductErrorCode.NOT_FOUND, "Unit was not found for this product");
+            throw new AppException(ProductErrorCode.PRODUCT_UNIT_NOT_FOUND);
         return priceHistory.findByUnitIdOrderByCreatedAtDesc(unitId).stream()
                 .map(priceHistoryEntry -> new UnitPriceHistoryResponse(priceHistoryEntry.getUnitHistoryId(), priceHistoryEntry.getUnitId(), priceHistoryEntry.getUpdatedBy(),
                         priceHistoryEntry.getSellingPrice(), priceHistoryEntry.getCreatedAt())).toList();
@@ -255,7 +255,7 @@ public class ProductServiceImpl implements ProductService {
             if (unit.getStatus() != UnitStatus.ACTIVE) continue;
             BigDecimal weight = baseWeight.multiply(unit.getConversionFactor()).setScale(0, java.math.RoundingMode.HALF_UP);
             if (weight.signum() <= 0 || weight.compareTo(BigDecimal.valueOf(1_000_000)) > 0) {
-                throw invalid("Combo unit weight must be between 1 and 1000000 grams");
+                throw new AppException(ProductErrorCode.COMBO_WEIGHT_OUT_OF_RANGE);
             }
             unit.setWeightGram(weight.intValueExact());
         }
@@ -265,15 +265,15 @@ public class ProductServiceImpl implements ProductService {
         Product product = getEntity(id);
         if (!product.isCombo()) {
             ProductUnit base = units.findByProductIdAndBaseTrueAndStatus(id, UnitStatus.ACTIVE)
-                    .orElseThrow(() -> invalid("Component requires an active base unit"));
+                    .orElseThrow(() -> error(ProductErrorCode.COMBO_ITEM_NO_BASE_UNIT, productData(product)));
             if (base.getWeightGram() == null || base.getWeightGram() <= 0) {
-                throw invalid("Component base unit requires a positive weight");
+                throw error(ProductErrorCode.COMBO_ITEM_NO_WEIGHT, productData(product));
             }
             return BigDecimal.valueOf(base.getWeightGram());
         }
-        if (!path.add(id)) throw invalid("Combo composition contains a cycle");
+        if (!path.add(id)) throw new AppException(ProductErrorCode.COMBO_CYCLE);
         List<ChildProduct> parts = children.findByParentProductId(id);
-        if (parts.isEmpty()) throw invalid("Combo requires components");
+        if (parts.isEmpty()) throw new AppException(ProductErrorCode.COMBO_EMPTY);
         BigDecimal total = BigDecimal.ZERO;
         for (ChildProduct part : parts) {
             total = total.add(comboBaseWeight(part.getChildrenProductId(), path).multiply(part.getQuantity()));
@@ -288,18 +288,18 @@ public class ProductServiceImpl implements ProductService {
 
     private void replaceComboItems(Product parent, List<ComboItemRequest> items) {
         UUID productId = parent.getProductId();
-        if (!parent.isCombo()) throw invalid("Product must have is_combo=true before adding combo items");
-        if (items == null || items.isEmpty()) throw invalid("A combo must contain at least one product");
+        if (!parent.isCombo()) throw new AppException(ProductErrorCode.PRODUCT_NOT_COMBO);
+        if (items == null || items.isEmpty()) throw new AppException(ProductErrorCode.COMBO_EMPTY);
         Set<UUID> unique = new HashSet<>();
         for (ComboItemRequest item : items) {
             if (item == null || item.productId() == null || item.quantity() == null || item.quantity().signum() <= 0
                     || !fits(item.quantity(), 10, 2))
                 throw invalid("Each combo item needs a product and a positive quantity");
-            if (item.productId().equals(productId)) throw invalid("A combo cannot contain itself");
-            if (!unique.add(item.productId())) throw invalid("A product can only appear once in a combo");
+            if (item.productId().equals(productId)) throw new AppException(ProductErrorCode.COMBO_CYCLE);
+            if (!unique.add(item.productId())) throw new AppException(ProductErrorCode.COMBO_ITEM_DUPLICATE);
             getEntity(item.productId());
             if (canReach(item.productId(), productId, new HashSet<>()))
-                throw invalid("Combo composition cannot contain a cycle");
+                throw new AppException(ProductErrorCode.COMBO_CYCLE);
         }
         children.deleteByParentProductId(productId);
         for (ComboItemRequest item : items) {
@@ -315,7 +315,7 @@ public class ProductServiceImpl implements ProductService {
     @Transactional(readOnly = true)
     public List<ComboItemRequest> getComboItems(UUID productId) {
         Product product = getEntity(productId);
-        if (!product.isCombo()) throw invalid("Product is not a combo");
+        if (!product.isCombo()) throw new AppException(ProductErrorCode.PRODUCT_NOT_COMBO);
         return children.findByParentProductId(productId).stream()
                 .map(childProduct -> new ComboItemRequest(childProduct.getChildrenProductId(), childProduct.getQuantity()))
                 .toList();
@@ -324,7 +324,7 @@ public class ProductServiceImpl implements ProductService {
     @Override @Transactional(readOnly = true)
     public BigDecimal calculateComboStock(UUID productId) {
         Product product = getEntity(productId);
-        if (!product.isCombo()) throw invalid("Product is not a combo");
+        if (!product.isCombo()) throw new AppException(ProductErrorCode.PRODUCT_NOT_COMBO);
         BigDecimal quantity = saleableQuantity(product, LocalDateTime.now());
         ProductStatus status = effectiveStatus(product, quantity, unitsForAvailability(product, quantity));
         return status == ProductStatus.ACTIVE ? quantity : BigDecimal.ZERO;
@@ -333,8 +333,12 @@ public class ProductServiceImpl implements ProductService {
     @Override @Transactional(readOnly = true)
     public Map<UUID, BigDecimal> getSaleRequirements(UUID productId) {
         Map<UUID, BigDecimal> requirements = new HashMap<>();
-        if (!collectRequirements(getEntity(productId), BigDecimal.ONE, new HashSet<>(), requirements, true)) {
-            throw new AppException(ProductErrorCode.CONFLICT, "Product or combo component is discontinued or incomplete");
+        Optional<Product> unavailable = collectRequirements(getEntity(productId), BigDecimal.ONE, new HashSet<>(), requirements, true);
+        if (unavailable.isPresent()) {
+            Product failedProduct = unavailable.get();
+            ProductErrorCode code = failedProduct.getStatus() == ProductStatus.DISCONTINUE
+                    ? ProductErrorCode.PRODUCT_DISCONTINUED : ProductErrorCode.COMBO_REQUIREMENTS_INCOMPLETE;
+            throw error(code, productData(failedProduct));
         }
         return Map.copyOf(requirements);
     }
@@ -345,29 +349,31 @@ public class ProductServiceImpl implements ProductService {
         Set<UUID> requestedIds = new HashSet<>(productIds);
         List<Product> locked = lockProductsAndParentCombos(productIds).stream()
                 .filter(product -> requestedIds.contains(product.getProductId())).toList();
-        if (locked.size() != requestedIds.size()) throw new AppException(ProductErrorCode.NOT_FOUND, "One or more products were not found");
-        return locked.stream().map(product -> new InventoryProduct(product.getProductId(), nz(product.getStockQuantity()), product.isCombo(), product.getStatus())).toList();
+        if (locked.size() != requestedIds.size()) throw new AppException(ProductErrorCode.PRODUCT_NOT_FOUND);
+        return locked.stream().map(product -> new InventoryProduct(product.getProductId(), nz(product.getStockQuantity()), product.isCombo(), product.getStatus(), product.getName())).toList();
     }
 
     @Override @Transactional(readOnly = true)
     public InventoryProduct getInventoryProduct(UUID productId) {
         Product product = getEntity(productId);
-        return new InventoryProduct(product.getProductId(), nz(product.getStockQuantity()), product.isCombo(), product.getStatus());
+        return new InventoryProduct(product.getProductId(), nz(product.getStockQuantity()), product.isCombo(), product.getStatus(), product.getName());
     }
 
     @Override @Transactional(readOnly = true)
     public InventoryUnit getActiveInventoryUnit(UUID productId, UUID unitId) {
-        ProductUnit unit=units.findByUnitIdAndProductId(unitId,productId)
-                .filter(productUnit -> productUnit.getStatus() == UnitStatus.ACTIVE)
-                .orElseThrow(() -> new AppException(ProductErrorCode.NOT_FOUND,"Active unit was not found for this product"));
-        return new InventoryUnit(unit.getUnitId(),unit.getProductId(),unit.getConversionFactor(),unit.isBase());
+        ProductUnit unit = units.findByUnitIdAndProductId(unitId, productId)
+                .orElseThrow(() -> inventoryUnitError(ProductErrorCode.PRODUCT_UNIT_NOT_FOUND, productId, unitId));
+        if (unit.getStatus() != UnitStatus.ACTIVE) {
+            throw inventoryUnitError(ProductErrorCode.PRODUCT_UNIT_INACTIVE, productId, unitId);
+        }
+        return new InventoryUnit(unit.getUnitId(),unit.getProductId(),unit.getConversionFactor(),unit.isBase(),unit.getUnitName());
     }
 
     @Override @Transactional(readOnly = true)
     public InventoryUnit getActiveBaseInventoryUnit(UUID productId) {
         ProductUnit unit=units.findByProductIdAndBaseTrueAndStatus(productId,UnitStatus.ACTIVE)
-                .orElseThrow(() -> new AppException(ProductErrorCode.NOT_FOUND,"Product has no active base unit"));
-        return new InventoryUnit(unit.getUnitId(),unit.getProductId(),unit.getConversionFactor(),unit.isBase());
+                .orElseThrow(() -> error(ProductErrorCode.PRODUCT_BASE_UNIT_MISSING, Map.of("productId", productId)));
+        return new InventoryUnit(unit.getUnitId(),unit.getProductId(),unit.getConversionFactor(),unit.isBase(),unit.getUnitName());
     }
 
     @Override
@@ -379,13 +385,13 @@ public class ProductServiceImpl implements ProductService {
         lockedProducts.forEach(product -> productsById.put(product.getProductId(), product));
         for (UUID productId : productIds) {
             Product product = productsById.get(productId);
-            if (product == null) throw new AppException(ProductErrorCode.NOT_FOUND, "One or more products were not found");
+            if (product == null) throw new AppException(ProductErrorCode.PRODUCT_NOT_FOUND);
             BigDecimal delta = stockDeltas.get(productId);
             if(product.isCombo())throw invalid("Inventory cannot be adjusted directly for combo products");
             if(delta==null)continue;
             BigDecimal updated=nz(product.getStockQuantity()).add(delta);
-            if(updated.signum()<0)throw invalid("Inventory adjustment would make stock negative for product: "+productId);
-            if(!fits(updated,10,2))throw invalid("Inventory quantity exceeds the database precision limit");
+            if(updated.signum()<0)throw error(ProductErrorCode.STOCK_DATA_INCONSISTENT, Map.of("productId", productId));
+            if(!fits(updated,10,2))throw error(ProductErrorCode.STOCK_QUANTITY_OUT_OF_RANGE, Map.of("productId", productId));
             product.setStockQuantity(updated);
         }
     }
@@ -452,7 +458,7 @@ public class ProductServiceImpl implements ProductService {
         if (!product.isCombo()) return componentQuantity.apply(product);
 
         Map<UUID, BigDecimal> requirements = new HashMap<>();
-        if (!collectRequirements(product, BigDecimal.ONE, new HashSet<>(), requirements, saleable)) {
+        if (collectRequirements(product, BigDecimal.ONE, new HashSet<>(), requirements, saleable).isPresent()) {
             return BigDecimal.ZERO;
         }
         return requirements.entrySet().stream()
@@ -462,26 +468,26 @@ public class ProductServiceImpl implements ProductService {
                 .orElse(BigDecimal.ZERO);
     }
 
-    private boolean collectRequirements(Product product, BigDecimal quantity, Set<UUID> path,
-                                        Map<UUID, BigDecimal> requirements, boolean saleable) {
-        if (saleable && product.getStatus() == ProductStatus.DISCONTINUE) return false;
+    // Returns the first product preventing a complete set of requirements, or empty on success.
+    private Optional<Product> collectRequirements(Product product, BigDecimal quantity, Set<UUID> path,
+                                                  Map<UUID, BigDecimal> requirements, boolean saleable) {
+        if (saleable && product.getStatus() == ProductStatus.DISCONTINUE) return Optional.of(product);
         UUID productId = product.getProductId();
         if (!product.isCombo()) {
             requirements.merge(productId, quantity, BigDecimal::add);
-            return true;
+            return Optional.empty();
         }
 
-        if (!path.add(productId)) throw invalid("Combo composition contains a cycle");
+        if (!path.add(productId)) throw new AppException(ProductErrorCode.COMBO_CYCLE);
         List<ChildProduct> parts = children.findByParentProductId(productId);
-        if (parts.isEmpty()) return false;
+        if (parts.isEmpty()) return Optional.of(product);
         for (ChildProduct part : parts) {
-            if (!collectRequirements(getEntity(part.getChildrenProductId()), quantity.multiply(part.getQuantity()),
-                    path, requirements, saleable)) {
-                return false;
-            }
+            Optional<Product> unavailable = collectRequirements(getEntity(part.getChildrenProductId()),
+                    quantity.multiply(part.getQuantity()), path, requirements, saleable);
+            if (unavailable.isPresent()) return unavailable;
         }
         path.remove(productId);
-        return true;
+        return Optional.empty();
     }
 
     private boolean canReach(UUID from, UUID target, Set<UUID> visited) {
@@ -532,7 +538,7 @@ public class ProductServiceImpl implements ProductService {
     }
 
     private Product getEntity(UUID id) {
-        return products.findById(id).orElseThrow(() -> new AppException(ProductErrorCode.NOT_FOUND));
+        return products.findById(id).orElseThrow(() -> new AppException(ProductErrorCode.PRODUCT_NOT_FOUND));
     }
     private Product lockEntity(UUID id) {
         return lockEntity(id, null);
@@ -542,7 +548,7 @@ public class ProductServiceImpl implements ProductService {
         Set<UUID> ids = componentIds(components);
         ids.add(id);
         return lockProductsAndParentCombos(ids).stream().filter(product -> id.equals(product.getProductId())).findFirst()
-                .orElseThrow(() -> new AppException(ProductErrorCode.NOT_FOUND));
+                .orElseThrow(() -> new AppException(ProductErrorCode.PRODUCT_NOT_FOUND));
     }
 
     private Set<UUID> componentIds(List<ComboItemRequest> components) {
@@ -556,7 +562,7 @@ public class ProductServiceImpl implements ProductService {
     }
 
     private void validateCategory(UUID id) {
-        if (id != null && !categories.existsById(id)) throw new AppException(ProductErrorCode.NOT_FOUND, "Category was not found");
+        if (id != null && !categories.existsById(id)) throw new AppException(ProductErrorCode.PRODUCT_CATEGORY_NOT_FOUND);
     }
     private void apply(Product product, ProductUpsertRequest request, boolean creating) {
         boolean clearingCombo = product.isCombo() && Boolean.FALSE.equals(request.combo());
@@ -570,7 +576,7 @@ public class ProductServiceImpl implements ProductService {
         if (request.combo() != null) product.setCombo(request.combo()); else if (creating) product.setCombo(false);
         ExpiryDiscountConfig expiry = request.expiryDiscount();
         if (expiry != null && expiry.enabled() && product.isCombo()) {
-            throw invalid("Expiry discounts require a product with its own stock lots");
+            throw new AppException(ProductErrorCode.COMBO_EXPIRY_DISCOUNT_NOT_SUPPORTED);
         }
         if (expiry != null || product.isCombo()) {
             product.setExpiryDiscountWithinDays(expiry != null && expiry.enabled() ? expiry.withinDays() : null);
@@ -608,13 +614,13 @@ public class ProductServiceImpl implements ProductService {
         if (request.minStock() != null && request.minStock().signum() < 0) throw invalid("minStock cannot be negative");
         if (request.maxStock() != null && request.maxStock().signum() < 0) throw invalid("maxStock cannot be negative");
         if (request.minStock() != null && request.maxStock() != null && request.maxStock().compareTo(request.minStock()) < 0)
-            throw invalid("maxStock cannot be lower than minStock");
+            throw new AppException(ProductErrorCode.PRODUCT_STOCK_LIMIT_INVALID);
         ExpiryDiscountConfig expiry = request.expiryDiscount();
         if (expiry != null && expiry.enabled()
                 && (expiry.withinDays() == null || expiry.withinDays() < 0 || expiry.withinDays() > 3650
                 || expiry.percent() == null || expiry.percent().signum() <= 0
                 || expiry.percent().compareTo(new BigDecimal("100")) >= 0 || !fits(expiry.percent(), 5, 2))) {
-            throw invalid("Expiry discount requires 0 to 3650 days and a percentage greater than 0 and less than 100");
+            throw new AppException(ProductErrorCode.PRODUCT_EXPIRY_DISCOUNT_INVALID);
         }
         if (request.wholesaleDiscountTiers() != null) {
             validateWholesaleDiscountTiers(request.wholesaleDiscountTiers());
@@ -626,15 +632,15 @@ public class ProductServiceImpl implements ProductService {
         for (WholesaleDiscountTier tier : tiers) {
             if (tier == null || tier.minBaseQuantity() == null || tier.minBaseQuantity().signum() <= 0
                     || !fits(tier.minBaseQuantity(), 10, 2)) {
-                throw invalid("Ngưỡng giảm giá đặt sỉ phải từ 0,01 đến 99.999.999,99 và có tối đa 2 chữ số thập phân.");
+                throw new AppException(ProductErrorCode.WHOLESALE_TIER_QUANTITY_INVALID);
             }
             if (!thresholds.add(tier.minBaseQuantity())) {
-                throw invalid("Ngưỡng số lượng của các bậc giảm giá đặt sỉ không được trùng nhau.");
+                throw new AppException(ProductErrorCode.WHOLESALE_TIER_DUPLICATE);
             }
             if (tier.discountPercent() == null || tier.discountPercent().signum() <= 0
                     || tier.discountPercent().compareTo(BigDecimal.valueOf(100)) >= 0
                     || !fits(tier.discountPercent(), 5, 2)) {
-                throw invalid("Mức giảm giá đặt sỉ phải từ 0,01% đến 99,99% và có tối đa 2 chữ số thập phân.");
+                throw new AppException(ProductErrorCode.WHOLESALE_TIER_DISCOUNT_INVALID);
             }
         }
     }
@@ -646,8 +652,27 @@ public class ProductServiceImpl implements ProductService {
             throw invalid("Unit name, positive conversion factor, and non-negative selling price are required");
         boolean sale = unitRequest.sale() == null || unitRequest.sale();
         if (sale && (unitRequest.weightGram() == null || unitRequest.weightGram() <= 0))
-            throw invalid("weightGram is required and must be positive when the unit is for sale");
+            throw error(ProductErrorCode.PRODUCT_UNIT_WEIGHT_REQUIRED, Map.of("unitName", unitRequest.unitName().trim()));
     }
+    private AppException inventoryUnitError(ProductErrorCode code, UUID productId, UUID unitId) {
+        Map<String, Object> data = new HashMap<>();
+        data.put("productId", productId);
+        data.put("unitId", unitId);
+        products.findById(productId).map(Product::getName).ifPresent(name -> data.put("productName", name));
+        return error(code, data);
+    }
+
+    private Map<String, Object> productData(Product product) {
+        Map<String, Object> data = new HashMap<>();
+        data.put("productId", product.getProductId());
+        if (product.getName() != null) data.put("productName", product.getName());
+        return data;
+    }
+
+    private AppException error(ProductErrorCode code, Map<String, Object> data) {
+        return new AppException(code, code.getMessage(), data);
+    }
+
     private AppException invalid(String message) { return new AppException(ProductErrorCode.INVALID_REQUEST, message); }
     private BigDecimal nz(BigDecimal value) { return value == null ? BigDecimal.ZERO : value; }
     private boolean fits(BigDecimal value, int precision, int scale) {

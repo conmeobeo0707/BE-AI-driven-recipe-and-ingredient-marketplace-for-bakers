@@ -1,6 +1,5 @@
 package com.manhnv.capstonebakerai.warehouse.service;
 
-import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.warehouse.entity.StockLot;
 import com.manhnv.capstonebakerai.warehouse.entity.StocktakeItem;
 import com.manhnv.capstonebakerai.warehouse.enums.LotStatus;
@@ -22,7 +21,7 @@ final class StocktakeSurplus {
         if (lot == null || !count.getProductId().equals(lot.getProductId())
                 || (lot.getStatus() != LotStatus.STORAGE && lot.getStatus() != LotStatus.EXPIRED)
                 || lot.getCurrentQuantity().compareTo(count.getSystemQuantity()) != 0) {
-            throw new AppException(WarehouseErrorCode.CONFLICT, "Lot changed during stocktake");
+            throw WarehouseSupport.error(WarehouseErrorCode.STOCKTAKE_LOT_CHANGED, WarehouseSupport.lotData(count.getLotId(), lot));
         }
 
         BigDecimal difference = count.getDiffQuantity();

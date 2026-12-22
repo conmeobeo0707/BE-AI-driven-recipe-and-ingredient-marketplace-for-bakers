@@ -9,6 +9,7 @@ import com.manhnv.capstonebakerai.warehouse.dto.StocktakeCountRequest;
 import com.manhnv.capstonebakerai.warehouse.entity.*;
 import com.manhnv.capstonebakerai.warehouse.enums.*;
 import com.manhnv.capstonebakerai.warehouse.repository.*;
+import com.manhnv.capstonebakerai.warehouse.exception.WarehouseErrorCode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -124,11 +125,28 @@ class StocktakeDisposalTest {
         var request = new StocktakeCountRequest(hasSurplus ? List.of(shortage, surplus) : List.of(shortage));
 
         authenticate(UUID.randomUUID(), "STAFF");
-        assertThrows(AppException.class, () -> stocktakeService.count(stocktakeId, request));
+        assertEquals(WarehouseErrorCode.WAREHOUSE_NOTE_NOT_ASSIGNED,
+                assertThrows(AppException.class, () -> stocktakeService.count(stocktakeId, request)).getErrorCode());
         authenticate(staffId, "STAFF");
+        assertEquals(WarehouseErrorCode.STOCKTAKE_COUNT_INCOMPLETE,
+                assertThrows(AppException.class, () -> stocktakeService.complete(stocktakeId, null)).getErrorCode());
+
+        lot.setLotCode("LOT-01");
+        lot.setCurrentQuantity(initial.add(BigDecimal.ONE));
+        var changed = assertThrows(AppException.class, () -> stocktakeService.complete(stocktakeId, request));
+        assertEquals(WarehouseErrorCode.STOCKTAKE_LOT_CHANGED, changed.getErrorCode());
+        assertEquals(Map.of("lotId", lotId, "lotCode", "LOT-01"), changed.getData());
+        lot.setCurrentQuantity(initial);
+
+        var missingDamageReason = new StocktakeCountRequest(List.of(new StocktakeCountRequest.CountedProduct(productId,
+                List.of(new StocktakeCountRequest.CountedLot(countId, actual, "Missing", null, BigDecimal.ONE, null)))));
+        assertEquals(WarehouseErrorCode.STOCKTAKE_DAMAGE_REASON_REQUIRED,
+                assertThrows(AppException.class, () -> stocktakeService.complete(stocktakeId, missingDamageReason)).getErrorCode());
+
         var withoutReason = new StocktakeCountRequest(List.of(new StocktakeCountRequest.CountedProduct(productId,
                 List.of(new StocktakeCountRequest.CountedLot(countId, actual, null, null)))));
-        assertThrows(AppException.class, () -> stocktakeService.complete(stocktakeId, withoutReason));
+        assertEquals(WarehouseErrorCode.STOCKTAKE_DIFF_REASON_REQUIRED,
+                assertThrows(AppException.class, () -> stocktakeService.complete(stocktakeId, withoutReason)).getErrorCode());
         assertEquals(StocktakeStatus.ASSIGNED, stocktake.getStatus());
 
         stocktakeService.count(stocktakeId, request);
@@ -142,7 +160,8 @@ class StocktakeDisposalTest {
         verifyNoInteractions(transactions);
         assertEquals(initial, lot.getCurrentQuantity());
 
-        assertThrows(AppException.class, () -> stockOutService.createStocktakeDisposal(stocktakeId));
+        assertEquals(WarehouseErrorCode.STOCKTAKE_INVALID_STATUS,
+                assertThrows(AppException.class, () -> stockOutService.createStocktakeDisposal(stocktakeId)).getErrorCode());
         BigDecimal beforeDisposal;
         if (hasSurplus) {
             authenticate(managerId, "MANAGER");
@@ -186,11 +205,14 @@ class StocktakeDisposalTest {
         assertEquals(NoteStatus.PENDING, disposal.getStatus());
         assertEquals(staffId, disposal.getCreatedBy());
         assertEquals(disposalQuantity, stockOutItems.findByNoteIdOrderByItemId(noteId).getFirst().getQuantity());
-        assertThrows(AppException.class, () -> stockOutService.createStocktakeDisposal(stocktakeId));
-        assertThrows(AppException.class, () -> stockOutService.complete(noteId));
+        assertEquals(WarehouseErrorCode.STOCKTAKE_DISPOSAL_PENDING,
+                assertThrows(AppException.class, () -> stockOutService.createStocktakeDisposal(stocktakeId)).getErrorCode());
+        assertEquals(WarehouseErrorCode.STOCK_OUT_NOT_APPROVED,
+                assertThrows(AppException.class, () -> stockOutService.complete(noteId)).getErrorCode());
         assertEquals(beforeDisposal, lot.getCurrentQuantity());
 
-        assertThrows(AppException.class, () -> stockOutService.startDisposal(noteId));
+        assertEquals(WarehouseErrorCode.STOCK_OUT_NOT_APPROVED,
+                assertThrows(AppException.class, () -> stockOutService.startDisposal(noteId)).getErrorCode());
         assertThrows(AppException.class, () -> stockOutService.approveDisposal(noteId));
 
         authenticate(managerId, "MANAGER");
@@ -199,20 +221,27 @@ class StocktakeDisposalTest {
         assertEquals(StocktakeStatus.PENDING_DISPOSAL, stocktake.getStatus());
         assertNotNull(disposal.getApprovedAt());
         assertThrows(AppException.class, () -> stockOutService.complete(noteId));
-        assertThrows(AppException.class, () -> stockOutService.cancel(noteId, "Rejected"));
+        assertEquals(WarehouseErrorCode.STOCK_OUT_ALREADY_APPROVED,
+                assertThrows(AppException.class, () -> stockOutService.cancel(noteId, "Rejected")).getErrorCode());
+        assertEquals(WarehouseErrorCode.STOCK_OUT_ALREADY_APPROVED,
+                assertThrows(AppException.class, () -> stockOutService.approveDisposal(noteId)).getErrorCode());
         assertEquals(beforeDisposal, lot.getCurrentQuantity());
         verify(transactions, never()).record(eq(lotId), eq(productId), eq(StockTransactionType.DISPOSAL), any(), any(), any(), any());
 
         authenticate(staffId, "STAFF");
-        assertThrows(AppException.class, () -> stockOutService.complete(noteId));
+        assertEquals(WarehouseErrorCode.STOCK_OUT_NOT_STARTED,
+                assertThrows(AppException.class, () -> stockOutService.complete(noteId)).getErrorCode());
         stockOutService.startDisposal(noteId);
+        assertEquals(WarehouseErrorCode.STOCK_OUT_ALREADY_STARTED,
+                assertThrows(AppException.class, () -> stockOutService.startDisposal(noteId)).getErrorCode());
         assertEquals(staffId, disposal.getStartedBy());
         assertNotNull(disposal.getStartedAt());
         assertEquals(beforeDisposal, lot.getCurrentQuantity());
         verify(transactions, never()).record(eq(lotId), eq(productId), eq(StockTransactionType.DISPOSAL), any(), any(), any(), any());
 
         authenticate(UUID.randomUUID(), "STAFF");
-        assertThrows(AppException.class, () -> stockOutService.complete(noteId));
+        assertEquals(WarehouseErrorCode.WAREHOUSE_NOTE_NOT_ASSIGNED,
+                assertThrows(AppException.class, () -> stockOutService.complete(noteId)).getErrorCode());
         authenticate(staffId, "STAFF");
         stockOutService.complete(noteId);
         assertEquals(NoteStatus.COMPLETED, disposal.getStatus());

@@ -86,7 +86,7 @@ class ProductImageTest {
 
         assertThatThrownBy(() -> service.create(request(List.of(BASE_UNIT))))
                 .isInstanceOf(AppException.class)
-                .extracting("errorCode").isEqualTo(ProductErrorCode.INVALID_REQUEST);
+                .extracting("errorCode").isEqualTo(ProductErrorCode.PRODUCT_IMAGE_UNAVAILABLE);
         verify(products, never()).save(any());
     }
 

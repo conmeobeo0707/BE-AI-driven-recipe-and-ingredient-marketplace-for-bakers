@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.warehouse.service;
 
+import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.warehouse.exception.WarehouseErrorCode;
 import com.manhnv.capstonebakerai.warehouse.entity.StockInItem;
 import com.manhnv.capstonebakerai.warehouse.entity.StockInNote;
 import com.manhnv.capstonebakerai.warehouse.entity.StockLot;
@@ -18,9 +20,43 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.*;
 
 class StockInStatusTest {
+    @Test
+    void completingReceiptValidatesStatusAndExpiryDateBeforeUpdatingStock() {
+        var notes = mock(StockInNoteRepository.class);
+        var items = mock(StockInItemRepository.class);
+        var lots = mock(StockLotRepository.class);
+        var support = mock(WarehouseSupport.class);
+        var service = new StockInServiceImpl(notes, items, lots, mock(SupplierRepository.class), support,
+                mock(StockTransactionService.class));
+
+        UUID noteId = UUID.randomUUID();
+        var note = new StockInNote();
+        note.setNoteId(noteId);
+        note.setStatus(NoteStatus.COMPLETED);
+        var item = new StockInItem();
+        when(notes.lockById(noteId)).thenReturn(Optional.of(note));
+        when(items.findByNoteIdOrderByItemId(noteId)).thenReturn(List.of(item));
+
+        var statusError = assertThrows(AppException.class, () -> service.complete(noteId));
+        assertEquals(WarehouseErrorCode.STOCK_IN_NOT_PENDING, statusError.getErrorCode());
+        assertEquals(Map.of("currentStatus", NoteStatus.COMPLETED), statusError.getData());
+
+        note.setStatus(NoteStatus.PENDING);
+        assertEquals(WarehouseErrorCode.STOCK_IN_EXPIRY_DATE_REQUIRED,
+                assertThrows(AppException.class, () -> service.complete(noteId)).getErrorCode());
+        item.setExpiryDate(LocalDate.now().minusDays(1));
+        assertEquals(WarehouseErrorCode.STOCK_IN_EXPIRY_DATE_PAST,
+                assertThrows(AppException.class, () -> service.complete(noteId)).getErrorCode());
+
+        verifyNoInteractions(lots, support);
+        verify(notes, never()).save(any());
+        assertEquals(NoteStatus.PENDING, note.getStatus());
+    }
+
     @Test
     void completingReceiptRefreshesProductStatusAfterRecordingStock() {
         var notes = mock(StockInNoteRepository.class);

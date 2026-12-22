@@ -230,17 +230,17 @@ class MultiLotOrderTest {
         }
 
         private void stubInventoryProducts() {
-            var baseUnit = new InventoryUnit(baseUnitId, productId, BigDecimal.ONE, true);
+            var baseUnit = new InventoryUnit(baseUnitId, productId, BigDecimal.ONE, true, "Pack");
             when(inventoryProducts.getActiveInventoryUnit(productId, baseUnitId)).thenReturn(baseUnit);
             if (scenario.boxed()) {
                 when(inventoryProducts.getActiveInventoryUnit(productId, saleUnitId))
-                        .thenReturn(new InventoryUnit(saleUnitId, productId, money(PACKS_PER_BOX), false));
+                        .thenReturn(new InventoryUnit(saleUnitId, productId, money(PACKS_PER_BOX), false, "Box"));
             }
             when(inventoryProducts.getActiveBaseInventoryUnit(productId)).thenReturn(baseUnit);
             when(inventoryProducts.getSaleRequirements(productId)).thenReturn(Map.of(productId, BigDecimal.ONE));
             int stockQuantity = scenario.initialQuantities().stream().mapToInt(Integer::intValue).sum();
             when(inventoryProducts.lockInventoryProducts(anyCollection())).thenReturn(
-                    List.of(new InventoryProduct(productId, money(stockQuantity), false, ProductStatus.ACTIVE)));
+                    List.of(new InventoryProduct(productId, money(stockQuantity), false, ProductStatus.ACTIVE, "Test product")));
         }
 
         private StockOutServiceImpl stockOutService() {
@@ -281,7 +281,7 @@ class MultiLotOrderTest {
                     .thenAnswer(call -> reservationItems);
 
             var stocktakeItems = mock(StocktakeItemRepository.class);
-            var support = new WarehouseSupport(inventoryProducts, stocktakeItems);
+            var support = new WarehouseSupport(inventoryProducts, stocktakeItems, lotRepository);
             return new StockOutServiceImpl(notes, items, lotRepository, support, inventoryProducts,
                     mock(StockTransactionService.class), mock(StocktakeNoteRepository.class),
                     stocktakeItems, mock(UserRepository.class), reservations, allocations);

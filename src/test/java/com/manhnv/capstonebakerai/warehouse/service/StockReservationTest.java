@@ -16,6 +16,7 @@ import com.manhnv.capstonebakerai.warehouse.enums.NoteStatus;
 import com.manhnv.capstonebakerai.warehouse.enums.StockOutType;
 import com.manhnv.capstonebakerai.warehouse.enums.StockReservationStatus;
 import com.manhnv.capstonebakerai.warehouse.repository.*;
+import com.manhnv.capstonebakerai.warehouse.exception.WarehouseErrorCode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -66,13 +67,13 @@ class StockReservationTest {
         allocation.setUnitId(unitId);
         allocation.setLotId(lotId);
         allocation.setQuantity(quantity);
-        var unit = new InventoryUnit(unitId, productId, BigDecimal.ONE, true);
+        var unit = new InventoryUnit(unitId, productId, BigDecimal.ONE, true, "Pack");
 
         when(reservations.lockByOrderId(orderId)).thenReturn(Optional.of(reservation));
         when(reservationItems.findByReservationReservationIdOrderByProductIdAscLotIdAsc(reservation.getReservationId()))
                 .thenReturn(List.of(allocation));
         when(support.lockProducts(List.of(productId))).thenReturn(
-                List.of(new InventoryProduct(productId, quantity, false, ProductStatus.ACTIVE)));
+                List.of(new InventoryProduct(productId, quantity, false, ProductStatus.ACTIVE, "Test product")));
         when(support.unit(productId, unitId)).thenReturn(unit);
         when(support.baseUnit(productId)).thenReturn(unit);
         when(lots.findById(lotId)).thenReturn(Optional.of(lot));
@@ -131,7 +132,7 @@ class StockReservationTest {
         oldAllocation.setProductId(productId);
         when(reservationItems.findByReservationReservationIdOrderByProductIdAscLotIdAsc(reservation.getReservationId()))
                 .thenReturn(List.of(oldAllocation));
-        var unit = new InventoryUnit(unitId, productId, BigDecimal.ONE, true);
+        var unit = new InventoryUnit(unitId, productId, BigDecimal.ONE, true, "Pack");
         when(products.getSaleRequirements(productId)).thenReturn(Map.of(productId, BigDecimal.ONE));
         when(products.getActiveInventoryUnit(productId, unitId)).thenReturn(unit);
         when(products.getActiveBaseInventoryUnit(productId)).thenReturn(unit);
@@ -173,7 +174,7 @@ class StockReservationTest {
         reservation.setReservationId(UUID.randomUUID());
         reservation.setExpiresAt(LocalDateTime.now().minusMinutes(1));
         when(reservations.lockByOrderId(orderId)).thenReturn(Optional.of(reservation));
-        var unit = new InventoryUnit(unitId, productId, BigDecimal.ONE, true);
+        var unit = new InventoryUnit(unitId, productId, BigDecimal.ONE, true, "Pack");
         when(products.getSaleRequirements(productId)).thenReturn(Map.of(productId, BigDecimal.ONE));
         when(products.getActiveInventoryUnit(productId, unitId)).thenReturn(unit);
         when(products.getActiveBaseInventoryUnit(productId)).thenReturn(unit);
@@ -189,9 +190,51 @@ class StockReservationTest {
             assertDoesNotThrow(() -> service.prepareOrderReservation(orderId, lines));
             verify(reservationItems).saveAll(anyList());
         } else {
-            assertThrows(AppException.class, () -> service.prepareOrderReservation(orderId, lines));
+            var error = assertThrows(AppException.class, () -> service.prepareOrderReservation(orderId, lines));
+            assertEquals(WarehouseErrorCode.EXPIRY_DISCOUNT_STOCK_CHANGED, error.getErrorCode());
             verify(reservationItems, never()).saveAll(anyList());
         }
+    }
+
+    @Test
+    void reservationRejectsDiscontinuedProductAndReleasedReservation() {
+        var support = mock(WarehouseSupport.class);
+        var products = mock(ProductService.class);
+        var reservations = mock(StockReservationRepository.class);
+        var reservationItems = mock(StockReservationItemRepository.class);
+        var service = new StockOutServiceImpl(mock(StockOutNoteRepository.class), mock(StockOutItemRepository.class),
+                mock(StockLotRepository.class), support, products, mock(StockTransactionService.class),
+                mock(StocktakeNoteRepository.class), mock(StocktakeItemRepository.class), mock(UserRepository.class),
+                reservations, reservationItems);
+
+        UUID orderId = UUID.randomUUID();
+        UUID productId = UUID.randomUUID();
+        UUID unitId = UUID.randomUUID();
+        var unit = new InventoryUnit(unitId, productId, BigDecimal.ONE, true, "Pack");
+        var lines = List.of(new StockLine(productId, unitId, 1));
+        when(products.getActiveInventoryUnit(productId, unitId)).thenReturn(unit);
+        when(products.getActiveBaseInventoryUnit(productId)).thenReturn(unit);
+        when(products.getSaleRequirements(productId)).thenReturn(Map.of(productId, BigDecimal.ONE));
+        when(support.lockProducts(anyCollection())).thenReturn(List.of(
+                new InventoryProduct(productId, BigDecimal.TEN, false, ProductStatus.DISCONTINUE, "Test product")));
+
+        var discontinued = assertThrows(AppException.class, () -> service.prepareOrderReservation(orderId, lines));
+        assertEquals(WarehouseErrorCode.PRODUCT_DISCONTINUED, discontinued.getErrorCode());
+        assertEquals(Map.of("productId", productId, "productName", "Test product"), discontinued.getData());
+
+        when(support.lockProducts(anyCollection())).thenReturn(List.of(
+                new InventoryProduct(productId, BigDecimal.TEN, false, ProductStatus.ACTIVE, "Test product")));
+        var released = new StockReservation();
+        released.setReservationId(UUID.randomUUID());
+        released.setExpiresAt(LocalDateTime.now().plusMinutes(1));
+        released.setStatus(StockReservationStatus.RELEASED);
+        when(reservations.lockByOrderId(orderId)).thenReturn(Optional.of(released));
+
+        assertEquals(WarehouseErrorCode.ORDER_RESERVATION_NOT_ACTIVE,
+                assertThrows(AppException.class, () -> service.prepareOrderReservation(orderId, lines)).getErrorCode());
+        verify(reservations, never()).save(any());
+        verify(reservationItems, never()).saveAll(any());
+        assertEquals(StockReservationStatus.RELEASED, released.getStatus());
     }
 
     @ParameterizedTest
@@ -217,7 +260,7 @@ class StockReservationTest {
         lot.setCurrentQuantity(quantity);
         UUID orderProductId = useFractionalCombo ? UUID.randomUUID() : productId;
         var orderLines = List.of(new StockLine(orderProductId, unitId, useFractionalCombo ? 3 : 1));
-        var unit = new InventoryUnit(unitId, productId, BigDecimal.ONE, true);
+        var unit = new InventoryUnit(unitId, productId, BigDecimal.ONE, true, "Pack");
         when(products.getSaleRequirements(orderProductId)).thenReturn(Map.of(productId,
                 useFractionalCombo ? new BigDecimal("0.331") : BigDecimal.ONE));
         when(products.getActiveInventoryUnit(orderProductId, unitId)).thenReturn(unit);
@@ -239,8 +282,19 @@ class StockReservationTest {
             return allocations;
         });
 
+        when(support.lockProducts(anyCollection())).thenReturn(List.of(
+                new InventoryProduct(productId, quantity, false, ProductStatus.ACTIVE, "Test product")));
         stockOut.reserveForOrder(firstOrder, orderLines, expiresAt);
-        assertThrows(AppException.class, () -> stockOut.reserveForOrder(UUID.randomUUID(), orderLines, expiresAt));
+        var error = assertThrows(AppException.class, () -> stockOut.reserveForOrder(UUID.randomUUID(), orderLines, expiresAt));
+        assertEquals(WarehouseErrorCode.INSUFFICIENT_STOCK, error.getErrorCode());
+        var data = (Map<?, ?>) error.getData();
+        assertEquals(productId, data.get("productId"));
+        assertEquals("Test product", data.get("productName"));
+        assertEquals(unitId, data.get("unitId"));
+        assertEquals("Pack", data.get("unitName"));
+        assertEquals("BASE", data.get("quantityUnit"));
+        assertEquals(0, ((BigDecimal) data.get("available")).compareTo(BigDecimal.ZERO));
+        assertEquals(0, ((BigDecimal) data.get("requestedQuantity")).compareTo(quantity));
         stockOut.releaseOrderReservation(firstOrder);
 
         StockReservation reservation = reservations.lockByOrderId(firstOrder).orElseThrow();
