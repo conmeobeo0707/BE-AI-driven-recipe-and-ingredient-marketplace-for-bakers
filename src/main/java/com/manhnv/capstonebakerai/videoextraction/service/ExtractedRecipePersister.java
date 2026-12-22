@@ -30,8 +30,6 @@ import com.manhnv.capstonebakerai.catalog.repository.MeasurementUnitRepository;
 import com.manhnv.capstonebakerai.user.entity.User;
 import com.manhnv.capstonebakerai.user.repository.UserRepository;
 import com.manhnv.capstonebakerai.videoextraction.dto.RecipeVideoExtractionResponse;
-import com.manhnv.capstonebakerai.videoextraction.entity.RecipeExtractionDiscrepancy;
-import com.manhnv.capstonebakerai.videoextraction.repository.RecipeExtractionDiscrepancyRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import lombok.RequiredArgsConstructor;
@@ -65,13 +63,16 @@ public class ExtractedRecipePersister {
     private final MeasurementUnitRepository unitRepository;
     private final CatalogItemResolver catalogItemResolver;
     private final IngredientNormalizer normalizer;
-    private final RecipeExtractionDiscrepancyRepository discrepancyRepository;
 
     @PersistenceContext
     private EntityManager entityManager;
 
+    /** {@code ingredientIds}: id of the saved recipe ingredient for every ingredient key. */
+    public record SavedRecipe(UUID recipeId, Map<String, UUID> ingredientIds) {
+    }
+
     @Transactional
-    public UUID save(UUID mediaId, UUID userId, ExtractedRecipe extracted) {
+    public SavedRecipe save(UUID mediaId, UUID userId, ExtractedRecipe extracted) {
         RecipeVideoExtractionResponse result = matcher.match(mediaId, extracted, true);
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new AppException(CommonErrorCode.UNAUTHENTICATED));
@@ -150,6 +151,7 @@ public class ExtractedRecipePersister {
                             .recipeIngredient(link)
                             .quantity(ref.quantity() != null || stepCountByIngredientKey.get(ref.key()) > 1
                                     ? ref.quantity() : link.getQuantity())
+                            .note(ref.note())
                             .build());
                 }
             }
@@ -167,23 +169,12 @@ public class ExtractedRecipePersister {
         stepIngredientRepository.saveAll(stepIngredients);
         stepToolRepository.saveAll(stepTools);
 
-        discrepancyRepository.saveAll(result.discrepancies().stream()
-                .map(item -> RecipeExtractionDiscrepancy.builder()
-                        .recipe(saved)
-                        .recipeIngredient(item.targetKey() == null ? null : ingredientsByKey.get(item.targetKey()))
-                        .type(item.type())
-                        .cause(item.cause())
-                        .targetKey(item.targetKey())
-                        .statedValue(item.statedValue())
-                        .computedValue(item.computedValue())
-                        .evidence(item.evidence())
-                        .message(item.message())
-                        .build())
-                .toList());
+        Map<String, UUID> ingredientIds = new HashMap<>();
+        ingredientsByKey.forEach((key, ingredient) -> ingredientIds.put(key, ingredient.getId()));
 
         entityManager.flush();
         entityManager.clear();
-        return saved.getId();
+        return new SavedRecipe(saved.getId(), ingredientIds);
     }
 
     private MeasurementUnit unitOf(RecipeVideoExtractionResponse.Ingredient item, Map<String, MeasurementUnit> aiUnits) {

@@ -5,15 +5,13 @@ import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import com.manhnv.capstonebakerai.recipe.dto.response.RecipeResponse;
 import io.swagger.v3.oas.annotations.media.Schema;
 
-import java.util.List;
 
 @JsonInclude(JsonInclude.Include.ALWAYS)
-@JsonPropertyOrder({"recipe", "discrepancies", "sourceStats"})
+@JsonPropertyOrder({"recipe", "quality"})
 public record RecipeVideoExtractionSaveResponse(
         RecipeResponse recipe,
-        List<RecipeExtractionDiscrepancyResponse> discrepancies,
-        @Schema(description = "Tỉ lệ nguồn thông tin lúc AI tạo recipe; null với job tạo trước khi có tính năng này",
-                nullable = true)
-        RecipeSourceStatsResponse sourceStats
+        @Schema(description = "summary và warnings; nguồn từng thông tin lấy ở GET .../recipes/{recipeId}/quality. "
+                + "Recipe tạo trước khi có tính năng này không có summary")
+        RecipeQualityResponse quality
 ) {
 }

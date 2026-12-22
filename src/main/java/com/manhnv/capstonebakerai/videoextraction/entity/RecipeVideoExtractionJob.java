@@ -26,7 +26,8 @@ import java.util.UUID;
         uniqueConstraints = @UniqueConstraint(name = "uk_recipe_video_extraction_job_active_key", columnNames = "active_key"),
         indexes = {
                 @Index(name = "idx_recipe_video_extraction_job_user", columnList = "user_id"),
-                @Index(name = "idx_recipe_video_extraction_job_status_created", columnList = "status, created_at")
+                @Index(name = "idx_recipe_video_extraction_job_status_created", columnList = "status, created_at"),
+                @Index(name = "idx_recipe_video_extraction_job_recipe", columnList = "recipe_id")
         })
 @Getter
 @Setter
@@ -75,7 +76,7 @@ public class RecipeVideoExtractionJob {
     @Column(name = "finished_at")
     private LocalDateTime finishedAt;
 
-    /** Source stats of the saved recipe as JSON, written with SUCCEEDED; null for older jobs. */
-    @Column(name = "source_stats", columnDefinition = "TEXT")
-    private String sourceStats;
+    /** Quality of the saved recipe as JSON, written with SUCCEEDED; null for older jobs and deleted recipes. */
+    @Column(name = "quality", columnDefinition = "TEXT")
+    private String quality;
 }

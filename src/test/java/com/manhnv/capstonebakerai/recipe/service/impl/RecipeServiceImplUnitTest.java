@@ -841,7 +841,7 @@ class RecipeServiceImplUnitTest {
 
     @Test
     void hardDeleteRecipe_anyRecipe_shouldPublishDeletingEventFirst() {
-        // Listeners in other modules (extraction discrepancies, video renders) must run before
+        // Listeners in other modules (extraction quality, video renders) must run before
         // RecipeIngredient / Recipe rows are deleted, or their foreign keys would block the delete.
         Recipe recipe = stored(RecipeStatus.PERSONAL, userA);
         TestAuth.login(userA, "ROLE_CUSTOMER");
@@ -849,7 +849,7 @@ class RecipeServiceImplUnitTest {
         String event = "EVENT " + new RecipeDeletingEvent(recipe.getId());
         assertThat(executedStatements).first().isEqualTo(event);
         assertThat(executedStatements).filteredOn(s -> s.startsWith("EVENT")).hasSize(1);
-        assertThat(executedStatements).noneMatch(s -> s.contains("RecipeExtractionDiscrepancy") || s.contains("RecipeVideoRender"));
+        assertThat(executedStatements).noneMatch(s -> s.contains("RecipeVideoExtractionJob") || s.contains("RecipeVideoRender"));
     }
 
     // UTCID02
