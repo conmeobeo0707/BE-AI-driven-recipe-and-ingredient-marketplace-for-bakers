@@ -277,11 +277,11 @@ class MediaServicesUnitTest {
 
     // UTCID05
     @Test
-    void uploadVideo_fileOfExactly100Megabytes_shouldBeAccepted() throws java.io.IOException {
-        // Exactly 100 MB (the limit). The content is streamed, so a mock with an MP4 header stands in for the bytes.
+    void uploadVideo_fileOfExactly250Megabytes_shouldBeAccepted() throws java.io.IOException {
+        // Exactly 250 MB (the limit). The content is streamed, so a mock with an MP4 header stands in for the bytes.
         MultipartFile big = mock(MultipartFile.class);
         when(big.isEmpty()).thenReturn(false);
-        when(big.getSize()).thenReturn(100L * MB);
+        when(big.getSize()).thenReturn(250L * MB);
         when(big.getOriginalFilename()).thenReturn("big.mp4");
         when(big.getContentType()).thenReturn("video/mp4");
         when(big.getInputStream()).thenAnswer(inv -> new java.io.ByteArrayInputStream(ftyp(64)));
@@ -305,8 +305,8 @@ class MediaServicesUnitTest {
 
     // UTCID08
     @Test
-    void uploadVideo_fileOver100Megabytes_shouldThrowFileTooLarge() {
-        assertError(() -> mediaService.uploadVideo(sizedOnly(100L * MB + 1)),
+    void uploadVideo_fileOver250Megabytes_shouldThrowFileTooLarge() {
+        assertError(() -> mediaService.uploadVideo(sizedOnly(250L * MB + 1)),
                 MediaErrorCode.FILE_TOO_LARGE);
         verify(mediaRepository, never()).save(any());
     }

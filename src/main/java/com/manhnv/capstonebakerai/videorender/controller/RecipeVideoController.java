@@ -60,7 +60,7 @@ public class RecipeVideoController {
                 clipLibrary.clips(status).stream().map(VideoActionClipMapper::toDTO).toList()));
     }
 
-    @Operation(summary = "Tạo lại một clip AI bị lỗi", description = "Tạo lại clip cho các video sau này, có thể gửi `prompt` mới (tiếng Anh, không gồm góc quay). Video đã render không bị ảnh hưởng. Mỗi lần gọi tốn credit; 409 nếu clip đang được tạo.")
+    @Operation(summary = "Tạo lại một clip AI bị lỗi", description = "Tạo lại clip cho các video sau này, có thể gửi `prompt` mới (tiếng Anh, không gồm góc quay, ít nhất 8 ký tự và 2 từ). Video đã render không bị ảnh hưởng. Nếu tạo lại lỗi, clip cũ được giữ: `status` DONE kèm `errorMessage`. Mỗi lần gọi tốn credit; 409 nếu clip đang được tạo.")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'BAKER_STAFF')")
     @PostMapping("/videos/clips/{clipId}/regenerate")
     public ResponseEntity<ApiResponse<VideoActionClipResponse>> regenerateClip(
