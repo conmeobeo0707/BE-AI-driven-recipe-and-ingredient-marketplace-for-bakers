@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.warehouse.service;
 
+import com.manhnv.capstonebakerai.common.helper.VnTime;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.product.dtos.InventoryProduct;
 import com.manhnv.capstonebakerai.product.dtos.InventoryUnit;
@@ -20,7 +21,6 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 
 import java.math.BigDecimal;
-import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -51,7 +51,7 @@ class ExpiredLotDisposalTest {
         var lot = new StockLot();
         lot.setLotId(lotId);
         lot.setProductId(productId);
-        lot.setExpiryDate(LocalDate.now().minusDays(1));
+        lot.setExpiryDate(VnTime.today().minusDays(1));
         lot.setCurrentQuantity(BigDecimal.TEN);
         lot.setUnitCost(new BigDecimal("2500.00"));
         var unit = new InventoryUnit(unitId, productId, BigDecimal.ONE, true, "Pack");

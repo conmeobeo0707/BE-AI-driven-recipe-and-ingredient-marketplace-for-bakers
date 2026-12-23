@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.warehouse.entity;
 
+import com.manhnv.capstonebakerai.common.helper.VnTime;
+
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -25,5 +27,5 @@ public class Supplier {
     private LocalDateTime createdAt;
 
     @PrePersist
-    void setCreationTime() { if (createdAt == null) createdAt = LocalDateTime.now(); }
+    void setCreationTime() { if (createdAt == null) createdAt = VnTime.nowUtc(); }
 }

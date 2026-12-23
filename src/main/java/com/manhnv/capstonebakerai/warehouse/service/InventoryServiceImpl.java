@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.warehouse.service;
 
+import com.manhnv.capstonebakerai.common.helper.VnTime;
+
 import com.manhnv.capstonebakerai.warehouse.dto.StockLine;
 import com.manhnv.capstonebakerai.warehouse.entity.StockLot;
 import com.manhnv.capstonebakerai.warehouse.enums.LotStatus;
@@ -32,14 +34,14 @@ public class InventoryServiceImpl implements InventoryService {
     @Override
     @Transactional(readOnly = true)
     public List<StockLot> getExpiringLots(int withinDays) {
-        LocalDate today = LocalDate.now();
+        LocalDate today = VnTime.today();
         return stockLots.findExpiringLots(LotStatus.STORAGE, today, today.plusDays(withinDays));
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<StockLot> getExpiredLots() {
-        return stockLots.findExpiredLots(List.of(LotStatus.STORAGE, LotStatus.EXPIRED), LocalDate.now());
+        return stockLots.findExpiredLots(List.of(LotStatus.STORAGE, LotStatus.EXPIRED), VnTime.today());
     }
 
     @Override

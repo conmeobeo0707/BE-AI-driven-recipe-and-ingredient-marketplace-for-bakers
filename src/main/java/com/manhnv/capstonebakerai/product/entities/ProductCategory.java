@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.product.entities;
 
+import com.manhnv.capstonebakerai.common.helper.VnTime;
+
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -17,5 +19,5 @@ public class ProductCategory {
     @Column(name = "category_name", nullable = false)
     private String categoryName;
     @Column(name = "created_at")
-    private LocalDateTime createdAt = LocalDateTime.now();
+    private LocalDateTime createdAt = VnTime.nowUtc();
 }

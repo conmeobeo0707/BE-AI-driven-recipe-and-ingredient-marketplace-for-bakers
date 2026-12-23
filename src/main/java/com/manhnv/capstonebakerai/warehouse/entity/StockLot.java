@@ -1,5 +1,9 @@
 package com.manhnv.capstonebakerai.warehouse.entity;
 
+import com.manhnv.capstonebakerai.common.helper.VnTime;
+
+import tools.jackson.databind.annotation.JsonSerialize;
+
 import com.manhnv.capstonebakerai.warehouse.enums.LotStatus;
 import jakarta.persistence.*;
 import lombok.Getter;
@@ -36,5 +40,6 @@ public class StockLot {
     @Column(nullable = false, columnDefinition = "lot_status_enum")
     private LotStatus status = LotStatus.STORAGE;
     @Column(name = "created_at")
-    private LocalDateTime createdAt = LocalDateTime.now();
+    @JsonSerialize(converter = VnTime.UtcToVn.class)
+    private LocalDateTime createdAt = VnTime.nowUtc();
 }

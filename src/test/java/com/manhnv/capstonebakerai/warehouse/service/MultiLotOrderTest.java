@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.warehouse.service;
 
+import com.manhnv.capstonebakerai.common.helper.VnTime;
 import com.manhnv.capstonebakerai.customer.entity.Customer;
 import com.manhnv.capstonebakerai.customer.repository.CustomerRepository;
 import com.manhnv.capstonebakerai.expense.service.ExpenseVoucherService;
@@ -202,7 +203,7 @@ class MultiLotOrderTest {
             lot.setProductId(productId);
             lot.setLotCode(code);
             lot.setStatus(quantity == 0 ? LotStatus.EMPTY : LotStatus.STORAGE);
-            lot.setExpiryDate(LocalDate.now().plusDays(daysToExpiry));
+            lot.setExpiryDate(VnTime.today().plusDays(daysToExpiry));
             lot.setCurrentQuantity(money(quantity));
             lot.setUnitCost(money(20_000));
             return lot;

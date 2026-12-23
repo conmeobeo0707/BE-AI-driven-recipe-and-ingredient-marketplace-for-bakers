@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.quote.service;
 
+import com.manhnv.capstonebakerai.common.helper.VnTime;
+
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.customer.entity.Customer;
 import com.manhnv.capstonebakerai.customer.repository.CustomerRepository;
@@ -207,9 +209,9 @@ public class RequestQuoteServiceImpl implements RequestQuoteService {
     }
 
     private RequestQuoteCheckoutPrice checkoutPrice(RequestQuote quote, PaymentMethod paymentMethod) {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = VnTime.nowUtc();
         RequestQuotePricingPreview preview = pricingService.preview(quote.getDetails(), lookup(quote), now,
-                InventoryService.orderReservationDeadline(now).toLocalDate());
+                VnTime.toVnDate(InventoryService.orderReservationDeadline(now)));
         // Include the price of each allocation, even if two price changes cancel out in the total.
         StringBuilder fingerprint = new StringBuilder().append(quote.getId()).append('|').append(paymentMethod);
         preview.items().forEach(line -> fingerprint.append('|').append(line.productUnitId())

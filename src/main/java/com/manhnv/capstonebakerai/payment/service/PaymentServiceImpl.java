@@ -37,7 +37,7 @@ import vn.payos.model.webhooks.WebhookData;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
@@ -132,7 +132,7 @@ public class PaymentServiceImpl implements PaymentService {
                             .description("Thanh toán " + order.getCode())   // PayOS giới hạn ~25 ký tự
                             .returnUrl(returnUrl)
                             .cancelUrl(cancelUrl)
-                            .expiredAt(expiresAt.atZone(ZoneId.systemDefault()).toEpochSecond())
+                            .expiredAt(expiresAt.toEpochSecond(ZoneOffset.UTC))
                             .build());
             payment.setExternalId(String.valueOf(orderCode));
             payment.setCheckoutUrl(res.getCheckoutUrl());

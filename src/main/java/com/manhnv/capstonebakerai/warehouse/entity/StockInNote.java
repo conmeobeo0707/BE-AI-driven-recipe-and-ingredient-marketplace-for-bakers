@@ -1,5 +1,9 @@
 package com.manhnv.capstonebakerai.warehouse.entity;
 
+import com.manhnv.capstonebakerai.common.helper.VnTime;
+
+import tools.jackson.databind.annotation.JsonSerialize;
+
 import com.manhnv.capstonebakerai.warehouse.enums.NoteStatus;
 import com.manhnv.capstonebakerai.warehouse.enums.PaymentStatus;
 import jakarta.persistence.*;
@@ -39,7 +43,9 @@ public class StockInNote {
     @Column(nullable = false, columnDefinition = "note_status_enum")
     private NoteStatus status = NoteStatus.PENDING;
     @Column(name = "updated_at")
-    private LocalDateTime updatedAt = LocalDateTime.now();
+    @JsonSerialize(converter = VnTime.UtcToVn.class)
+    private LocalDateTime updatedAt = VnTime.nowUtc();
     @Column(name = "created_at", updatable = false)
-    private LocalDateTime createdAt = LocalDateTime.now();
+    @JsonSerialize(converter = VnTime.UtcToVn.class)
+    private LocalDateTime createdAt = VnTime.nowUtc();
 }

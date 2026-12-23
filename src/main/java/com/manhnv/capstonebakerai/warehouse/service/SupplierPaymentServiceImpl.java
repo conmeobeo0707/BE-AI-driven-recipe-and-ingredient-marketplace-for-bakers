@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.warehouse.service;
 
+import com.manhnv.capstonebakerai.common.helper.VnTime;
+
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.common.security.SecurityUtils;
 import com.manhnv.capstonebakerai.order.enums.PaymentMethod;
@@ -97,7 +99,7 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
                 .supplierId(supplierId)
                 .code(generateCode())
                 .amount(request.amount())
-                .paidAt(LocalDateTime.now())
+                .paidAt(VnTime.nowUtc())
                 .createdBy(SecurityUtils.getCurrentUserId())
                 .build();
         Payment savedPayment = paymentRepository.save(supplierPayment);
@@ -110,7 +112,7 @@ public class SupplierPaymentServiceImpl implements SupplierPaymentService {
             stockInNote.setDebtAmount(stockInNote.getDebtAmount().subtract(allocatedAmount));
             stockInNote.setPaymentStatus(stockInNote.getDebtAmount().signum() == 0
                     ? PaymentStatus.PAID : PaymentStatus.PARTIAL);
-            stockInNote.setUpdatedAt(LocalDateTime.now());
+            stockInNote.setUpdatedAt(VnTime.nowUtc());
 
             SupplierPaymentDetail paymentDetail = new SupplierPaymentDetail();
             paymentDetail.setPaymentId(savedPayment.getId());

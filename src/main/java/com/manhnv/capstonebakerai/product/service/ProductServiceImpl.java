@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.product.service;
 
+import com.manhnv.capstonebakerai.common.helper.VnTime;
+
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.media.entity.Media;
 import com.manhnv.capstonebakerai.media.enums.MediaStatus;
@@ -157,7 +159,7 @@ public class ProductServiceImpl implements ProductService {
         if (status != null)
             spec = spec.and((root, query, cb) -> cb.equal(root.get("status"), status));
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = VnTime.nowUtc();
         return products.findAll(spec, stablePage).map(product -> toResponse(product, now, null));
     }
 
@@ -325,7 +327,7 @@ public class ProductServiceImpl implements ProductService {
     public BigDecimal calculateComboStock(UUID productId) {
         Product product = getEntity(productId);
         if (!product.isCombo()) throw new AppException(ProductErrorCode.PRODUCT_NOT_COMBO);
-        BigDecimal quantity = saleableQuantity(product, LocalDateTime.now());
+        BigDecimal quantity = saleableQuantity(product, VnTime.nowUtc());
         ProductStatus status = effectiveStatus(product, quantity, unitsForAvailability(product, quantity));
         return status == ProductStatus.ACTIVE ? quantity : BigDecimal.ZERO;
     }
@@ -402,7 +404,7 @@ public class ProductServiceImpl implements ProductService {
         List<Product> affectedProducts = lockProductsAndParentCombos(productIds);
         // Warehouse writes must be visible to the native saleable-stock query.
         products.flush();
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = VnTime.nowUtc();
         Map<UUID, BigDecimal> saleableByProduct = new HashMap<>();
         for (Product product : affectedProducts) {
             if (product.getStatus() == ProductStatus.DISCONTINUE) continue;
@@ -450,7 +452,7 @@ public class ProductServiceImpl implements ProductService {
     }
 
     private BigDecimal saleableStock(Product product, LocalDateTime now) {
-        return nz(stockLots.sumSaleableQuantity(product.getProductId(), now.toLocalDate(), now)).max(BigDecimal.ZERO);
+        return nz(stockLots.sumSaleableQuantity(product.getProductId(), VnTime.toVnDate(now), now)).max(BigDecimal.ZERO);
     }
 
     private BigDecimal calculateStock(Product product, Function<Product, BigDecimal> componentQuantity, boolean saleable) {
@@ -503,7 +505,7 @@ public class ProductServiceImpl implements ProductService {
                 .sorted(Comparator.comparing(ProductWholesaleDiscountTier::getMinBaseQuantity))
                 .map(tier -> new WholesaleDiscountTier(tier.getMinBaseQuantity(), tier.getDiscountPercent()))
                 .toList();
-        return toResponse(product, LocalDateTime.now(), wholesaleTiers);
+        return toResponse(product, VnTime.nowUtc(), wholesaleTiers);
     }
 
     private ProductResponse toResponse(Product product, LocalDateTime now, List<WholesaleDiscountTier> wholesaleTiers) {
@@ -514,8 +516,8 @@ public class ProductServiceImpl implements ProductService {
         BigDecimal saleableInUnits = product.isCombo() && responseStatus != ProductStatus.ACTIVE ? BigDecimal.ZERO : saleable;
         boolean expiryEnabled = product.hasExpiryDiscount();
         var expiryStock = expiryEnabled && responseStatus == ProductStatus.ACTIVE
-                ? stockLots.expiryDiscountAvailability(product.getProductId(), now.toLocalDate(), now,
-                        now.toLocalDate().plusDays(product.getExpiryDiscountWithinDays())) : null;
+                ? stockLots.expiryDiscountAvailability(product.getProductId(), VnTime.toVnDate(now), now,
+                        VnTime.toVnDate(now).plusDays(product.getExpiryDiscountWithinDays())) : null;
         BigDecimal discountQuantity = expiryStock == null ? BigDecimal.ZERO : nz(expiryStock.getDiscountQuantity());
         return new ProductResponse(product.getProductId(), product.getSku(), product.getName(), product.getDescription(),
                 product.getCategoryId(), product.getImgUrl(), product.getDiscountPercent(), product.getStorageGuide(),

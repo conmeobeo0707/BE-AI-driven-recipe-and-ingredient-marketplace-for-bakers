@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.warehouse.service;
 
+import com.manhnv.capstonebakerai.common.helper.VnTime;
+
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.product.dtos.InventoryProduct;
 import com.manhnv.capstonebakerai.product.dtos.InventoryUnit;
@@ -21,7 +23,6 @@ import java.util.*;
 
 @Service
 public class StockInServiceImpl implements StockInService {
-    private static final ZoneId RECEIPT_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
     private final StockInNoteRepository notes;
     private final StockInItemRepository items;
     private final StockLotRepository lots;
@@ -78,6 +79,7 @@ public class StockInServiceImpl implements StockInService {
 
     @Override @Transactional
     public StockInNote create(StockInCreateRequest request) {
+        validateExpiryDates(request.items());
         if (!suppliers.existsById(request.supplierId())) throw new AppException(WarehouseErrorCode.SUPPLIER_NOT_FOUND);
         List<UUID> productIds = request.items().stream().map(StockInItemRequest::productId).distinct().toList();
         Map<UUID, InventoryProduct> productsById = new HashMap<>();
@@ -131,6 +133,7 @@ public class StockInServiceImpl implements StockInService {
             throw new AppException(WarehouseErrorCode.SUPPLIER_NOT_FOUND);
         }
 
+        validateExpiryDates(request.items());
         List<UUID> productIds = request.items().stream()
                 .map(StockInItemRequest::productId)
                 .distinct()
@@ -175,7 +178,7 @@ public class StockInServiceImpl implements StockInService {
         stockInNote.setDebtAmount(totalAmount.subtract(paidAmount));
         stockInNote.setPaymentStatus(paidAmount.signum() == 0 ? PaymentStatus.UNPAID
                 : paidAmount.compareTo(totalAmount) == 0 ? PaymentStatus.PAID : PaymentStatus.PARTIAL);
-        stockInNote.setUpdatedAt(LocalDateTime.now());
+        stockInNote.setUpdatedAt(VnTime.nowUtc());
 
         List<StockInItem> existingItems = items.findByNoteIdOrderByItemId(noteId);
         items.deleteAll(existingItems);
@@ -184,8 +187,20 @@ public class StockInServiceImpl implements StockInService {
         return new StockInDetailResponse(updatedNote, items.findByNoteIdOrderByItemId(noteId));
     }
 
+    private void validateExpiryDates(List<StockInItemRequest> requestItems) {
+        LocalDate today = VnTime.today();
+        for (StockInItemRequest item : requestItems) {
+            if (item.expiryDate() == null) {
+                throw new AppException(WarehouseErrorCode.STOCK_IN_EXPIRY_DATE_REQUIRED);
+            }
+            if (item.expiryDate().isBefore(today)) {
+                throw new AppException(WarehouseErrorCode.STOCK_IN_EXPIRY_DATE_PAST);
+            }
+        }
+    }
+
     private LocalDateTime resolveReceiptDate(LocalDateTime requested, LocalDateTime existing) {
-        LocalDateTime now = LocalDateTime.now(RECEIPT_ZONE);
+        LocalDateTime now = VnTime.nowVn();
         if (requested == null) return existing == null ? now : existing;
         if (requested.isAfter(now)) throw new AppException(WarehouseErrorCode.STOCK_IN_DATE_IN_FUTURE);
         return requested;
@@ -200,7 +215,8 @@ public class StockInServiceImpl implements StockInService {
         if (stockInItems.stream().anyMatch(stockInItem -> stockInItem.getExpiryDate() == null)) {
             throw new AppException(WarehouseErrorCode.STOCK_IN_EXPIRY_DATE_REQUIRED);
         }
-        if (stockInItems.stream().anyMatch(stockInItem -> stockInItem.getExpiryDate().isBefore(LocalDate.now()))) {
+        LocalDate today = VnTime.today();
+        if (stockInItems.stream().anyMatch(stockInItem -> stockInItem.getExpiryDate().isBefore(today))) {
             throw new AppException(WarehouseErrorCode.STOCK_IN_EXPIRY_DATE_PAST);
         }
         List<UUID> productIds = stockInItems.stream().map(StockInItem::getProductId).distinct().toList();
@@ -218,7 +234,7 @@ public class StockInServiceImpl implements StockInService {
             stockLot.setCurrentQuantity(baseQuantity);
             stockLot.setUnitCost(baseUnitCost);
             stockLot.setExpiryDate(stockInItem.getExpiryDate());
-            stockLot.setStatus(stockInItem.getExpiryDate() != null && stockInItem.getExpiryDate().isBefore(LocalDate.now()) ? LotStatus.EXPIRED : LotStatus.STORAGE);
+            stockLot.setStatus(stockInItem.getExpiryDate() != null && stockInItem.getExpiryDate().isBefore(today) ? LotStatus.EXPIRED : LotStatus.STORAGE);
             StockLot savedLot = lots.save(stockLot);
             stockTransactions.record(savedLot.getLotId(), savedLot.getProductId(), StockTransactionType.STOCK_IN,
                     baseQuantity, savedLot.getCurrentQuantity(), StockTransactionRefType.STOCK_IN_NOTE, noteId);
@@ -226,7 +242,7 @@ public class StockInServiceImpl implements StockInService {
         }
         support.adjustStock(stockDeltas);
         stockInNote.setStatus(NoteStatus.COMPLETED);
-        stockInNote.setUpdatedAt(LocalDateTime.now());
+        stockInNote.setUpdatedAt(VnTime.nowUtc());
         support.refreshProductStatuses(productIds);
         return notes.save(stockInNote);
     }
@@ -237,7 +253,7 @@ public class StockInServiceImpl implements StockInService {
                 .orElseThrow(() -> new AppException(WarehouseErrorCode.STOCK_IN_NOT_FOUND));
         if (stockInNote.getStatus() != NoteStatus.PENDING) throw WarehouseSupport.error(WarehouseErrorCode.STOCK_IN_NOT_PENDING, Map.of("currentStatus", stockInNote.getStatus()));
         stockInNote.setStatus(NoteStatus.CANCELLED);
-        stockInNote.setUpdatedAt(LocalDateTime.now());
+        stockInNote.setUpdatedAt(VnTime.nowUtc());
         return notes.save(stockInNote);
     }
 

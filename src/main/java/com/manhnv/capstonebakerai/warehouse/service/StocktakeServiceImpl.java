@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.warehouse.service;
 
+import com.manhnv.capstonebakerai.common.helper.VnTime;
+
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.common.security.SecurityUtils;
 import com.manhnv.capstonebakerai.warehouse.dto.*;
@@ -78,7 +80,7 @@ public class StocktakeServiceImpl implements StocktakeService {
             }
         }
         List<UUID> lotIds = foundLots.stream().map(StockLot::getLotId).toList();
-        if (lots.hasActiveReservations(lotIds, StockReservationStatus.ACTIVE, LocalDateTime.now())) {
+        if (lots.hasActiveReservations(lotIds, StockReservationStatus.ACTIVE, VnTime.nowUtc())) {
             throw new AppException(WarehouseErrorCode.LOT_HAS_ACTIVE_RESERVATION);
         }
         if (lots.hasApprovedDisposal(lotIds)) {
@@ -88,7 +90,7 @@ public class StocktakeServiceImpl implements StocktakeService {
         support.ensureLotsNotInDraftStocktake(lotIds);
         StocktakeNote stocktakeNote = new StocktakeNote();
         stocktakeNote.setCode(WarehouseSupport.code("STK"));
-        stocktakeNote.setStocktakeDate(LocalDateTime.now());
+        stocktakeNote.setStocktakeDate(VnTime.nowUtc());
         stocktakeNote.setCreatedBy(SecurityUtils.getCurrentUserId());
         stocktakeNote.setHandleBy(request.handleBy());
         stocktakeNote.setStatus(StocktakeStatus.DRAFT);
@@ -123,7 +125,7 @@ public class StocktakeServiceImpl implements StocktakeService {
         if (note.getStatus() != StocktakeStatus.DRAFT) throw WarehouseSupport.error(WarehouseErrorCode.STOCKTAKE_INVALID_STATUS, Map.of("currentStatus", note.getStatus()));
         validateStaff(staffId);
         note.setHandleBy(staffId);
-        note.setUpdatedAt(LocalDateTime.now());
+        note.setUpdatedAt(VnTime.nowUtc());
         return detail(note, items.findByNoteIdOrderByItemId(noteId));
     }
 
@@ -214,7 +216,7 @@ public class StocktakeServiceImpl implements StocktakeService {
             }
             requiresReview |= difference.signum() != 0 || (damaged != null && damaged.signum() > 0);
         }
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = VnTime.nowUtc();
         if (!requiresReview) stocktakeNote.setStatus(StocktakeStatus.COMPLETED);
         stocktakeNote.setReviewRequired(requiresReview);
         stocktakeNote.setReviewReturnReason(null);
@@ -235,7 +237,7 @@ public class StocktakeServiceImpl implements StocktakeService {
         List<UUID> lotIds = counts.stream().map(StocktakeItem::getLotId).toList();
         Map<UUID, StockLot> lockedLots = new HashMap<>();
         lots.lockByLotIds(lotIds).forEach(lot -> lockedLots.put(lot.getLotId(), lot));
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = VnTime.nowUtc();
         Map<UUID, BigDecimal> stockDeltas = new HashMap<>();
         boolean hasDamage = false;
         for (StocktakeItem count : counts) {
@@ -245,7 +247,7 @@ public class StocktakeServiceImpl implements StocktakeService {
                 throw WarehouseSupport.error(WarehouseErrorCode.STOCKTAKE_LOT_CHANGED, WarehouseSupport.lotData(count.getLotId(), lot));
             }
             if (count.getDiffQuantity().signum() != 0) {
-                StocktakeSurplus.post(noteId, count, lot, now.toLocalDate(), stockTransactions, stockDeltas);
+                StocktakeSurplus.post(noteId, count, lot, VnTime.toVnDate(now), stockTransactions, stockDeltas);
             }
             hasDamage |= count.getDamagedQuantity() != null && count.getDamagedQuantity().signum() > 0;
         }
@@ -266,7 +268,7 @@ public class StocktakeServiceImpl implements StocktakeService {
         }
         note.setCountsSubmittedAt(null);
         note.setReviewReturnReason(reason.strip());
-        note.setUpdatedAt(LocalDateTime.now());
+        note.setUpdatedAt(VnTime.nowUtc());
         return detail(notes.save(note), items.findByNoteIdOrderByItemId(noteId));
     }
 
@@ -289,13 +291,13 @@ public class StocktakeServiceImpl implements StocktakeService {
                 throw new AppException(WarehouseErrorCode.STOCKTAKE_DISPOSAL_APPROVED);
             }
             disposal.setStatus(NoteStatus.CANCELLED);
-            disposal.setUpdatedAt(LocalDateTime.now());
+            disposal.setUpdatedAt(VnTime.nowUtc());
         });
         List<UUID> productIds = items.findByNoteIdOrderByItemId(noteId).stream()
                 .map(StocktakeItem::getProductId).distinct().toList();
         if (!productIds.isEmpty()) support.lockProducts(productIds);
         stocktakeNote.setStatus(StocktakeStatus.CANCELLED);
-        stocktakeNote.setUpdatedAt(LocalDateTime.now());
+        stocktakeNote.setUpdatedAt(VnTime.nowUtc());
         support.refreshProductStatuses(productIds);
         return notes.save(stocktakeNote);
     }

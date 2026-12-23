@@ -1,5 +1,9 @@
 package com.manhnv.capstonebakerai.warehouse.entity;
 
+import com.manhnv.capstonebakerai.common.helper.VnTime;
+
+import tools.jackson.databind.annotation.JsonSerialize;
+
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -45,5 +49,6 @@ public class StocktakeItem {
     @Column(columnDefinition = "text")
     private String note;
     @Column(name = "created_at")
-    private LocalDateTime createdAt = LocalDateTime.now();
+    @JsonSerialize(converter = VnTime.UtcToVn.class)
+    private LocalDateTime createdAt = VnTime.nowUtc();
 }
