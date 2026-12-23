@@ -19,7 +19,9 @@ public enum VideoRenderErrorCode implements ErrorCode {
     VIDEO_CLIP_LIBRARY_DISABLED("AI video clips are turned off", HttpStatus.CONFLICT),
     VIDEO_CLIP_IN_PROGRESS("This clip is already being generated", HttpStatus.CONFLICT),
     VIDEO_CLIP_NOT_FOUND("Video clip not found", HttpStatus.NOT_FOUND),
-    VIDEO_CLIP_RETAKE_LIMIT_REACHED("This clip was already retaken several times, please send a new prompt", HttpStatus.BAD_REQUEST);
+    VIDEO_CLIP_RETAKE_LIMIT_REACHED("This clip was already retaken several times, please send a new prompt", HttpStatus.BAD_REQUEST),
+    VIDEO_CLIP_GENERATING("This clip is being generated, please try again later", HttpStatus.CONFLICT),
+    VIDEO_CLIP_IN_USE("Clips cannot be deleted while a video is being made, please try again later", HttpStatus.CONFLICT);
 
     private final String message;
     private final HttpStatus httpStatus;

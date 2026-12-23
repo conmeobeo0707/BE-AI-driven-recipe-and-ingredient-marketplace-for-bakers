@@ -13,12 +13,14 @@ import com.manhnv.capstonebakerai.videorender.entity.VideoActionClip;
 import com.manhnv.capstonebakerai.videorender.entity.VideoCostEntry;
 import com.manhnv.capstonebakerai.videorender.entity.VideoDishLook;
 import com.manhnv.capstonebakerai.videorender.exception.VideoRenderErrorCode;
+import com.manhnv.capstonebakerai.videorender.repository.RecipeVideoRenderRepository;
 import com.manhnv.capstonebakerai.videorender.repository.VideoActionClipRepository;
 import com.manhnv.capstonebakerai.videorender.repository.VideoDishLookRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -37,6 +39,8 @@ public class VideoClipLibrary {
     public static final String PENDING = "PENDING";
     public static final String DONE = "DONE";
     public static final String FAILED = "FAILED";
+    /** Statuses of a video that may still need clips or be reading their files. */
+    private static final List<String> ACTIVE_RENDERS = List.of("PLANNING", "GENERATING_CLIPS", "PROCESSING");
     private static final Duration STUCK_SUBMIT = Duration.ofMinutes(5);
     /** A finished clip whose file can't be downloaded (Shotstack sometimes delivers an empty one) is made again after this. */
     private static final Duration BROKEN_FILE = Duration.ofMinutes(3);
@@ -68,6 +72,7 @@ public class VideoClipLibrary {
     private final VideoClipProperties properties;
     private final VideoCosts costs;
     private final VideoDishLookRepository dishRepository;
+    private final RecipeVideoRenderRepository renderRepository;
 
     /** When the file of a finished generation first could not be downloaded, by generation id. */
     private final Map<String, Instant> brokenFiles = new ConcurrentHashMap<>();
@@ -359,6 +364,30 @@ public class VideoClipLibrary {
         clip.setPrompt(prompt);
         clip.setAttempts(0);
         submit(clip, VideoCosts.Payer.LIBRARY);
+        return clip;
+    }
+
+    /**
+     * Deletes a clip and its file for good. Videos already rendered are not affected; a later video that needs the
+     * clip makes it again. When the file can't be deleted the clip is kept (rolled back), so it can be tried again.
+     */
+    @Transactional
+    public VideoActionClip delete(UUID clipId) {
+        VideoActionClip clip = clipRepository.findById(clipId)
+                .orElseThrow(() -> new AppException(VideoRenderErrorCode.VIDEO_CLIP_NOT_FOUND));
+        if (PENDING.equals(clip.getStatus())) throw new AppException(VideoRenderErrorCode.VIDEO_CLIP_GENERATING);
+        if (renderRepository.existsByStatusIn(ACTIVE_RENDERS)) {
+            throw new AppException(VideoRenderErrorCode.VIDEO_CLIP_IN_USE);
+        }
+        // Regeneration may have taken the clip since it was read.
+        if (clipRepository.deleteUnlessPending(clipId) == 0) {
+            throw new AppException(VideoRenderErrorCode.VIDEO_CLIP_GENERATING);
+        }
+        if (clip.getUrl() != null) {
+            storageService.publicObjectKey(clip.getUrl()).ifPresentOrElse(
+                    key -> storageService.delete(R2BucketType.PUBLIC, key),
+                    () -> log.warn("File of deleted video clip {} is not in the public bucket: {}", clipId, clip.getUrl()));
+        }
         return clip;
     }
 
