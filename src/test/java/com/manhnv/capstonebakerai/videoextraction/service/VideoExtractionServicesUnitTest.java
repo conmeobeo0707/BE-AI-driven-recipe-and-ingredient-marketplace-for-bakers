@@ -201,8 +201,8 @@ class VideoExtractionServicesUnitTest {
 
     // UTCID02
     @Test
-    void extractAndSaveRecipeFromVideo_videoOfExactly250Megabytes_shouldBeAccepted() {
-        when(storage.contentLength(R2BucketType.PUBLIC, "media/videos/a.mp4")).thenReturn(250 * MB);
+    void extractAndSaveRecipeFromVideo_videoOfExactly100Megabytes_shouldBeAccepted() {
+        when(storage.contentLength(R2BucketType.PUBLIC, "media/videos/a.mp4")).thenReturn(100 * MB);
         geminiReturns(raw(true));
         assertThat(RecipeVideoExtractionJobFixture.extractAndSave(service, video.getId()).recipe().getRecipeStatus()).isEqualTo(RecipeStatus.PERSONAL);
         verify(loyaltyService).chargeForAi(customerId, AiFeature.RECIPE_VIDEO);
@@ -257,8 +257,8 @@ class VideoExtractionServicesUnitTest {
 
     // UTCID09
     @Test
-    void extractAndSaveRecipeFromVideo_videoOver250Megabytes_shouldThrowVideoTooLarge() {
-        when(storage.contentLength(R2BucketType.PUBLIC, "media/videos/a.mp4")).thenReturn(250 * MB + 1);
+    void extractAndSaveRecipeFromVideo_videoOver100Megabytes_shouldThrowVideoTooLarge() {
+        when(storage.contentLength(R2BucketType.PUBLIC, "media/videos/a.mp4")).thenReturn(100 * MB + 1);
         assertCode(() -> RecipeVideoExtractionJobFixture.extractAndSave(service, video.getId()), RecipeVideoExtractionErrorCode.VIDEO_TOO_LARGE);
         assertNotCharged();
     }

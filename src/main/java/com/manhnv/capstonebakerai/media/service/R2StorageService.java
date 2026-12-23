@@ -8,19 +8,24 @@ import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.http.ContentStreamProvider;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.CopyObjectRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
+import software.amazon.awssdk.services.s3.model.MetadataDirective;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
+import software.amazon.awssdk.services.s3.presigner.model.PresignedPutObjectRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
 
 import java.net.URL;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Optional;
 
 @Service
@@ -85,6 +90,52 @@ public class R2StorageService {
         }
     }
 
+    public Optional<StoredObject> find(R2BucketType bucketType, String objectKey) {
+        try {
+            HeadObjectResponse head = r2Client.headObject(HeadObjectRequest.builder()
+                    .bucket(bucketName(bucketType))
+                    .key(objectKey)
+                    .build());
+            return Optional.of(new StoredObject(head.contentLength(), head.eTag()));
+        } catch (S3Exception exception) {
+            if (exception.statusCode() == 404) {
+                return Optional.empty();
+            }
+            throw exception;
+        }
+    }
+
+    /** Fails if the object no longer has this etag. */
+    public byte[] readFirstBytes(R2BucketType bucketType, String objectKey, String etag, int count) {
+        return r2Client.getObjectAsBytes(GetObjectRequest.builder()
+                        .bucket(bucketName(bucketType))
+                        .key(objectKey)
+                        .ifMatch(etag)
+                        .range("bytes=0-" + (count - 1))
+                        .build())
+                .asByteArray();
+    }
+
+    /** Copies inside R2, without the content passing through the app. Fails if the source no longer has this etag. */
+    public void copy(
+            R2BucketType sourceBucket,
+            String sourceKey,
+            String sourceEtag,
+            R2BucketType targetBucket,
+            String targetKey,
+            String contentType
+    ) {
+        r2Client.copyObject(CopyObjectRequest.builder()
+                .sourceBucket(bucketName(sourceBucket))
+                .sourceKey(sourceKey)
+                .copySourceIfMatch(sourceEtag)
+                .destinationBucket(bucketName(targetBucket))
+                .destinationKey(targetKey)
+                .metadataDirective(MetadataDirective.REPLACE)
+                .contentType(contentType)
+                .build());
+    }
+
     public long contentLength(R2BucketType bucketType, String objectKey) {
         return r2Client.headObject(HeadObjectRequest.builder()
                         .bucket(bucketName(bucketType))
@@ -123,27 +174,25 @@ public class R2StorageService {
                 : Optional.empty();
     }
 
-    public URL createUploadUrl(R2BucketType bucketType, String objectKey, String contentType) {
-        return createUploadUrl(bucketType, objectKey, contentType, properties.presignedUrlDuration());
-    }
-
-    public URL createUploadUrl(
+    /** The upload must send exactly this content type and length, because both are part of the signature. */
+    public PresignedUpload createUploadUrl(
             R2BucketType bucketType,
             String objectKey,
             String contentType,
-            Duration duration
+            long contentLength
     ) {
         PutObjectRequest objectRequest = PutObjectRequest.builder()
                 .bucket(bucketName(bucketType))
                 .key(objectKey)
                 .contentType(contentType)
+                .contentLength(contentLength)
                 .build();
 
-        return r2Presigner.presignPutObject(PutObjectPresignRequest.builder()
-                        .signatureDuration(duration)
-                        .putObjectRequest(objectRequest)
-                        .build())
-                .url();
+        PresignedPutObjectRequest presigned = r2Presigner.presignPutObject(PutObjectPresignRequest.builder()
+                .signatureDuration(properties.presignedUrlDuration())
+                .putObjectRequest(objectRequest)
+                .build());
+        return new PresignedUpload(presigned.url(), presigned.expiration());
     }
 
     public URL createDownloadUrl(R2BucketType bucketType, String objectKey) {
@@ -173,5 +222,11 @@ public class R2StorageService {
             case PUBLIC -> properties.publicBucket();
             case PRIVATE -> properties.privateBucket();
         };
+    }
+
+    public record PresignedUpload(URL url, Instant expiresAt) {
+    }
+
+    public record StoredObject(long size, String etag) {
     }
 }
