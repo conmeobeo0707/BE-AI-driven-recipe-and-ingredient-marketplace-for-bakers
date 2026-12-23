@@ -237,6 +237,7 @@ baker-public
 └── completion-posts/
 
 baker-private
+├── uploads/
 ├── recipe-drafts/
 ├── moderation-reports/
 └── support-attachments/
@@ -249,6 +250,11 @@ baker-private
 - Một R2 API token có quyền `Object Read & Write` được giới hạn vào đúng hai bucket trên.
 - Backend tự tạo object key; không dùng trực tiếp tên file hoặc object key do client tự quyết định.
 - Không lưu presigned URL trong database vì URL sẽ hết hạn. Chỉ lưu object key, ví dụ `recipes/42/images/<uuid>.png`.
+
+Video được client upload thẳng lên `uploads/videos/<userId>/<uuid>.<ext>` ở bucket private bằng presigned PUT URL. Khi client gọi `POST /api/v1/media/videos/complete`, backend kiểm tra file rồi copy sang `media/videos/` ở bucket public. Bucket private cần được cấu hình trên Cloudflare:
+
+- CORS: cho phép origin của frontend (và `http://localhost:5173` khi dev), method `PUT`, header `Content-Type`.
+- Lifecycle rule: xóa object có prefix `uploads/` sau 1 ngày. Backend không tự xóa các file này.
 
 Cấu hình môi trường:
 

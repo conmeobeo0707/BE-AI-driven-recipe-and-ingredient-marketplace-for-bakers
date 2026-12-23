@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.quote.service;
 
+import com.manhnv.capstonebakerai.common.helper.VnTime;
+
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.customer.entity.Customer;
 import com.manhnv.capstonebakerai.customer.repository.CustomerRepository;
@@ -207,9 +209,9 @@ public class RequestQuoteServiceImpl implements RequestQuoteService {
     }
 
     private RequestQuoteCheckoutPrice checkoutPrice(RequestQuote quote, PaymentMethod paymentMethod) {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = VnTime.nowUtc();
         RequestQuotePricingPreview preview = pricingService.preview(quote.getDetails(), lookup(quote), now,
-                InventoryService.orderReservationDeadline(now).toLocalDate());
+                VnTime.toVnDate(InventoryService.orderReservationDeadline(now)));
         // Include the price of each allocation, even if two price changes cancel out in the total.
         StringBuilder fingerprint = new StringBuilder().append(quote.getId()).append('|').append(paymentMethod);
         preview.items().forEach(line -> fingerprint.append('|').append(line.productUnitId())
@@ -320,6 +322,16 @@ public class RequestQuoteServiceImpl implements RequestQuoteService {
         }
     }
 
+    /** Line-level error naming the unit (and product, when it still exists) the client should fix. */
+    private static AppException lineError(RequestQuoteErrorCode code, UUID productUnitId, Product product) {
+        Map<String, Object> data = new HashMap<>();
+        data.put("productUnitId", productUnitId);
+        if (product != null) {
+            data.put("productName", product.getName());
+        }
+        return new AppException(code, code.getMessage(), data);
+    }
+
     private void applyItems(RequestQuote q, List<RequestQuoteItemRequest> items) {
         List<UUID> unitIds = items.stream().map(RequestQuoteItemRequest::productUnitId).toList();
         if (unitIds.size() != new HashSet<>(unitIds).size()) {
@@ -330,11 +342,11 @@ public class RequestQuoteServiceImpl implements RequestQuoteService {
 
         for (RequestQuoteItemRequest item : items) {
             ProductUnit unit = units.get(item.productUnitId());
-            if (unit == null) throw new AppException(RequestQuoteErrorCode.PRODUCT_UNIT_NOT_FOUND);
+            if (unit == null) throw lineError(RequestQuoteErrorCode.PRODUCT_UNIT_NOT_FOUND, item.productUnitId(), null);
             Product product = products.get(unit.getProductId());
             if (product == null || product.getStatus() == ProductStatus.DISCONTINUE
                     || unit.getStatus() != UnitStatus.ACTIVE || !unit.isSale()) {
-                throw new AppException(RequestQuoteErrorCode.PRODUCT_NOT_AVAILABLE);
+                throw lineError(RequestQuoteErrorCode.PRODUCT_NOT_AVAILABLE, item.productUnitId(), product);
             }
             q.addDetail(RequestQuoteDetail.builder()
                     .productUnitId(item.productUnitId())

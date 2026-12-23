@@ -30,11 +30,12 @@ public class ExpenseCategoryServiceImpl implements ExpenseCategoryService {
     @Override
     @Transactional
     public ExpenseCategoryResponse create(ExpenseCategoryRequest request) {
-        if (categoryRepository.existsByNameIgnoreCase(request.name())) {
+        String name = request.name().trim();
+        if (categoryRepository.existsByNameIgnoreCase(name)) {
             throw new AppException(ExpenseCategoryErrorCode.EXPENSE_CATEGORY_NAME_EXISTED);
         }
         ExpenseCategory entity = ExpenseCategory.builder()
-                .name(request.name().trim())
+                .name(name)
                 .type(request.type())
                 .createdAt(LocalDateTime.now())
                 .build();

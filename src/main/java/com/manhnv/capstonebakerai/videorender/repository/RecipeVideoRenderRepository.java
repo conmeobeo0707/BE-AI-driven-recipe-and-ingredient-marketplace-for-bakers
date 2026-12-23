@@ -18,6 +18,8 @@ public interface RecipeVideoRenderRepository extends JpaRepository<RecipeVideoRe
 
     boolean existsByRecipeIdAndStatusIn(UUID recipeId, Collection<String> statuses);
 
+    boolean existsByStatusIn(Collection<String> statuses);
+
     Optional<RecipeVideoRender> findFirstByRecipeIdAndStatusIn(UUID recipeId, Collection<String> statuses);
 
     Optional<RecipeVideoRender> findFirstByRecipeIdOrderByCreatedAtDesc(UUID recipeId);

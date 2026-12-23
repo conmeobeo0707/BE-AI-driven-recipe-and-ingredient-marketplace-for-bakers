@@ -61,7 +61,7 @@ public class ExpenseCategoryServiceImplTest {
         // Arrange
         ExpenseCategoryRequest request = new ExpenseCategoryRequest("  Rent  ", ExpenseCategoryType.SALARY);
 
-        when(categoryRepository.existsByNameIgnoreCase("  Rent  ")).thenReturn(false);
+        when(categoryRepository.existsByNameIgnoreCase("Rent")).thenReturn(false);
         when(categoryRepository.save(any(ExpenseCategory.class))).thenAnswer(inv -> inv.getArgument(0));
 
         // Action

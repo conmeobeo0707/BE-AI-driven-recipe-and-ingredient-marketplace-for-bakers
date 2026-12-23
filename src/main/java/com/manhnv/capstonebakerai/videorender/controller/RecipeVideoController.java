@@ -69,6 +69,13 @@ public class RecipeVideoController {
                 clipLibrary.regenerate(clipId, request == null ? null : request.getPrompt()))));
     }
 
+    @Operation(summary = "Xóa một clip AI trong thư viện", description = "Xóa hẳn clip và file của nó, không khôi phục được. Video đã render không bị ảnh hưởng; video sau này cần thao tác đó sẽ tạo lại clip (có thể tốn credit). 404 nếu không có clip; 409 nếu clip đang được tạo hoặc có video bất kỳ đang được tạo.")
+    @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'BAKER_STAFF')")
+    @DeleteMapping("/videos/clips/{clipId}")
+    public ResponseEntity<ApiResponse<VideoActionClipResponse>> deleteClip(@PathVariable UUID clipId) {
+        return ResponseEntity.ok(ApiResponse.success(VideoActionClipMapper.toDTO(clipLibrary.delete(clipId))));
+    }
+
     @Operation(summary = "Xem trạng thái tạo video của recipe", description = "Lần tạo video gần nhất của recipe. `status`: PLANNING (viết kịch bản, tạo giọng đọc), GENERATING_CLIPS (tạo clip AI), PROCESSING (Shotstack đang render), DONE (có `videoUrl`), FAILED (lỗi hoặc đã huỷ, xem `errorMessage`). Nên gọi lại khoảng 10 giây một lần và dừng khi DONE hoặc FAILED. 404 nếu recipe chưa từng tạo video.")
     @PreAuthorize("hasAnyRole('ADMIN', 'MANAGER', 'BAKER_STAFF')")
     @GetMapping("/{recipeId}/videos/render")

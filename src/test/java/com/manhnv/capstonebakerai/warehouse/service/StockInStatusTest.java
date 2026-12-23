@@ -1,6 +1,10 @@
 package com.manhnv.capstonebakerai.warehouse.service;
 
+import com.manhnv.capstonebakerai.common.helper.VnTime;
 import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.product.dtos.InventoryUnit;
+import com.manhnv.capstonebakerai.warehouse.dto.StockInItemRequest;
+import com.manhnv.capstonebakerai.warehouse.dto.StockInUpdateRequest;
 import com.manhnv.capstonebakerai.warehouse.exception.WarehouseErrorCode;
 import com.manhnv.capstonebakerai.warehouse.entity.StockInItem;
 import com.manhnv.capstonebakerai.warehouse.entity.StockInNote;
@@ -14,6 +18,7 @@ import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -48,13 +53,54 @@ class StockInStatusTest {
         note.setStatus(NoteStatus.PENDING);
         assertEquals(WarehouseErrorCode.STOCK_IN_EXPIRY_DATE_REQUIRED,
                 assertThrows(AppException.class, () -> service.complete(noteId)).getErrorCode());
-        item.setExpiryDate(LocalDate.now().minusDays(1));
+        item.setExpiryDate(VnTime.today().minusDays(1));
         assertEquals(WarehouseErrorCode.STOCK_IN_EXPIRY_DATE_PAST,
                 assertThrows(AppException.class, () -> service.complete(noteId)).getErrorCode());
 
         verifyNoInteractions(lots, support);
         verify(notes, never()).save(any());
         assertEquals(NoteStatus.PENDING, note.getStatus());
+    }
+
+    @Test
+    void updateUsesVietnamWallClockForReceiptDateAndVietnamCalendarForExpiry() {
+        var notes = mock(StockInNoteRepository.class);
+        var items = mock(StockInItemRepository.class);
+        var suppliers = mock(SupplierRepository.class);
+        var support = mock(WarehouseSupport.class);
+        var service = new StockInServiceImpl(notes, items, mock(StockLotRepository.class), suppliers, support,
+                mock(StockTransactionService.class));
+        UUID noteId = UUID.randomUUID();
+        UUID supplierId = UUID.randomUUID();
+        UUID productId = UUID.randomUUID();
+        UUID unitId = UUID.randomUUID();
+        var note = new StockInNote();
+        note.setNoteId(noteId);
+        when(notes.lockById(noteId)).thenReturn(Optional.of(note));
+        when(notes.save(note)).thenReturn(note);
+        when(suppliers.existsById(supplierId)).thenReturn(true);
+        when(support.unit(productId, unitId)).thenReturn(new InventoryUnit(unitId, productId, BigDecimal.ONE, true, "Pack"));
+        LocalDate today = LocalDate.of(2026, 12, 24);
+        LocalDateTime vnNow = today.atTime(0, 30);
+        LocalDateTime receiptDate = vnNow.minusMinutes(10);
+        var validItem = new StockInItemRequest(productId, unitId, BigDecimal.ONE, BigDecimal.TEN, today);
+        var expiredItem = new StockInItemRequest(productId, unitId, BigDecimal.ONE, BigDecimal.TEN, today.minusDays(1));
+
+        try (var time = mockStatic(VnTime.class, CALLS_REAL_METHODS)) {
+            time.when(VnTime::today).thenReturn(today);
+            time.when(VnTime::nowVn).thenReturn(vnNow);
+            assertEquals(receiptDate, service.update(noteId, new StockInUpdateRequest(
+                    supplierId, receiptDate, BigDecimal.ZERO, null, List.of(validItem))).note().getReceiptDate());
+            assertEquals(WarehouseErrorCode.STOCK_IN_EXPIRY_DATE_PAST, assertThrows(AppException.class,
+                    () -> service.update(noteId, new StockInUpdateRequest(
+                            supplierId, receiptDate, BigDecimal.ZERO, null, List.of(expiredItem)))).getErrorCode());
+            assertEquals(WarehouseErrorCode.STOCK_IN_DATE_IN_FUTURE, assertThrows(AppException.class,
+                    () -> service.update(noteId, new StockInUpdateRequest(
+                            supplierId, vnNow.plusMinutes(1), BigDecimal.ZERO, null, List.of(validItem)))).getErrorCode());
+        }
+
+        verify(notes).save(note);
+        assertEquals(receiptDate, note.getReceiptDate());
     }
 
     @Test
@@ -75,7 +121,7 @@ class StockInStatusTest {
         item.setQuantity(BigDecimal.ONE);
         item.setConversionFactor(BigDecimal.ONE);
         item.setUnitPrice(BigDecimal.TEN);
-        item.setExpiryDate(LocalDate.now().plusDays(1));
+        item.setExpiryDate(VnTime.today().plusDays(1));
         when(notes.lockById(noteId)).thenReturn(Optional.of(note));
         when(items.findByNoteIdOrderByItemId(noteId)).thenReturn(List.of(item));
         when(lots.save(any(StockLot.class))).thenAnswer(invocation -> invocation.getArgument(0));

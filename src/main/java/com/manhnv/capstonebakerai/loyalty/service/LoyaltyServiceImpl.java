@@ -30,6 +30,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.EnumSet;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -139,9 +140,11 @@ public class LoyaltyServiceImpl implements LoyaltyService {
     public UUID chargeForAi(UUID customerId, AiFeature feature) {
         int price = Math.max(0, priceOf(feature));
         if (price > 0 && walletRepository.debit(customerId, price) == 0) {
+            int balance = walletRepository.findBalance(customerId).orElse(0);
             throw new AppException(
                     LoyaltyErrorCode.INSUFFICIENT_POINTS,
-                    "You need " + price + " points to use this feature"
+                    "You need " + price + " points to use this feature",
+                    Map.of("required", price, "balance", balance)
             );
         }
 

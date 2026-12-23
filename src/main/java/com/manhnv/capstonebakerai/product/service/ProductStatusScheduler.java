@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.product.service;
 
+import com.manhnv.capstonebakerai.common.helper.VnTime;
+
 import com.manhnv.capstonebakerai.product.enums.ProductStatus;
 import com.manhnv.capstonebakerai.product.repository.ProductRepository;
 import com.manhnv.capstonebakerai.warehouse.enums.LotStatus;
@@ -30,21 +32,21 @@ public class ProductStatusScheduler implements ApplicationRunner {
 
     @Override
     public synchronized void run(ApplicationArguments args) {
-        LocalDateTime startedAt = LocalDateTime.now();
+        LocalDateTime startedAt = VnTime.nowUtc();
         refreshInBatches(products.findIdsWithDifferentStatus(ProductStatus.DISCONTINUE));
         checkedThrough = startedAt;
     }
 
     @Scheduled(initialDelay = 60_000, fixedDelay = 60_000)
     public synchronized void refreshExpiredAvailability() {
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = VnTime.nowUtc();
         if (checkedThrough == null || !now.isAfter(checkedThrough)) return;
 
         Set<UUID> affected = new TreeSet<>(reservationItems.findProductIdsWithNewlyExpiredReservations(
                 StockReservationStatus.ACTIVE, checkedThrough, now));
-        if (now.toLocalDate().isAfter(checkedThrough.toLocalDate())) {
+        if (VnTime.toVnDate(now).isAfter(VnTime.toVnDate(checkedThrough))) {
             affected.addAll(stockLots.findProductIdsWithNewlyExpiredLots(
-                    LotStatus.STORAGE, checkedThrough.toLocalDate(), now.toLocalDate()));
+                    LotStatus.STORAGE, VnTime.toVnDate(checkedThrough), VnTime.toVnDate(now)));
         }
         refreshInBatches(List.copyOf(affected));
         checkedThrough = now;

@@ -37,7 +37,8 @@ import vn.payos.model.webhooks.WebhookData;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -86,7 +87,10 @@ public class PaymentServiceImpl implements PaymentService {
 
         if (payment.getMethod() != PaymentMethod.PAYOS) throw new AppException(PaymentErrorCode.PAYMENT_NOT_PAYOS);
         if (payment.getStatus() != PaymentStatus.PENDING) throw new AppException(PaymentErrorCode.PAYMENT_NOT_PENDING);
-        if (order.getStatus() != OrderStatus.AWAITING_PAYMENT) throw new AppException(OrderErrorCode.ORDER_INVALID_STATUS_TRANSITION);
+        if (order.getStatus() != OrderStatus.AWAITING_PAYMENT) {
+            PaymentErrorCode code = PaymentErrorCode.ORDER_NOT_AWAITING_PAYMENT;
+            throw new AppException(code, code.getMessage(), Map.of("currentStatus", order.getStatus()));
+        }
 
         if (payment.getCheckoutUrl() != null) {
             PaymentLink link;
@@ -128,7 +132,7 @@ public class PaymentServiceImpl implements PaymentService {
                             .description("Thanh toán " + order.getCode())   // PayOS giới hạn ~25 ký tự
                             .returnUrl(returnUrl)
                             .cancelUrl(cancelUrl)
-                            .expiredAt(expiresAt.atZone(ZoneId.systemDefault()).toEpochSecond())
+                            .expiredAt(expiresAt.toEpochSecond(ZoneOffset.UTC))
                             .build());
             payment.setExternalId(String.valueOf(orderCode));
             payment.setCheckoutUrl(res.getCheckoutUrl());

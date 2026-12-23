@@ -2,7 +2,9 @@
 package com.manhnv.capstonebakerai.media.service.impl;
 
 import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.media.dto.request.CreateVideoUploadRequest;
 import com.manhnv.capstonebakerai.media.dto.response.MediaResponse;
+import com.manhnv.capstonebakerai.media.dto.response.VideoUploadUrlResponse;
 import com.manhnv.capstonebakerai.media.entity.Media;
 import com.manhnv.capstonebakerai.media.mapper.MediaMapper;
 import com.manhnv.capstonebakerai.media.enums.MediaStatus;
@@ -13,6 +15,8 @@ import com.manhnv.capstonebakerai.media.enums.R2BucketType;
 import com.manhnv.capstonebakerai.media.repository.MediaRepository;
 import com.manhnv.capstonebakerai.media.service.MediaService;
 import com.manhnv.capstonebakerai.media.service.R2StorageService;
+import com.manhnv.capstonebakerai.media.service.R2StorageService.PresignedUpload;
+import com.manhnv.capstonebakerai.media.service.R2StorageService.StoredObject;
 import com.manhnv.capstonebakerai.common.security.SecurityUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -36,6 +40,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 @Service
 @RequiredArgsConstructor
@@ -48,11 +53,17 @@ public class MediaServiceImpl implements MediaService {
     private static final int HEADER_BYTES = 12;
 
     private static final long MAX_IMAGE_SIZE = 5L * 1024 * 1024;
-    private static final long MAX_VIDEO_SIZE = 250L * 1024 * 1024;
+    private static final long MAX_VIDEO_SIZE = 100L * 1024 * 1024;
 
     private static final long MAX_IMAGE_TOTAL_SIZE = 25L * 1024 * 1024;
 
     private static final Set<String> MEDIA_MODERATOR_ROLES = Set.of("ROLE_ADMIN", "ROLE_MANAGER");
+
+    private static final DetectedFile MP4 = new DetectedFile("mp4", "video/mp4");
+    private static final DetectedFile MOV = new DetectedFile("mov", "video/quicktime");
+    private static final DetectedFile WEBM = new DetectedFile("webm", "video/webm");
+
+    private static final Pattern VIDEO_UPLOAD_ID = Pattern.compile("[0-9a-f-]{36}\\.(mp4|mov|webm)");
 
     private final R2StorageService storageService;
     private final MediaRepository mediaRepository;
@@ -76,21 +87,59 @@ public class MediaServiceImpl implements MediaService {
     }
 
     @Override
-    @Transactional
-    public MediaResponse uploadVideo(MultipartFile file) {
-        List<MultipartFile> files = java.util.Collections.singletonList(file);
-        requireFiles(
-                files,
-                1,
-                MAX_VIDEO_SIZE,
-                MAX_VIDEO_SIZE
+    public VideoUploadUrlResponse createVideoUpload(CreateVideoUploadRequest request) {
+        validateActualSize(request.size(), MAX_VIDEO_SIZE);
+        DetectedFile declared = declaredVideo(request.contentType(), request.fileName());
+        String uploadId = UUID.randomUUID() + "." + declared.extension();
+        PresignedUpload upload = storageService.createUploadUrl(
+                R2BucketType.PRIVATE,
+                pendingVideoKey(uploadId),
+                declared.contentType(),
+                request.size()
         );
-        List<PreparedFile> preparedFiles = prepareVideos(files);
-        return uploadPreparedFiles(
-                preparedFiles,
-                MediaType.VIDEO,
-                "videos"
-        ).get(0);
+        return new VideoUploadUrlResponse(
+                uploadId,
+                upload.url().toString(),
+                declared.contentType(),
+                upload.expiresAt()
+        );
+    }
+
+    /**
+     * The checked file is copied to a new public key, because the upload URL can still overwrite the pending one
+     * until it expires. The pending file is kept so the client can retry; an R2 lifecycle rule on
+     * {@code uploads/} removes it.
+     */
+    @Override
+    public MediaResponse completeVideoUpload(String uploadId) {
+        if (!VIDEO_UPLOAD_ID.matcher(uploadId).matches()) {
+            throw new AppException(MediaErrorCode.VIDEO_UPLOAD_NOT_FOUND);
+        }
+        String pendingKey = pendingVideoKey(uploadId);
+        StoredObject pending = storageService.find(R2BucketType.PRIVATE, pendingKey)
+                .orElseThrow(() -> new AppException(MediaErrorCode.VIDEO_UPLOAD_NOT_FOUND));
+        validateActualSize(pending.size(), MAX_VIDEO_SIZE);
+        DetectedFile detected = detectVideo(
+                storageService.readFirstBytes(R2BucketType.PRIVATE, pendingKey, pending.etag(), HEADER_BYTES),
+                extension(uploadId)
+        );
+
+        String key = "media/videos/" + UUID.randomUUID() + "." + detected.extension();
+        try {
+            storageService.copy(
+                    R2BucketType.PRIVATE, pendingKey, pending.etag(),
+                    R2BucketType.PUBLIC, key, detected.contentType()
+            );
+            return saveTempMedia(MediaType.VIDEO, key, SecurityUtils.getCurrentUserId());
+        } catch (RuntimeException exception) {
+            cleanupUploadedFiles(List.of(key));
+            throw exception;
+        }
+    }
+
+    // The user ID in the key means a user can only complete their own uploads.
+    private static String pendingVideoKey(String uploadId) {
+        return "uploads/videos/" + SecurityUtils.getCurrentUserId() + "/" + uploadId;
     }
 
     @Override
@@ -134,26 +183,6 @@ public class MediaServiceImpl implements MediaService {
                 preparedFiles.add(new PreparedFile(file, size, detected));
             } catch (IOException exception) {
                 log.warn("Could not read file {}", file.getOriginalFilename(), exception);
-                throw new AppException(MediaErrorCode.FILE_READ_FAILED);
-            }
-        }
-        return preparedFiles;
-    }
-
-    private List<PreparedFile> prepareVideos(List<MultipartFile> files) {
-        List<PreparedFile> preparedFiles = new ArrayList<>();
-        for (MultipartFile file : files) {
-            try {
-                long size = file.getSize();
-                validateActualSize(size, MAX_VIDEO_SIZE);
-                DetectedFile detected = detectVideo(
-                        readHeader(file),
-                        file.getContentType(),
-                        file.getOriginalFilename()
-                );
-                preparedFiles.add(new PreparedFile(file, size, detected));
-            } catch (IOException exception) {
-                log.warn("Could not read video file {}", file.getOriginalFilename(), exception);
                 throw new AppException(MediaErrorCode.FILE_READ_FAILED);
             }
         }
@@ -213,13 +242,16 @@ public class MediaServiceImpl implements MediaService {
                 file.size(),
                 detected.contentType()
         );
-        String url = storageService.publicUrl(key);
+        return saveTempMedia(mediaType, key, uploaderId);
+    }
+
+    private MediaResponse saveTempMedia(MediaType mediaType, String key, UUID uploaderId) {
         Media media = mediaRepository.save(
                 Media.builder()
                         .status(MediaStatus.TEMP)
                         .tempSince(Instant.now())
                         .type(mediaType)
-                        .url(url)
+                        .url(storageService.publicUrl(key))
                         .uploadedBy(uploaderId)
                         .build()
         );
@@ -310,29 +342,32 @@ public class MediaServiceImpl implements MediaService {
         throw new AppException(MediaErrorCode.INVALID_IMAGE_TYPE);
     }
 
-    private DetectedFile detectVideo(byte[] bytes, String contentType, String filename) {
+    /** What the client says the file is; the content is only checked once it has been uploaded. */
+    private DetectedFile declaredVideo(String contentType, String filename) {
         String mime = contentType == null
                 ? ""
-                : contentType.toLowerCase(Locale.ROOT);
-        String extension = extension(filename);
+                : contentType.split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
+        String type = mime.isEmpty() || mime.equals("application/octet-stream")
+                ? extension(filename)
+                : mime;
+        return switch (type) {
+            // Some clients label MOV files as MP4, so the .mov extension wins.
+            case "video/mp4", "video/x-m4v" -> extension(filename).equals("mov") ? MOV : MP4;
+            case "mp4", "m4v" -> MP4;
+            case "video/quicktime", "mov" -> MOV;
+            case "video/webm", "webm" -> WEBM;
+            default -> throw new AppException(MediaErrorCode.INVALID_VIDEO_TYPE);
+        };
+    }
+
+    private DetectedFile detectVideo(byte[] bytes, String declaredExtension) {
         if (startsWith(bytes, 0x1A, 0x45, 0xDF, 0xA3)) {
-            return new DetectedFile("webm", "video/webm");
+            return WEBM;
         }
+        // MP4 and MOV share this signature, so the declared extension tells them apart.
         if (bytes.length >= 12
                 && ascii(bytes, 4, 4).equals("ftyp")) {
-            boolean quickTime =
-                    mime.equals("video/quicktime")
-                            || extension.equals("mov");
-            if (!mime.isEmpty()
-                    && !mime.equals("application/octet-stream")
-                    && !mime.equals("video/mp4")
-                    && !mime.equals("video/quicktime")
-                    && !mime.equals("video/x-m4v")) {
-                throw new AppException(MediaErrorCode.INVALID_VIDEO_TYPE);
-            }
-            return quickTime
-                    ? new DetectedFile("mov", "video/quicktime")
-                    : new DetectedFile("mp4", "video/mp4");
+            return declaredExtension.equals(MOV.extension()) ? MOV : MP4;
         }
         throw new AppException(MediaErrorCode.INVALID_VIDEO_TYPE);
     }

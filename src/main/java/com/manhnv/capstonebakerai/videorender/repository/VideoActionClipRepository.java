@@ -29,6 +29,12 @@ public interface VideoActionClipRepository extends JpaRepository<VideoActionClip
             + "where c.id = :id and c.status <> 'PENDING'")
     int claimForRegeneration(@Param("id") UUID id, @Param("now") Instant now);
 
+    /** Deletes a finished clip; 0 when it is being generated (or doesn't exist). */
+    @Transactional
+    @Modifying(clearAutomatically = true)
+    @Query("delete from VideoActionClip c where c.id = :id and c.status <> 'PENDING'")
+    int deleteUnlessPending(@Param("id") UUID id);
+
     /** One row (code, base prompt) per action code in the library. */
     @Query("select c.actionCode, min(c.basePrompt) from VideoActionClip c group by c.actionCode")
     List<Object[]> findActionPrompts();

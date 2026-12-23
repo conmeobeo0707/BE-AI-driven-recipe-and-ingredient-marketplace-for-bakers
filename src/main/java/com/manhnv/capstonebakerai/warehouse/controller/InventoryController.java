@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.warehouse.controller;
 
+import com.manhnv.capstonebakerai.common.helper.VnTime;
+
 import com.manhnv.capstonebakerai.common.response.ApiResponse;
 import com.manhnv.capstonebakerai.product.service.ProductService;
 import com.manhnv.capstonebakerai.warehouse.entity.StockLot;
@@ -35,7 +37,7 @@ public class InventoryController {
         if (productId != null) products.getInventoryProduct(productId);
         String pattern = "%" + keyword.trim().toLowerCase(Locale.ROOT)
                 .replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
-        LocalDate today = LocalDate.now();
+        LocalDate today = VnTime.today();
         Specification<StockLot> specification = (root, query, cb) -> {
             List<Predicate> filters = new ArrayList<>();
             filters.add(root.get("status").in(LotStatus.STORAGE, LotStatus.EXPIRED));

@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.warehouse.controller;
 
+import com.manhnv.capstonebakerai.common.helper.VnTime;
+
 import com.manhnv.capstonebakerai.common.response.ApiResponse;
 import com.manhnv.capstonebakerai.warehouse.dto.StockTransactionFilter;
 import com.manhnv.capstonebakerai.warehouse.dto.StockTransactionResponse;
@@ -42,7 +44,7 @@ public class StockTransactionController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime to,
             @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable) {
         StockTransactionFilter filter = new StockTransactionFilter(
-                productId, stockLotId, transactionType, refType, refId, refCode, from, to);
+                productId, stockLotId, transactionType, refType, refId, refCode, VnTime.toUtc(from), VnTime.toUtc(to));
         return ApiResponse.success(service.search(filter, pageable));
     }
 }

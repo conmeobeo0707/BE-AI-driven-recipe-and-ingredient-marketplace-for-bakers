@@ -237,6 +237,9 @@ public class SecurityConfig {
                                 HttpMethod.POST, "/api/v1/recipes/videos/render"
                         ).hasAnyRole("ADMIN", "MANAGER", "BAKER_STAFF")
                         .requestMatchers(
+                                HttpMethod.DELETE, "/api/v1/recipes/videos/clips/{clipId}"
+                        ).hasAnyRole("ADMIN", "MANAGER", "BAKER_STAFF")
+                        .requestMatchers(
                                 HttpMethod.DELETE, "/api/v1/recipes/{recipeId}/videos/render"
                         ).hasAnyRole("ADMIN", "MANAGER", "BAKER_STAFF")
                         .requestMatchers(

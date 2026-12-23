@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.videorender.service;
 
+import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.media.enums.R2BucketType;
 import com.manhnv.capstonebakerai.media.service.R2StorageService;
 import com.manhnv.capstonebakerai.videorender.client.GeneratedAsset;
@@ -7,6 +8,8 @@ import com.manhnv.capstonebakerai.videorender.client.ShotstackService;
 import com.manhnv.capstonebakerai.videorender.composer.VideoActionCatalog;
 import com.manhnv.capstonebakerai.videorender.config.VideoClipProperties;
 import com.manhnv.capstonebakerai.videorender.entity.VideoActionClip;
+import com.manhnv.capstonebakerai.videorender.exception.VideoRenderErrorCode;
+import com.manhnv.capstonebakerai.videorender.repository.RecipeVideoRenderRepository;
 import com.manhnv.capstonebakerai.videorender.repository.VideoActionClipRepository;
 import com.manhnv.capstonebakerai.videorender.repository.VideoDishLookRepository;
 import com.manhnv.capstonebakerai.videorender.entity.VideoDishLook;
@@ -14,6 +17,8 @@ import com.manhnv.capstonebakerai.videorender.composer.DishLook;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.videorender.exception.VideoRenderErrorCode;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -31,6 +36,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.startsWith;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -46,8 +52,10 @@ class VideoClipLibraryUnitTest {
     private final VideoClipProperties properties = new VideoClipProperties();
     private final VideoCosts costs = mock(VideoCosts.class);
     private final VideoDishLookRepository dishRepository = mock(VideoDishLookRepository.class);
+    private final RecipeVideoRenderRepository renderRepository = mock(RecipeVideoRenderRepository.class);
     private final VideoClipLibrary library =
-            new VideoClipLibrary(repository, shotstack, storage, new VideoActionCatalog(), properties, costs, dishRepository);
+            new VideoClipLibrary(repository, shotstack, storage, new VideoActionCatalog(), properties, costs, dishRepository,
+                    renderRepository);
     private static final VideoCosts.Payer PAYER =
             new VideoCosts.Payer(UUID.randomUUID(), UUID.randomUUID(), "Bánh flan", UUID.randomUUID());
 
@@ -476,16 +484,16 @@ class VideoClipLibraryUnitTest {
     void regenerateClip_alreadyGenerating_shouldThrowConflict() {
         VideoActionClip bad = doneClip();
         when(repository.claimForRegeneration(eq(bad.getId()), any())).thenReturn(0);
-        assertThatThrownBy(() -> library.regenerate(bad.getId(), null)).isInstanceOf(ResponseStatusException.class)
-                .satisfies(e -> assertThat(((ResponseStatusException) e).getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
+        assertThatThrownBy(() -> library.regenerate(bad.getId(), null)).isInstanceOf(AppException.class)
+                .extracting("errorCode").isEqualTo(VideoRenderErrorCode.VIDEO_CLIP_IN_PROGRESS);
         verify(shotstack, never()).generate(any(), anyString());
     }
 
     // UTCID04
     @Test
     void regenerateClip_unknownClip_shouldThrowNotFound() {
-        assertThatThrownBy(() -> library.regenerate(UUID.randomUUID(), null)).isInstanceOf(ResponseStatusException.class)
-                .satisfies(e -> assertThat(((ResponseStatusException) e).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND));
+        assertThatThrownBy(() -> library.regenerate(UUID.randomUUID(), null)).isInstanceOf(AppException.class)
+                .extracting("errorCode").isEqualTo(VideoRenderErrorCode.VIDEO_CLIP_NOT_FOUND);
     }
 
     // UTCID01
@@ -518,5 +526,78 @@ class VideoClipLibraryUnitTest {
         when(shotstack.getGeneration("g-bad")).thenReturn(new GeneratedAsset("g-bad", "failed", null, "nsfw"));
         library.refreshPending();
         verify(costs).refund("g-bad");
+    }
+
+    /** A clip in the library that can be deleted. */
+    private VideoActionClip deletableClip(String status, String url) {
+        VideoActionClip clip = clip(status, 1);
+        clip.setUrl(url);
+        when(repository.findById(clip.getId())).thenReturn(Optional.of(clip));
+        when(repository.deleteUnlessPending(clip.getId())).thenReturn(1);
+        when(storage.publicObjectKey("https://r2/a.mp4")).thenReturn(Optional.of("a.mp4"));
+        return clip;
+    }
+
+    private void assertDeleteRefused(UUID clipId, VideoRenderErrorCode code) {
+        assertThatThrownBy(() -> library.delete(clipId)).isInstanceOf(AppException.class)
+                .satisfies(e -> assertThat(((AppException) e).getErrorCode()).isEqualTo(code));
+        verify(storage, never()).delete(any(), anyString());
+    }
+
+    // UTCID01
+    @Test
+    void deleteClip_doneClip_shouldDeleteRowAndFile() {
+        VideoActionClip clip = deletableClip("DONE", "https://r2/a.mp4");
+        assertThat(library.delete(clip.getId())).isSameAs(clip);
+        verify(repository).deleteUnlessPending(clip.getId());
+        verify(storage).delete(R2BucketType.PUBLIC, "a.mp4");
+    }
+
+    // UTCID02
+    @Test
+    void deleteClip_failedClipWithoutFile_shouldDeleteRowOnly() {
+        VideoActionClip clip = deletableClip("FAILED", null);
+        library.delete(clip.getId());
+        verify(repository).deleteUnlessPending(clip.getId());
+        verify(storage, never()).delete(any(), anyString());
+    }
+
+    // UTCID03
+    @Test
+    void deleteClip_unknownClip_shouldThrowNotFound() {
+        assertDeleteRefused(UUID.randomUUID(), VideoRenderErrorCode.VIDEO_CLIP_NOT_FOUND);
+    }
+
+    // UTCID04
+    @Test
+    void deleteClip_pendingClip_shouldThrowConflict() {
+        VideoActionClip clip = deletableClip("PENDING", "https://r2/a.mp4");
+        assertDeleteRefused(clip.getId(), VideoRenderErrorCode.VIDEO_CLIP_GENERATING);
+        verify(repository, never()).deleteUnlessPending(any());
+    }
+
+    // UTCID05
+    @Test
+    void deleteClip_videoBeingMade_shouldThrowConflict() {
+        VideoActionClip clip = deletableClip("DONE", "https://r2/a.mp4");
+        when(renderRepository.existsByStatusIn(List.of("PLANNING", "GENERATING_CLIPS", "PROCESSING"))).thenReturn(true);
+        assertDeleteRefused(clip.getId(), VideoRenderErrorCode.VIDEO_CLIP_IN_USE);
+        verify(repository, never()).deleteUnlessPending(any());
+    }
+
+    // UTCID06
+    @Test
+    void deleteClip_regeneratedMeanwhile_shouldThrowConflictAndKeepFile() {
+        VideoActionClip clip = deletableClip("DONE", "https://r2/a.mp4");
+        when(repository.deleteUnlessPending(clip.getId())).thenReturn(0);
+        assertDeleteRefused(clip.getId(), VideoRenderErrorCode.VIDEO_CLIP_GENERATING);
+    }
+
+    // UTCID07
+    @Test
+    void deleteClip_storageFails_shouldThrowSoTheTransactionRollsBack() {
+        VideoActionClip clip = deletableClip("DONE", "https://r2/a.mp4");
+        doThrow(new IllegalStateException("R2 down")).when(storage).delete(R2BucketType.PUBLIC, "a.mp4");
+        assertThatThrownBy(() -> library.delete(clip.getId())).hasMessage("R2 down");
     }
 }

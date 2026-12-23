@@ -34,6 +34,6 @@ jobs:
             --source . \
             --region asia-southeast1 \
             --project project-7f99c68a-e1a1-41cd-b7f \
-            --use-http2 \
+            --no-use-http2 \
             --timeout 1200 \
             --quiet

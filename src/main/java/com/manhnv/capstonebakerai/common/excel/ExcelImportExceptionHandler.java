@@ -1,9 +1,9 @@
 package com.manhnv.capstonebakerai.common.excel;
 
+import com.manhnv.capstonebakerai.common.exception.CommonErrorCode;
 import com.manhnv.capstonebakerai.common.response.ApiResponse;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -21,11 +21,8 @@ public class ExcelImportExceptionHandler {
     @ExceptionHandler(ExcelImportValidationException.class)
     public ResponseEntity<ApiResponse<List<ImportError>>> handleExcelImportValidation(
             ExcelImportValidationException exception) {
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                .body(ApiResponse.<List<ImportError>>builder()
-                        .success(false)
-                        .message(exception.getMessage())
-                        .data(exception.getErrors())
-                        .build());
+        CommonErrorCode code = CommonErrorCode.IMPORT_VALIDATION_FAILED;
+        return ResponseEntity.status(code.getHttpStatus())
+                .body(ApiResponse.error(code.name(), exception.getMessage(), exception.getErrors()));
     }
 }

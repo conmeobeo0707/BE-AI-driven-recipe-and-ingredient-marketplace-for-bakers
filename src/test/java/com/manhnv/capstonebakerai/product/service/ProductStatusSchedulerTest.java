@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.product.service;
 
+import com.manhnv.capstonebakerai.common.helper.VnTime;
 import com.manhnv.capstonebakerai.product.enums.ProductStatus;
 import com.manhnv.capstonebakerai.product.repository.ProductRepository;
 import com.manhnv.capstonebakerai.warehouse.enums.LotStatus;
@@ -9,6 +10,7 @@ import com.manhnv.capstonebakerai.warehouse.repository.StockReservationItemRepos
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -34,14 +36,35 @@ class ProductStatusSchedulerTest {
     }
 
     @Test
+    void refreshesLotsAtVietnamMidnightWhileUtcDateIsUnchanged() {
+        UUID productId = UUID.randomUUID();
+        LocalDateTime previous = LocalDateTime.of(2026, 12, 23, 16, 59);
+        LocalDateTime now = LocalDateTime.of(2026, 12, 23, 17, 0);
+        ReflectionTestUtils.setField(scheduler, "checkedThrough", previous);
+        when(lots.findProductIdsWithNewlyExpiredLots(LotStatus.STORAGE,
+                LocalDate.of(2026, 12, 23), LocalDate.of(2026, 12, 24)))
+                .thenReturn(List.of(productId));
+
+        try (var time = mockStatic(VnTime.class, CALLS_REAL_METHODS)) {
+            time.when(VnTime::nowUtc).thenReturn(now);
+            scheduler.refreshExpiredAvailability();
+        }
+
+        verify(lots).findProductIdsWithNewlyExpiredLots(LotStatus.STORAGE,
+                LocalDate.of(2026, 12, 23), LocalDate.of(2026, 12, 24));
+        verify(reservations).findProductIdsWithNewlyExpiredReservations(StockReservationStatus.ACTIVE, previous, now);
+        verify(productService).refreshStatuses(List.of(productId));
+    }
+
+    @Test
     void refreshesProductsWhenLotsOrReservationsExpire() {
         UUID lotProduct = UUID.randomUUID();
         UUID both = UUID.randomUUID();
-        LocalDateTime previous = LocalDateTime.now().minusDays(1);
+        LocalDateTime previous = VnTime.nowUtc().minusDays(1);
         ReflectionTestUtils.setField(scheduler, "checkedThrough", previous);
         when(reservations.findProductIdsWithNewlyExpiredReservations(eq(StockReservationStatus.ACTIVE), eq(previous), any()))
                 .thenReturn(List.of(both));
-        when(lots.findProductIdsWithNewlyExpiredLots(eq(LotStatus.STORAGE), eq(previous.toLocalDate()), any()))
+        when(lots.findProductIdsWithNewlyExpiredLots(eq(LotStatus.STORAGE), eq(VnTime.toVnDate(previous)), any()))
                 .thenReturn(List.of(lotProduct, both));
 
         scheduler.refreshExpiredAvailability();

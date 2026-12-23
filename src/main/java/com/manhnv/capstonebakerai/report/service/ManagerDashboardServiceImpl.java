@@ -4,6 +4,7 @@ import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.common.helper.VnTime;
 import com.manhnv.capstonebakerai.order.enums.ReplacementCause;
 import com.manhnv.capstonebakerai.order.exception.OrderErrorCode;
+import com.manhnv.capstonebakerai.report.exception.ReportErrorCode;
 import com.manhnv.capstonebakerai.report.constant.DashboardThresholds;
 import com.manhnv.capstonebakerai.report.dto.response.CashFlowResponse;
 import com.manhnv.capstonebakerai.report.dto.response.DiscountReportResponse;
@@ -116,8 +117,13 @@ public class ManagerDashboardServiceImpl implements ManagerDashboardService {
     public CashFlowResponse getCashFlow(YearMonth from, YearMonth to) {
         YearMonth end = to != null ? to : YearMonth.now(VnDateRange.VN);
         YearMonth start = from != null ? from : end.minusMonths(DashboardThresholds.CASH_FLOW_RANGE_MONTHS - 1L);
-        if (start.isAfter(end) || start.until(end, ChronoUnit.MONTHS) >= DashboardThresholds.CASH_FLOW_MAX_MONTHS) {
+        if (start.isAfter(end)) {
             throw new AppException(OrderErrorCode.INVALID_DATE_RANGE);
+        }
+        if (start.until(end, ChronoUnit.MONTHS) >= DashboardThresholds.CASH_FLOW_MAX_MONTHS) {
+            ReportErrorCode code = ReportErrorCode.DATE_RANGE_TOO_LONG;
+            throw new AppException(code, code.getMessage(),
+                    Map.of("maxMonths", DashboardThresholds.CASH_FLOW_MAX_MONTHS));
         }
         VnDateRange range = new VnDateRange(start.atDay(1), end.atEndOfMonth());
         Map<String, CashFlowRow> byMonth = repository.findMonthlyCashFlow(range.startUtc(), range.endUtc()).stream()

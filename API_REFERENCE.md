@@ -397,10 +397,11 @@ Related webhook: `POST /api/v1/media/videos/webhook` (see §32, `ShotstackWebhoo
 ## 32. Media — `media/controller/MediaController.java`
 Base path: `/api/v1/media`
 
-| Method | Path | Request Body (multipart) | Response Body | Auth | Purpose |
+| Method | Path | Request Body | Response Body | Auth | Purpose |
 |---|---|---|---|---|---|
 | POST | `/images` | form field `files`(List<MultipartFile>, 1-10 files; each ≤5 MB, total ≤25 MB; JPEG/PNG/WebP) | `List<MediaResponse{id, url, type(IMAGE\|VIDEO), status(TEMP\|ATTACHED\|DELETING)}>` | Global default (`authenticated()`, no `@PreAuthorize`) | Upload multiple images, creates media records in TEMP status. **Now a batch endpoint (`files`, not `file`), replacing the single-file version in the prior doc.** |
-| POST | `/videos` | form field `file`(MultipartFile, required, ≤250 MB; MP4/MOV/WebM) | `MediaResponse` | Global default | Upload one video |
+| POST | `/videos/presign` | JSON `CreateVideoUploadRequest{fileName(NotBlank), contentType?, size(NotNull, bytes, ≤100 MB)}`; MP4/MOV/WebM | `VideoUploadUrlResponse{uploadId, uploadUrl, contentType, expiresAt}` | Global default | Step 1 of a video upload: presigned R2 URL, valid 10 minutes. The client then `PUT`s the raw file to `uploadUrl` with exactly the returned `contentType`, the declared size and no `Authorization` header |
+| POST | `/videos/complete` | JSON `CompleteVideoUploadRequest{uploadId(NotBlank)}` | `MediaResponse` | Global default; only the user who created the upload (others get 404 `VIDEO_UPLOAD_NOT_FOUND`) | Last step: checks the size and content of the uploaded file, then creates a TEMP VIDEO media. Can be retried with the same `uploadId` after a network error or 5xx |
 | DELETE | `/{id}` | path `id` | `MediaResponse` | Global default | Delete media by id; only allowed while status is TEMP or DELETING |
 
 ## 33. Media — `videorender/controller/ShotstackWebhookController.java`

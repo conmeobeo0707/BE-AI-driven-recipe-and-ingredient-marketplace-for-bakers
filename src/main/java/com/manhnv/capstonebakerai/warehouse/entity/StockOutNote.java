@@ -1,5 +1,9 @@
 package com.manhnv.capstonebakerai.warehouse.entity;
 
+import com.manhnv.capstonebakerai.common.helper.VnTime;
+
+import tools.jackson.databind.annotation.JsonSerialize;
+
 import com.manhnv.capstonebakerai.warehouse.enums.NoteStatus;
 import com.manhnv.capstonebakerai.warehouse.enums.StockOutType;
 import jakarta.persistence.*;
@@ -37,19 +41,24 @@ public class StockOutNote {
     @Column(name = "approved_by")
     private UUID approvedBy;
     @Column(name = "approved_at")
+    @JsonSerialize(converter = VnTime.UtcToVn.class)
     private LocalDateTime approvedAt;
     @Column(name = "started_by")
     private UUID startedBy;
     @Column(name = "started_at")
+    @JsonSerialize(converter = VnTime.UtcToVn.class)
     private LocalDateTime startedAt;
     @Column(name = "completed_at")
+    @JsonSerialize(converter = VnTime.UtcToVn.class)
     private LocalDateTime completedAt;
     @Column(name = "rejection_reason", columnDefinition = "text")
     private String rejectionReason;
     @Column(name = "stocktake_note_id", updatable = false)
     private UUID stocktakeNoteId;
     @Column(name = "updated_at")
-    private LocalDateTime updatedAt = LocalDateTime.now();
+    @JsonSerialize(converter = VnTime.UtcToVn.class)
+    private LocalDateTime updatedAt = VnTime.nowUtc();
     @Column(name = "created_at", updatable = false)
-    private LocalDateTime createdAt = LocalDateTime.now();
+    @JsonSerialize(converter = VnTime.UtcToVn.class)
+    private LocalDateTime createdAt = VnTime.nowUtc();
 }
