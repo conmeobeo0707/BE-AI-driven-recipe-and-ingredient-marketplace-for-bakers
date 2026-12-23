@@ -180,7 +180,7 @@ public class PaymentServiceImpl implements PaymentService {
         }
 
         markPaid(payment, ReceiptCategoryType.SALE,
-                data.getReference(), "Thanh toán PayOS, orderCode=" + data.getOrderCode());
+                data.getReference(), "Thanh toán PayOS, mã giao dịch: " + data.getOrderCode());
         eventPublisher.publishEvent(new PaymentPaidEvent(payment.getOrderId()));
         return true;
     }
