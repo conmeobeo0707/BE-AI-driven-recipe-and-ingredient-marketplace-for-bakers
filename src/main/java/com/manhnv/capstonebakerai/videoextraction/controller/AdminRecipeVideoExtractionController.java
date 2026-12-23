@@ -27,7 +27,7 @@ public class AdminRecipeVideoExtractionController {
     @Operation(
             summary = "Tóm tắt video thành recipe (không lưu DB)",
             description = """
-                    Role ADMIN, MANAGER, STAFF hoặc BAKER_STAFF. mediaId là media VIDEO đã upload qua POST /api/v1/media/videos.
+                    Role ADMIN, MANAGER, STAFF hoặc BAKER_STAFF. mediaId là media VIDEO đã upload qua POST /api/v1/media/videos/complete.
                     Không lưu gì vào DB.
                     Kết quả có thông tin khớp category/ingredient/tool theo cùng cách API customer so khớp khi lưu
                     (categoryId là category "Khác" nếu không khớp và category đó đã tồn tại).

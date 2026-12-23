@@ -2,7 +2,9 @@ package com.manhnv.capstonebakerai.media.service.impl;
 
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.config.R2Properties;
+import com.manhnv.capstonebakerai.media.dto.request.CreateVideoUploadRequest;
 import com.manhnv.capstonebakerai.media.dto.response.MediaResponse;
+import com.manhnv.capstonebakerai.media.dto.response.VideoUploadUrlResponse;
 import com.manhnv.capstonebakerai.media.entity.Media;
 import com.manhnv.capstonebakerai.media.enums.MediaStatus;
 import com.manhnv.capstonebakerai.media.enums.MediaType;
@@ -12,6 +14,8 @@ import com.manhnv.capstonebakerai.media.repository.MediaRepository;
 import com.manhnv.capstonebakerai.media.scheduler.MediaCleanupScheduler;
 import com.manhnv.capstonebakerai.media.service.MediaCleanupService;
 import com.manhnv.capstonebakerai.media.service.R2StorageService;
+import com.manhnv.capstonebakerai.media.service.R2StorageService.PresignedUpload;
+import com.manhnv.capstonebakerai.media.service.R2StorageService.StoredObject;
 import com.manhnv.capstonebakerai.testsupport.TestAuth;
 import org.assertj.core.api.ThrowableAssert;
 import org.junit.jupiter.api.AfterEach;
@@ -246,86 +250,113 @@ class MediaServicesUnitTest {
         verify(storage).delete(R2BucketType.PUBLIC, keys.get(0));
     }
 
-    // UTCID01
+    private String pendingKey(String uploadId) {
+        return "uploads/videos/" + uploaderId + "/" + uploadId;
+    }
+
+    private String uploaded(String extension, long size, byte[] header) {
+        String uploadId = UUID.randomUUID() + "." + extension;
+        when(storage.find(R2BucketType.PRIVATE, pendingKey(uploadId))).thenReturn(Optional.of(new StoredObject(size, "etag")));
+        when(storage.readFirstBytes(R2BucketType.PRIVATE, pendingKey(uploadId), "etag", 12)).thenReturn(header);
+        return uploadId;
+    }
+
+    private VideoUploadUrlResponse presign(String fileName, String contentType, long size) {
+        when(storage.createUploadUrl(any(), anyString(), anyString(), anyLong())).thenAnswer(inv ->
+                new PresignedUpload(URI.create("https://r2/" + inv.getArgument(1)).toURL(), Instant.EPOCH));
+        return mediaService.createVideoUpload(new CreateVideoUploadRequest(fileName, contentType, size));
+    }
+
     @Test
-    void uploadVideo_mp4_shouldStoreTempVideoWithPublicUrl() {
-        MediaResponse response = mediaService.uploadVideo(file("clip.mp4", "video/mp4", ftyp(1000)));
+    void createVideoUpload_mp4_shouldSignPrivateKeyOfTheUser() {
+        VideoUploadUrlResponse response = presign("clip.mp4", "video/mp4", 1000);
+        assertThat(response.uploadId()).matches("[0-9a-f-]{36}\\.mp4");
+        assertThat(response.uploadUrl()).isEqualTo("https://r2/" + pendingKey(response.uploadId()));
+        assertThat(response.contentType()).isEqualTo("video/mp4");
+        assertThat(response.expiresAt()).isEqualTo(Instant.EPOCH);
+        verify(storage).createUploadUrl(R2BucketType.PRIVATE, pendingKey(response.uploadId()), "video/mp4", 1000);
+        verify(mediaRepository, never()).save(any());
+    }
+
+    @Test
+    void createVideoUpload_eachSupportedType_shouldChooseContentType() {
+        assertThat(presign("clip.mov", "video/quicktime", 1).contentType()).isEqualTo("video/quicktime");
+        assertThat(presign("clip.MOV", "application/octet-stream", 1).contentType()).isEqualTo("video/quicktime");
+        assertThat(presign("clip.mov", "video/mp4", 1).contentType()).isEqualTo("video/quicktime");
+        assertThat(presign("clip.m4v", null, 1).contentType()).isEqualTo("video/mp4");
+        assertThat(presign("clip", "video/webm;codecs=vp9", 1).contentType()).isEqualTo("video/webm");
+    }
+
+    @Test
+    void createVideoUpload_unsupportedType_shouldThrowInvalidVideoType() {
+        assertError(() -> presign("clip.avi", "video/x-msvideo", 1), MediaErrorCode.INVALID_VIDEO_TYPE);
+        assertError(() -> presign("clip.avi", "", 1), MediaErrorCode.INVALID_VIDEO_TYPE);
+        assertError(() -> presign("clip.mp4", "text/html", 1), MediaErrorCode.INVALID_VIDEO_TYPE);
+    }
+
+    @Test
+    void createVideoUpload_size_shouldAcceptUpTo100Megabytes() {
+        assertThat(presign("clip.mp4", "video/mp4", 100L * MB).uploadId()).endsWith(".mp4");
+        assertError(() -> presign("clip.mp4", "video/mp4", 100L * MB + 1), MediaErrorCode.FILE_TOO_LARGE);
+        assertError(() -> presign("clip.mp4", "video/mp4", 0), MediaErrorCode.FILE_REQUIRED);
+    }
+
+    @Test
+    void completeVideoUpload_mp4_shouldCopyToPublicBucketAndStoreTempVideo() {
+        String uploadId = uploaded("mp4", 100L * MB, ftyp(12));
+        MediaResponse response = mediaService.completeVideoUpload(uploadId);
         assertThat(response.getType()).isEqualTo(MediaType.VIDEO);
         assertThat(response.getStatus()).isEqualTo(MediaStatus.TEMP);
         assertThat(response.getUrl()).matches("https://cdn\\.example\\.com/media/videos/[0-9a-f-]+\\.mp4");
+        String key = response.getUrl().substring("https://cdn.example.com/".length());
+        verify(storage).copy(R2BucketType.PRIVATE, pendingKey(uploadId), "etag", R2BucketType.PUBLIC, key, "video/mp4");
+        ArgumentCaptor<Media> saved = ArgumentCaptor.forClass(Media.class);
+        verify(mediaRepository).save(saved.capture());
+        assertThat(saved.getValue().getUploadedBy()).isEqualTo(uploaderId);
+        assertThat(saved.getValue().getTempSince()).isNotNull();
     }
 
-    // UTCID02
     @Test
-    void uploadVideo_mov_shouldUseQuicktimeType() {
-        assertThat(mediaService.uploadVideo(file("clip.mov", "video/quicktime", ftyp(1000))).getUrl()).endsWith(".mov");
-        verify(storage).upload(eq(R2BucketType.PUBLIC), anyString(), any(ContentStreamProvider.class), anyLong(), eq("video/quicktime"));
+    void completeVideoUpload_movAndWebm_shouldUseTypeFromContent() {
+        assertThat(mediaService.completeVideoUpload(uploaded("mov", 1000, ftyp(12))).getUrl()).endsWith(".mov");
+        assertThat(mediaService.completeVideoUpload(uploaded("mp4", 1000, webm(12))).getUrl()).endsWith(".webm");
     }
 
-    // UTCID03
     @Test
-    void uploadVideo_webm_shouldKeepWebmExtension() {
-        assertThat(mediaService.uploadVideo(file("clip.webm", "video/webm", webm(1000))).getUrl()).endsWith(".webm");
-    }
-
-    // UTCID04
-    @Test
-    void uploadVideo_movWithGenericContentType_shouldDetectQuicktime() {
-        assertThat(mediaService.uploadVideo(file("clip.mov", "application/octet-stream", ftyp(1000))).getUrl()).endsWith(".mov");
-        verify(storage).upload(eq(R2BucketType.PUBLIC), anyString(), any(ContentStreamProvider.class), anyLong(), eq("video/quicktime"));
-    }
-
-    // UTCID05
-    @Test
-    void uploadVideo_fileOfExactly250Megabytes_shouldBeAccepted() throws java.io.IOException {
-        // Exactly 250 MB (the limit). The content is streamed, so a mock with an MP4 header stands in for the bytes.
-        MultipartFile big = mock(MultipartFile.class);
-        when(big.isEmpty()).thenReturn(false);
-        when(big.getSize()).thenReturn(250L * MB);
-        when(big.getOriginalFilename()).thenReturn("big.mp4");
-        when(big.getContentType()).thenReturn("video/mp4");
-        when(big.getInputStream()).thenAnswer(inv -> new java.io.ByteArrayInputStream(ftyp(64)));
-        assertThat(mediaService.uploadVideo(big).getUrl()).endsWith(".mp4");
-    }
-
-    // UTCID06
-    @Test
-    void uploadVideo_nullFile_shouldThrowFileRequired() {
-        assertError(() -> mediaService.uploadVideo(null), MediaErrorCode.FILE_REQUIRED);
+    void completeVideoUpload_notAVideo_shouldNotPublishFile() {
+        String uploadId = uploaded("mp4", 1000, ascii(12, 8, "AVI ", ascii(12, 0, "RIFF", null)));
+        assertError(() -> mediaService.completeVideoUpload(uploadId), MediaErrorCode.INVALID_VIDEO_TYPE);
+        verify(storage, never()).copy(any(), any(), any(), any(), any(), any());
         verify(mediaRepository, never()).save(any());
     }
 
-    // UTCID07
     @Test
-    void uploadVideo_emptyFile_shouldThrowFileRequired() {
-        assertError(() -> mediaService.uploadVideo(file("empty.mp4", "video/mp4", new byte[0])),
-                MediaErrorCode.FILE_REQUIRED);
-        verify(mediaRepository, never()).save(any());
+    void completeVideoUpload_wrongSize_shouldNotPublishFile() {
+        String big = uploaded("mp4", 100L * MB + 1, ftyp(12));
+        String empty = uploaded("mp4", 0, new byte[0]);
+        assertError(() -> mediaService.completeVideoUpload(big), MediaErrorCode.FILE_TOO_LARGE);
+        assertError(() -> mediaService.completeVideoUpload(empty), MediaErrorCode.FILE_REQUIRED);
+        verify(storage, never()).copy(any(), any(), any(), any(), any(), any());
     }
 
-    // UTCID08
     @Test
-    void uploadVideo_fileOver250Megabytes_shouldThrowFileTooLarge() {
-        assertError(() -> mediaService.uploadVideo(sizedOnly(250L * MB + 1)),
-                MediaErrorCode.FILE_TOO_LARGE);
-        verify(mediaRepository, never()).save(any());
+    void completeVideoUpload_missingMalformedOrOtherUsersUpload_shouldThrowNotFound() {
+        when(storage.find(any(), anyString())).thenReturn(Optional.empty());
+        assertError(() -> mediaService.completeVideoUpload(UUID.randomUUID() + ".mp4"), MediaErrorCode.VIDEO_UPLOAD_NOT_FOUND);
+        assertError(() -> mediaService.completeVideoUpload("../" + UUID.randomUUID() + ".mp4"), MediaErrorCode.VIDEO_UPLOAD_NOT_FOUND);
+        String uploadId = uploaded("mp4", 1000, ftyp(12));
+        TestAuth.login(UUID.randomUUID(), "ROLE_CUSTOMER");
+        assertError(() -> mediaService.completeVideoUpload(uploadId), MediaErrorCode.VIDEO_UPLOAD_NOT_FOUND);
     }
 
-    // UTCID09
     @Test
-    void uploadVideo_aviContentType_shouldThrowInvalidVideoType() {
-        assertError(() -> mediaService.uploadVideo(file("clip.avi", "video/x-msvideo", ftyp(1000))),
-                MediaErrorCode.INVALID_VIDEO_TYPE);
-        verify(mediaRepository, never()).save(any());
-    }
-
-    // UTCID10
-    @Test
-    void uploadVideo_aviContent_shouldThrowInvalidVideoType() {
-        byte[] avi = ascii(1000, 8, "AVI ", ascii(1000, 0, "RIFF", null));
-        assertError(() -> mediaService.uploadVideo(file("clip.avi", "video/avi", avi)),
-                MediaErrorCode.INVALID_VIDEO_TYPE);
-        verify(mediaRepository, never()).save(any());
+    void completeVideoUpload_databaseFails_shouldDeletePublicCopyOnly() {
+        String uploadId = uploaded("mp4", 1000, ftyp(12));
+        RuntimeException databaseDown = new RuntimeException("database unavailable");
+        doThrow(databaseDown).when(mediaRepository).save(any());
+        assertThatThrownBy(() -> mediaService.completeVideoUpload(uploadId)).isSameAs(databaseDown);
+        verify(storage).delete(eq(R2BucketType.PUBLIC), org.mockito.ArgumentMatchers.startsWith("media/videos/"));
+        verify(storage, never()).delete(eq(R2BucketType.PRIVATE), anyString());
     }
 
     private Media stored(MediaStatus status) {
@@ -447,14 +478,6 @@ class MediaServicesUnitTest {
     void uploadImages_signedInUser_shouldRecordUploader() {
         ArgumentCaptor<Media> saved = ArgumentCaptor.forClass(Media.class);
         mediaService.uploadImages(List.of(file("a.jpg", "image/jpeg", jpeg(1000))));
-        verify(mediaRepository).save(saved.capture());
-        assertThat(saved.getValue().getUploadedBy()).isEqualTo(uploaderId);
-    }
-
-    @Test
-    void uploadVideo_signedInUser_shouldRecordUploader() {
-        ArgumentCaptor<Media> saved = ArgumentCaptor.forClass(Media.class);
-        mediaService.uploadVideo(file("clip.mp4", "video/mp4", ftyp(1000)));
         verify(mediaRepository).save(saved.capture());
         assertThat(saved.getValue().getUploadedBy()).isEqualTo(uploaderId);
     }

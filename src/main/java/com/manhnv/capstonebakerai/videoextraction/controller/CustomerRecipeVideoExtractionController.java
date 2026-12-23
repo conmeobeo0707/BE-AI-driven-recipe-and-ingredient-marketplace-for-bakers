@@ -35,7 +35,7 @@ public class CustomerRecipeVideoExtractionController {
     @Operation(
             summary = "Tạo job tóm tắt video thành recipe (xử lý nền)",
             description = """
-                    Role CUSTOMER. mediaId là media VIDEO đã upload qua POST /api/v1/media/videos (mp4, mov, webm).
+                    Role CUSTOMER. mediaId là media VIDEO đã upload qua POST /api/v1/media/videos/complete (mp4, mov, webm).
                     Trả 202 ngay với job (status PENDING); AI chạy nền. Client polling
                     GET /api/v1/recipes/video-extractions/jobs/{jobId} (khoảng 3-5 giây một lần) tới khi status là SUCCEEDED hoặc FAILED.
                     Response của POST là job, không chứa recipe. Khi job SUCCEEDED, GET job trả result gồm
@@ -49,7 +49,7 @@ public class CustomerRecipeVideoExtractionController {
                     Lỗi trả ngay trong request này, trước khi tạo job và trước khi trừ điểm:
                     EXTRACTION_NOT_CONFIGURED (503), CUSTOMER_PROFILE_NOT_FOUND (404), MEDIA_NOT_FOUND (404),
                     MEDIA_ACCESS_DENIED (403), MEDIA_NOT_VIDEO (400), UNSUPPORTED_VIDEO_TYPE (415),
-                    VIDEO_TOO_LARGE (413, quá app.recipe-video-extraction.max-video-bytes, mặc định 250MB), VIDEO_NOT_READABLE (422).
+                    VIDEO_TOO_LARGE (413, quá app.recipe-video-extraction.max-video-bytes, mặc định 100MB), VIDEO_NOT_READABLE (422).
                     Tạo job và trừ điểm cùng một transaction. Không đủ điểm: INSUFFICIENT_POINTS (402), không có job.
                     Hàng đợi đầy: EXTRACTION_BUSY (503) kèm header Retry-After (giây, mặc định 120); điểm được hoàn.
                     Job quá app.recipe-video-extraction.job-timeout (mặc định 30 phút) bị đánh FAILED với AI_TIMEOUT và hoàn điểm.
