@@ -4,7 +4,10 @@ import com.manhnv.capstonebakerai.common.helper.VnTime;
 
 import com.manhnv.capstonebakerai.common.response.ApiResponse;
 import com.manhnv.capstonebakerai.product.service.ProductService;
+import com.manhnv.capstonebakerai.warehouse.dto.ExpiringLotResponse;
 import com.manhnv.capstonebakerai.warehouse.entity.StockLot;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import com.manhnv.capstonebakerai.warehouse.enums.LotStatus;
 import com.manhnv.capstonebakerai.warehouse.repository.StockLotRepository;
 import com.manhnv.capstonebakerai.warehouse.service.InventoryService;
@@ -57,9 +60,17 @@ public class InventoryController {
                 ? lots.findByProductIdOrderByExpiryDateAscCreatedAtAsc(productId)
                 : lots.findPositiveLotsByProduct(productId, List.of(LotStatus.STORAGE, LotStatus.EXPIRED)));
     }
+    private static final int MIN_EXPIRING_LOT_LIMIT = 1;
+    private static final int MAX_EXPIRING_LOT_LIMIT = 100;
+    @Operation(summary = "Lô STORAGE còn hàng sắp hết hạn",
+            description = "Sắp theo expiryDate tăng dần, rồi createdAt, rồi lotId. Mỗi lô có thêm productName.")
     @GetMapping("/expiring-lots")
-    public ApiResponse<List<StockLot>> expiring(@RequestParam(defaultValue="30") @Min(0) @Max(3650) int withinDays){
-        return ApiResponse.success(inventory.getExpiringLots(withinDays));
+    public ApiResponse<List<ExpiringLotResponse>> expiring(
+            @Parameter(description = "Số ngày tính từ hôm nay (0–3650)")
+            @RequestParam(defaultValue="30") @Min(0) @Max(3650) int withinDays,
+            @Parameter(description = "Số lô tối đa trả về (1–100). Không truyền thì trả đủ.")
+            @RequestParam(required=false) @Min(MIN_EXPIRING_LOT_LIMIT) @Max(MAX_EXPIRING_LOT_LIMIT) Integer limit){
+        return ApiResponse.success(inventory.getExpiringLots(withinDays, limit));
     }
     @GetMapping("/expired-lots")
     public ApiResponse<List<StockLot>> expired(){
