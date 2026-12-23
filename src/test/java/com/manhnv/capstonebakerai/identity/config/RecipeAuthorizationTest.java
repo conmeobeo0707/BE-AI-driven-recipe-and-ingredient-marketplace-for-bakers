@@ -61,6 +61,7 @@ class RecipeAuthorizationTest {
                 new Endpoint(HttpMethod.PATCH, "/api/v1/recipes/id/status"),
                 new Endpoint(HttpMethod.POST, "/api/v1/recipes/videos/render"),
                 new Endpoint(HttpMethod.DELETE, "/api/v1/recipes/id/videos/render"),
+                new Endpoint(HttpMethod.DELETE, "/api/v1/recipes/videos/clips/id"),
                 new Endpoint(HttpMethod.GET, "/api/v1/recipes/id/videos/render"),
                 new Endpoint(HttpMethod.GET, "/api/v1/recipes/import-template"),
                 new Endpoint(HttpMethod.POST, "/api/v1/recipes/import"),
