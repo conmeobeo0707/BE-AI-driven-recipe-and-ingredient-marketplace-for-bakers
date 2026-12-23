@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.quote.service;
 
+import com.manhnv.capstonebakerai.common.helper.VnTime;
+
 import com.manhnv.capstonebakerai.product.dtos.ProductResponse;
 import com.manhnv.capstonebakerai.product.dtos.ProductUnitResponse;
 import com.manhnv.capstonebakerai.product.dtos.WholesaleDiscountTier;
@@ -35,8 +37,8 @@ public class RequestQuotePricingService {
     private final InventoryService inventoryService;
 
     public RequestQuotePricingPreview preview(List<RequestQuoteDetail> details, QuoteLookup lookup) {
-        LocalDateTime now = LocalDateTime.now();
-        return preview(details, lookup, now, now.toLocalDate());
+        LocalDateTime now = VnTime.nowUtc();
+        return preview(details, lookup, now, VnTime.toVnDate(now));
     }
 
     public RequestQuotePricingPreview preview(List<RequestQuoteDetail> details, QuoteLookup lookup,
@@ -98,8 +100,8 @@ public class RequestQuotePricingService {
                 .map(ProductUnitResponse::unitName)
                 .findFirst().orElse(null);
         LocalDate expiryUntil = entity.hasExpiryDiscount()
-                ? now.toLocalDate().plusDays(entity.getExpiryDiscountWithinDays()) : null;
-        BigDecimal expiryQuantity = expiryUntil != null && saleThrough.isAfter(now.toLocalDate())
+                ? VnTime.toVnDate(now).plusDays(entity.getExpiryDiscountWithinDays()) : null;
+        BigDecimal expiryQuantity = expiryUntil != null && saleThrough.isAfter(VnTime.toVnDate(now))
                 ? inventoryService.expiryDiscountQuantity(entity.getProductId(), saleThrough, now, expiryUntil)
                 : product.expiryDiscountQuantity();
         return new ProductPrice(tier, requestedBaseQuantity, expiryQuantity, expiryUntil, baseUnitName,

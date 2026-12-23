@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.warehouse.service;
 
+import com.manhnv.capstonebakerai.common.helper.VnTime;
+
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.warehouse.exception.WarehouseErrorCode;
 import com.manhnv.capstonebakerai.warehouse.dto.StockTransactionFilter;
@@ -158,7 +160,7 @@ public class StockTransactionServiceImpl implements StockTransactionService {
         stockTransaction.setRefType(refType);
         stockTransaction.setRefId(refId);
         stockTransaction.setCreatedBy(currentUserIdOrNull());
-        stockTransaction.setCreatedAt(LocalDateTime.now());
+        stockTransaction.setCreatedAt(VnTime.nowUtc());
         transactions.save(stockTransaction);
     }
 

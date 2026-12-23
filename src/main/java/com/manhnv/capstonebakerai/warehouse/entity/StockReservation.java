@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.warehouse.entity;
 
+import com.manhnv.capstonebakerai.common.helper.VnTime;
+
 import com.manhnv.capstonebakerai.warehouse.enums.StockReservationStatus;
 import jakarta.persistence.*;
 import lombok.Getter;
@@ -30,8 +32,8 @@ public class StockReservation {
     private LocalDateTime expiresAt;
 
     @Column(name = "created_at", nullable = false, updatable = false)
-    private LocalDateTime createdAt = LocalDateTime.now();
+    private LocalDateTime createdAt = VnTime.nowUtc();
 
     @Column(name = "updated_at", nullable = false)
-    private LocalDateTime updatedAt = LocalDateTime.now();
+    private LocalDateTime updatedAt = VnTime.nowUtc();
 }

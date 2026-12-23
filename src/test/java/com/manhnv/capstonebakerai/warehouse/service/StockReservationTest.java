@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.warehouse.service;
 
+import com.manhnv.capstonebakerai.common.helper.VnTime;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.product.dtos.InventoryProduct;
 import com.manhnv.capstonebakerai.product.dtos.InventoryUnit;
@@ -60,7 +61,7 @@ class StockReservationTest {
         lot.setUnitCost(BigDecimal.TEN);
         var reservation = new StockReservation();
         reservation.setReservationId(UUID.randomUUID());
-        reservation.setExpiresAt(LocalDateTime.now().plusMinutes(5));
+        reservation.setExpiresAt(VnTime.nowUtc().plusMinutes(5));
         var allocation = new StockReservationItem();
         allocation.setReservation(reservation);
         allocation.setProductId(productId);
@@ -120,14 +121,14 @@ class StockReservationTest {
         var reservation = new StockReservation();
         reservation.setReservationId(UUID.randomUUID());
         reservation.setOrderId(orderId);
-        LocalDateTime firstDeadline = LocalDateTime.now().plusMinutes(1);
+        LocalDateTime firstDeadline = VnTime.nowUtc().plusMinutes(1);
         reservation.setExpiresAt(firstDeadline);
         when(reservations.lockByOrderId(orderId)).thenReturn(Optional.of(reservation));
 
         assertEquals(firstDeadline, service.prepareOrderReservation(orderId, lines));
         verifyNoInteractions(reservationItems);
 
-        reservation.setExpiresAt(LocalDateTime.now().minusSeconds(1));
+        reservation.setExpiresAt(VnTime.nowUtc().minusSeconds(1));
         var oldAllocation = new StockReservationItem();
         oldAllocation.setProductId(productId);
         when(reservationItems.findByReservationReservationIdOrderByProductIdAscLotIdAsc(reservation.getReservationId()))
@@ -169,10 +170,10 @@ class StockReservationTest {
         UUID orderId = UUID.randomUUID();
         UUID productId = UUID.randomUUID();
         UUID unitId = UUID.randomUUID();
-        LocalDate cutoff = LocalDate.now().plusDays(7);
+        LocalDate cutoff = VnTime.today().plusDays(7);
         var reservation = new StockReservation();
         reservation.setReservationId(UUID.randomUUID());
-        reservation.setExpiresAt(LocalDateTime.now().minusMinutes(1));
+        reservation.setExpiresAt(VnTime.nowUtc().minusMinutes(1));
         when(reservations.lockByOrderId(orderId)).thenReturn(Optional.of(reservation));
         var unit = new InventoryUnit(unitId, productId, BigDecimal.ONE, true, "Pack");
         when(products.getSaleRequirements(productId)).thenReturn(Map.of(productId, BigDecimal.ONE));
@@ -194,6 +195,41 @@ class StockReservationTest {
             assertEquals(WarehouseErrorCode.EXPIRY_DISCOUNT_STOCK_CHANGED, error.getErrorCode());
             verify(reservationItems, never()).saveAll(anyList());
         }
+    }
+
+    @Test
+    void payosReservationCrossingVietnamMidnightRequiresNextDaysStock() {
+        var lots = mock(StockLotRepository.class);
+        var products = mock(ProductService.class);
+        var support = mock(WarehouseSupport.class);
+        var reservations = mock(StockReservationRepository.class);
+        var reservationItems = mock(StockReservationItemRepository.class);
+        var service = new StockOutServiceImpl(mock(StockOutNoteRepository.class), mock(StockOutItemRepository.class),
+                lots, support, products, mock(StockTransactionService.class),
+                mock(StocktakeNoteRepository.class), mock(StocktakeItemRepository.class), mock(UserRepository.class),
+                reservations, reservationItems);
+        UUID productId = UUID.randomUUID();
+        UUID unitId = UUID.randomUUID();
+        var unit = new InventoryUnit(unitId, productId, BigDecimal.ONE, true, "Pack");
+        when(products.getActiveInventoryUnit(productId, unitId)).thenReturn(unit);
+        when(products.getActiveBaseInventoryUnit(productId)).thenReturn(unit);
+        when(products.getSaleRequirements(productId)).thenReturn(Map.of(productId, BigDecimal.ONE));
+        LocalDateTime now = LocalDateTime.of(2026, 12, 23, 16, 50); // 23:50 in Vietnam.
+        LocalDate expectedSaleThrough = LocalDate.of(2026, 12, 24);
+        var lot = new StockLot();
+        lot.setLotId(UUID.randomUUID());
+        lot.setProductId(productId);
+        lot.setCurrentQuantity(BigDecimal.TEN);
+        lot.setExpiryDate(expectedSaleThrough);
+        when(lots.findSaleableLots(productId, LotStatus.STORAGE, expectedSaleThrough)).thenReturn(List.of(lot));
+
+        try (var time = mockStatic(VnTime.class, CALLS_REAL_METHODS)) {
+            time.when(VnTime::nowUtc).thenReturn(now);
+            assertEquals(now.plusMinutes(15), service.prepareOrderReservation(UUID.randomUUID(),
+                    List.of(new StockLine(productId, unitId, 1))));
+        }
+        verify(lots).findSaleableLots(productId, LotStatus.STORAGE, expectedSaleThrough);
+        verify(reservationItems).saveAll(anyList());
     }
 
     @Test
@@ -226,7 +262,7 @@ class StockReservationTest {
                 new InventoryProduct(productId, BigDecimal.TEN, false, ProductStatus.ACTIVE, "Test product")));
         var released = new StockReservation();
         released.setReservationId(UUID.randomUUID());
-        released.setExpiresAt(LocalDateTime.now().plusMinutes(1));
+        released.setExpiresAt(VnTime.nowUtc().plusMinutes(1));
         released.setStatus(StockReservationStatus.RELEASED);
         when(reservations.lockByOrderId(orderId)).thenReturn(Optional.of(released));
 
@@ -253,7 +289,7 @@ class StockReservationTest {
         UUID productId = UUID.randomUUID();
         UUID unitId = UUID.randomUUID();
         var quantity = new BigDecimal("1.00");
-        var expiresAt = LocalDateTime.now().plusMinutes(15);
+        var expiresAt = VnTime.nowUtc().plusMinutes(15);
         var lot = new StockLot();
         lot.setLotId(UUID.randomUUID());
         lot.setProductId(productId);
@@ -265,7 +301,7 @@ class StockReservationTest {
                 useFractionalCombo ? new BigDecimal("0.331") : BigDecimal.ONE));
         when(products.getActiveInventoryUnit(orderProductId, unitId)).thenReturn(unit);
         when(products.getActiveBaseInventoryUnit(productId)).thenReturn(unit);
-        when(lots.findSaleableLots(productId, LotStatus.STORAGE, expiresAt.toLocalDate())).thenReturn(List.of(lot));
+        when(lots.findSaleableLots(productId, LotStatus.STORAGE, VnTime.toVnDate(expiresAt))).thenReturn(List.of(lot));
 
         when(reservationItems.saveAll(anyList())).thenAnswer(invocation -> {
             List<StockReservationItem> allocations = invocation.getArgument(0);

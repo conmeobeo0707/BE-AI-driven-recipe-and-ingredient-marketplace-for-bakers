@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.product.service;
 
+import com.manhnv.capstonebakerai.common.helper.VnTime;
+
 import com.manhnv.capstonebakerai.notification.enums.NotificationRefType;
 import com.manhnv.capstonebakerai.notification.service.NotificationService;
 import com.manhnv.capstonebakerai.product.dtos.LowStockAlertSummary;
@@ -40,7 +42,7 @@ public class LowStockAlertServiceImpl implements LowStockAlertService {
             return new LowStockAlertSummary(lowStockProducts.size(), 0);
         }
 
-        LocalDateTime cooldownStart = LocalDateTime.now().minusHours(ALERT_COOLDOWN_HOURS);
+        LocalDateTime cooldownStart = VnTime.nowUtc().minusHours(ALERT_COOLDOWN_HOURS);
         int sentCount = 0;
         for (ProductResponse product : lowStockProducts) {
             for (UUID recipientId : recipientIds) {

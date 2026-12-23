@@ -1,5 +1,9 @@
 package com.manhnv.capstonebakerai.warehouse.dto;
 
+import com.manhnv.capstonebakerai.common.helper.VnTime;
+
+import tools.jackson.databind.annotation.JsonSerialize;
+
 import com.manhnv.capstonebakerai.warehouse.enums.StockTransactionRefType;
 import com.manhnv.capstonebakerai.warehouse.enums.StockTransactionType;
 import com.manhnv.capstonebakerai.user.dto.UserSummaryResponse;
@@ -18,7 +22,7 @@ public record StockTransactionResponse(
         StockTransactionRefType refType,
         UUID refId,
         UUID createdBy,
-        LocalDateTime createdAt,
+        @JsonSerialize(converter = VnTime.UtcToVn.class) LocalDateTime createdAt,
         String refCode,
         String createdByName) {
 }

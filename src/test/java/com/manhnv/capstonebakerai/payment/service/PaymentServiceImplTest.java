@@ -42,7 +42,7 @@ import vn.payos.model.webhooks.WebhookData;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -330,7 +330,7 @@ class PaymentServiceImplTest {
         assertThat(req.getDescription()).isEqualTo("Thanh toán ORD-001");
         assertThat(req.getReturnUrl()).isEqualTo(RETURN_URL);
         assertThat(req.getCancelUrl()).isEqualTo(CANCEL_URL);
-        assertThat(req.getExpiredAt()).isEqualTo(RESERVATION_EXPIRY.atZone(ZoneId.systemDefault()).toEpochSecond());
+        assertThat(req.getExpiredAt()).isEqualTo(RESERVATION_EXPIRY.toEpochSecond(ZoneOffset.UTC));
 
         assertThat(payment.getExternalId()).isEqualTo(String.valueOf(req.getOrderCode()));
         assertThat(payment.getCheckoutUrl()).isEqualTo(NEW_URL);

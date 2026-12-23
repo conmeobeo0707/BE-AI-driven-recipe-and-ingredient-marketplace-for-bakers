@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.warehouse.service;
 
+import com.manhnv.capstonebakerai.common.helper.VnTime;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.product.dtos.InventoryUnit;
 import com.manhnv.capstonebakerai.product.dtos.InventoryProduct;
@@ -20,7 +21,6 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 
 import java.math.BigDecimal;
-import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -274,7 +274,7 @@ class StocktakeDisposalTest {
         var lot = new StockLot();
         lot.setLotId(UUID.randomUUID());
         lot.setProductId(UUID.randomUUID());
-        lot.setExpiryDate(LocalDate.now().minusDays(1));
+        lot.setExpiryDate(VnTime.today().minusDays(1));
         lot.setCurrentQuantity(new BigDecimal("10.00"));
         var count = new StocktakeItem();
         count.setItemId(UUID.randomUUID());

@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.warehouse.service;
 
+import com.manhnv.capstonebakerai.common.helper.VnTime;
+
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.common.security.SecurityUtils;
 import com.manhnv.capstonebakerai.product.dtos.InventoryProduct;
@@ -137,7 +139,7 @@ public class StockOutServiceImpl implements StockOutService {
                 if (request.type() == StockOutType.DISPOSAL) unitCost = requestedLot.getUnitCost();
                 // Every disposal creation path holds the product lock before checking pending notes.
                 if (request.type() == StockOutType.DISPOSAL && requestedLot.getExpiryDate() != null
-                        && requestedLot.getExpiryDate().isBefore(LocalDate.now())
+                        && requestedLot.getExpiryDate().isBefore(VnTime.today())
                         && items.hasDisposalForLot(requestedLot.getLotId(), NoteStatus.PENDING, StockOutType.DISPOSAL)) {
                     throw WarehouseSupport.error(WarehouseErrorCode.LOT_DISPOSAL_PENDING, WarehouseSupport.lotData(requestedLot.getLotId(), requestedLot));
                 }
@@ -203,14 +205,14 @@ public class StockOutServiceImpl implements StockOutService {
     @Override
     @Transactional
     public LocalDateTime prepareOrderReservation(UUID orderId, List<StockLine> orderItems) {
-        LocalDateTime expiresAt = InventoryService.orderReservationDeadline(LocalDateTime.now());
+        LocalDateTime expiresAt = InventoryService.orderReservationDeadline(VnTime.nowUtc());
         return reserveForOrder(orderId, orderItems, expiresAt, true);
     }
 
     private LocalDateTime reserveForOrder(UUID orderId, List<StockLine> orderItems, LocalDateTime expiresAt, boolean allowRenewal) {
         if (orderItems == null || orderItems.isEmpty()) throw WarehouseSupport.error("A sale order must contain items");
         StockReservation existing = allowRenewal ? reservations.lockByOrderId(orderId).orElse(null) : null;
-        if (existing != null && isActive(existing, LocalDateTime.now())) return existing.getExpiresAt();
+        if (existing != null && isActive(existing, VnTime.nowUtc())) return existing.getExpiresAt();
 
         List<StockOutItemRequest> orderLines = expandOrderItems(orderItems);
         List<StockReservationItem> previousAllocations = existing == null ? List.of() : reservationItems
@@ -222,7 +224,7 @@ public class StockOutServiceImpl implements StockOutService {
         List<InventoryProduct> lockedProducts = support.lockProducts(productIds);
         lockedProducts.stream().filter(product -> requestedProductIds.contains(product.productId()))
                 .forEach(this::requireSaleProduct);
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = VnTime.nowUtc();
         if (expiresAt == null || !expiresAt.isAfter(now)) throw WarehouseSupport.error("Reservation expiry must be in the future");
 
         if (existing == null) existing = reservations.findByOrderId(orderId).orElse(null);
@@ -247,7 +249,7 @@ public class StockOutServiceImpl implements StockOutService {
         Map<UUID, LocalDate> expiryByLot = new HashMap<>();
         for (StockOutItemRequest line : orderLines) {
             BigDecimal remaining = line.quantity();
-            List<StockLot> candidates = lots.findSaleableLots(line.productId(), LotStatus.STORAGE, expiresAt.toLocalDate());
+            List<StockLot> candidates = lots.findSaleableLots(line.productId(), LotStatus.STORAGE, VnTime.toVnDate(expiresAt));
             for (StockLot lot : candidates) {
                 if (support.isLotInDraftStocktake(lot.getLotId())) continue;
                 BigDecimal quantity = remaining.min(unreservedQuantity(lot, now, null, null));
@@ -304,7 +306,7 @@ public class StockOutServiceImpl implements StockOutService {
                     .findByReservationReservationIdOrderByProductIdAscLotIdAsc(reservation.getReservationId())
                     .stream().map(StockReservationItem::getProductId).distinct().toList();
             if (!productIds.isEmpty()) support.lockProducts(productIds);
-            LocalDateTime now = LocalDateTime.now();
+            LocalDateTime now = VnTime.nowUtc();
             reservation.setStatus(StockReservationStatus.RELEASED);
             reservation.setUpdatedAt(now);
             support.refreshProductStatuses(productIds);
@@ -319,7 +321,7 @@ public class StockOutServiceImpl implements StockOutService {
         }
         List<UUID> productIds = allocations.stream().map(StockReservationItem::getProductId).distinct().toList();
         support.lockProducts(productIds);
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = VnTime.nowUtc();
         if (isExpired(reservation, now)) {
             reservation.setStatus(StockReservationStatus.EXPIRED);
             reservation.setUpdatedAt(now);
@@ -391,7 +393,7 @@ public class StockOutServiceImpl implements StockOutService {
         if (stockOutNote == null || stockOutNote.getStatus() == NoteStatus.CANCELLED) return;
         if (stockOutNote.getStatus() == NoteStatus.PENDING) {
             stockOutNote.setStatus(NoteStatus.CANCELLED);
-            stockOutNote.setUpdatedAt(LocalDateTime.now());
+            stockOutNote.setUpdatedAt(VnTime.nowUtc());
             notes.save(stockOutNote);
             return;
         }
@@ -408,7 +410,7 @@ public class StockOutServiceImpl implements StockOutService {
                 .collect(java.util.stream.Collectors.toMap(StockLot::getLotId, stockLot -> stockLot));
 
         Map<UUID, BigDecimal> stockDeltas = new HashMap<>();
-        LocalDate today = LocalDate.now();
+        LocalDate today = VnTime.today();
         for (StockOutItem stockOutItem : stockOutItems) {
             StockLot stockLot = lotsById.get(stockOutItem.getLotId());
             if (stockLot == null || !stockLot.getProductId().equals(stockOutItem.getProductId())) {
@@ -424,7 +426,7 @@ public class StockOutServiceImpl implements StockOutService {
         }
         support.adjustStock(stockDeltas);
         stockOutNote.setStatus(NoteStatus.CANCELLED);
-        stockOutNote.setUpdatedAt(LocalDateTime.now());
+        stockOutNote.setUpdatedAt(VnTime.nowUtc());
         support.refreshProductStatuses(productIds);
         notes.save(stockOutNote);
     }
@@ -507,7 +509,7 @@ public class StockOutServiceImpl implements StockOutService {
         if (stocktake == null) support.ensureLotsNotInDraftStocktake(lotIds);
         List<StockLot> lockedLots = lots.lockByLotIds(lotIds);
         if (lockedLots.size() != lotIds.size()) throw new AppException(WarehouseErrorCode.LOT_NOT_FOUND);
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = VnTime.nowUtc();
         for (StockLot lot : lockedLots) {
             boolean unavailable = lot.getStatus() == LotStatus.EMPTY || lot.getStatus() == LotStatus.CANCELED;
             BigDecimal available = unavailable ? BigDecimal.ZERO : unreservedQuantity(lot, now, null, note.getStocktakeNoteId()).max(BigDecimal.ZERO);
@@ -533,7 +535,7 @@ public class StockOutServiceImpl implements StockOutService {
         requirePendingDisposal(note);
         if (note.getApprovedAt() == null) throw new AppException(WarehouseErrorCode.STOCK_OUT_NOT_APPROVED);
         if (note.getStartedAt() != null) throw new AppException(WarehouseErrorCode.STOCK_OUT_ALREADY_STARTED);
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = VnTime.nowUtc();
         note.setStartedBy(SecurityUtils.getCurrentUserId());
         note.setStartedAt(now);
         note.setUpdatedAt(now);
@@ -561,7 +563,7 @@ public class StockOutServiceImpl implements StockOutService {
             if (!SecurityUtils.getCurrentUserId().equals(stockOutNote.getStartedBy())) {
                 throw new AppException(WarehouseErrorCode.WAREHOUSE_NOTE_NOT_ASSIGNED);
             }
-            stockOutNote.setCompletedAt(LocalDateTime.now());
+            stockOutNote.setCompletedAt(VnTime.nowUtc());
         }
         return postStockOut(stockOutNote, stocktake);
     }
@@ -605,8 +607,8 @@ public class StockOutServiceImpl implements StockOutService {
         Map<UUID, BigDecimal> stockDeltas = new HashMap<>();
         items.deleteByNoteId(noteId);
         BigDecimal totalCost = BigDecimal.ZERO;
-        LocalDateTime now = LocalDateTime.now();
-        LocalDate today = now.toLocalDate();
+        LocalDateTime now = VnTime.nowUtc();
+        LocalDate today = VnTime.toVnDate(now);
         for (StockOutItem requestedItem : requestedItems) {
             List<StockLot> eligibleLots;
             if (stockOutNote.getType() == StockOutType.SALE && requestedItem.getLotId() == null) eligibleLots = lots.findSaleableLots(requestedItem.getProductId(), LotStatus.STORAGE, today);
@@ -678,11 +680,11 @@ public class StockOutServiceImpl implements StockOutService {
         if (totalCost.precision() - totalCost.scale() > 13) throw new AppException(WarehouseErrorCode.AMOUNT_OUT_OF_RANGE);
         if (stocktake != null) {
             stocktake.setStatus(StocktakeStatus.COMPLETED);
-            stocktake.setUpdatedAt(LocalDateTime.now());
+            stocktake.setUpdatedAt(VnTime.nowUtc());
         }
         stockOutNote.setTotalCost(totalCost);
         stockOutNote.setStatus(NoteStatus.COMPLETED);
-        stockOutNote.setUpdatedAt(LocalDateTime.now());
+        stockOutNote.setUpdatedAt(VnTime.nowUtc());
         support.refreshProductStatuses(productIds);
         return notes.save(stockOutNote);
     }
@@ -702,14 +704,14 @@ public class StockOutServiceImpl implements StockOutService {
         }
         if (stockOutNote.getStatus() != NoteStatus.PENDING) throw WarehouseSupport.error(WarehouseErrorCode.STOCK_OUT_NOT_PENDING, Map.of("currentStatus", stockOutNote.getStatus()));
         stockOutNote.setStatus(NoteStatus.CANCELLED);
-        stockOutNote.setUpdatedAt(LocalDateTime.now());
+        stockOutNote.setUpdatedAt(VnTime.nowUtc());
         return notes.save(stockOutNote);
     }
 
     @Override @Transactional(readOnly = true)
     public List<PendingLotDisposal> pendingExpiredLotDisposals() {
         WarehouseSupport.requireWarehouseUser();
-        return items.findDisposalsForExpiredLots(NoteStatus.PENDING, StockOutType.DISPOSAL, LocalDate.now());
+        return items.findDisposalsForExpiredLots(NoteStatus.PENDING, StockOutType.DISPOSAL, VnTime.today());
     }
 
     @Override
@@ -723,7 +725,7 @@ public class StockOutServiceImpl implements StockOutService {
         StockLot expiredLot = lots.lockByLotIds(List.of(lotId)).stream().findFirst()
                 .orElseThrow(() -> new AppException(WarehouseErrorCode.LOT_NOT_FOUND));
 
-        if (expiredLot.getExpiryDate() == null || !expiredLot.getExpiryDate().isBefore(LocalDate.now())) {
+        if (expiredLot.getExpiryDate() == null || !expiredLot.getExpiryDate().isBefore(VnTime.today())) {
             throw new AppException(WarehouseErrorCode.LOT_NOT_EXPIRED);
         }
         if (expiredLot.getCurrentQuantity().signum() <= 0

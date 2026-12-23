@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.product.entities;
 
+import com.manhnv.capstonebakerai.common.helper.VnTime;
+
 import com.manhnv.capstonebakerai.product.enums.ProductStatus;
 import jakarta.persistence.*;
 import lombok.AccessLevel;
@@ -59,11 +61,11 @@ public class Product {
     @Column(name = "is_combo", nullable = false)
     private boolean combo;
     @Column(name = "updated_at")
-    private LocalDateTime updatedAt = LocalDateTime.now();
+    private LocalDateTime updatedAt = VnTime.nowUtc();
     @Column(name = "created_at", updatable = false)
-    private LocalDateTime createdAt = LocalDateTime.now();
+    private LocalDateTime createdAt = VnTime.nowUtc();
 
-    @PreUpdate void onUpdate() { updatedAt = LocalDateTime.now(); }
+    @PreUpdate void onUpdate() { updatedAt = VnTime.nowUtc(); }
 
     public boolean hasExpiryDiscount() {
         return !combo && expiryDiscountWithinDays != null && expiryDiscountPercent != null

@@ -472,9 +472,9 @@ public class OrderServiceImpl implements OrderService {
         Map<UUID, Product> products = productRepository.findAllById(productIds).stream()
                 .collect(Collectors.toMap(Product::getProductId, Function.identity()));
 
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = VnTime.nowUtc();
         LocalDate saleThrough = paymentMethod == PaymentMethod.PAYOS
-                ? InventoryService.orderReservationDeadline(now).toLocalDate() : now.toLocalDate();
+                ? VnTime.toVnDate(InventoryService.orderReservationDeadline(now)) : VnTime.toVnDate(now);
         Map<UUID, BigDecimal> expiryRemaining = new HashMap<>();
         List<ResolvedLine> result = new ArrayList<>();
         for (OrderItemRequest line : lines) {
@@ -507,7 +507,7 @@ public class OrderServiceImpl implements OrderService {
             LocalDate expiryUntil = null;
             BigDecimal expiryQuantity = BigDecimal.ZERO;
             if (expiryPrice != null) {
-                LocalDate until = now.toLocalDate().plusDays(product.getExpiryDiscountWithinDays());
+                LocalDate until = VnTime.toVnDate(now).plusDays(product.getExpiryDiscountWithinDays());
                 expiryRemaining.computeIfAbsent(product.getProductId(), id ->
                         inventoryService.expiryDiscountQuantity(id, saleThrough, now, until));
                 expiryQuantity = ProductPricing.takeDiscountedQuantity(expiryRemaining, product.getProductId(),

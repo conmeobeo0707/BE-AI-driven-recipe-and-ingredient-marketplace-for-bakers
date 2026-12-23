@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.product.entities;
 
+import com.manhnv.capstonebakerai.common.helper.VnTime;
+
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -22,5 +24,5 @@ public class UnitPriceHistory {
     @Column(name = "selling_price", nullable = false, precision = 15, scale = 2)
     private BigDecimal sellingPrice;
     @Column(name = "created_at")
-    private LocalDateTime createdAt = LocalDateTime.now();
+    private LocalDateTime createdAt = VnTime.nowUtc();
 }

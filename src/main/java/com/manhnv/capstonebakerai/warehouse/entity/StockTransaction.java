@@ -1,5 +1,7 @@
 package com.manhnv.capstonebakerai.warehouse.entity;
 
+import com.manhnv.capstonebakerai.common.helper.VnTime;
+
 import com.manhnv.capstonebakerai.warehouse.enums.StockTransactionRefType;
 import com.manhnv.capstonebakerai.warehouse.enums.StockTransactionType;
 import jakarta.persistence.Column;
@@ -67,7 +69,7 @@ public class StockTransaction {
     @PrePersist
     void setCreationTime() {
         if (createdAt == null) {
-            createdAt = LocalDateTime.now();
+            createdAt = VnTime.nowUtc();
         }
     }
 }
