@@ -506,7 +506,7 @@ class PaymentServiceImplTest {
         boolean result = service.handlePayosWebhook(webhook);
 
         assertThat(result).isTrue();
-        verifyMarkedPaid(payment, ReceiptCategoryType.SALE, "FT123", "Thanh toán PayOS, orderCode=" + ORDER_CODE);
+        verifyMarkedPaid(payment, ReceiptCategoryType.SALE, "FT123", "Thanh toán PayOS, mã giao dịch: " + ORDER_CODE);
         verify(eventPublisher).publishEvent(new PaymentPaidEvent(ORDER_ID));
     }
 
