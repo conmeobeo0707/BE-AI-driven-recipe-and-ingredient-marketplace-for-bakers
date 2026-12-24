@@ -1,6 +1,7 @@
 package com.manhnv.capstonebakerai.warehouse.service;
 
 import com.manhnv.capstonebakerai.common.exception.AppException;
+import com.manhnv.capstonebakerai.warehouse.dto.SupplierDebtSummaryResponse;
 import com.manhnv.capstonebakerai.warehouse.dto.SupplierRequest;
 import com.manhnv.capstonebakerai.warehouse.dto.SupplierResponse;
 import com.manhnv.capstonebakerai.warehouse.entity.Supplier;
@@ -15,6 +16,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import java.math.BigDecimal;
 import java.util.Map;
 import java.util.UUID;
 
@@ -75,6 +77,15 @@ public class SupplierServiceImpl implements SupplierService {
         if (stockInNotes.existsBySupplierId(supplierId)) throw new AppException(WarehouseErrorCode.SUPPLIER_IN_USE);
         suppliers.delete(supplier);
     }
+
+    @Override @Transactional(readOnly = true)
+    public SupplierDebtSummaryResponse getDebtSummary() {
+        StockInNoteRepository.CompletedDebtTotals totals = stockInNotes.sumCompletedDebtTotals();
+        return new SupplierDebtSummaryResponse(suppliers.count(),
+                orZero(totals.getTotalAmount()), orZero(totals.getPaidAmount()), orZero(totals.getDebtAmount()));
+    }
+
+    private BigDecimal orZero(BigDecimal value) { return WarehouseSupport.money(value == null ? BigDecimal.ZERO : value); }
 
     private void apply(Supplier supplier, SupplierRequest request) {
         supplier.setSupplierName(request.supplierName().trim());
