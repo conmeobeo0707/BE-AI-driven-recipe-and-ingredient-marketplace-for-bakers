@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.warehouse.service;
 
+import com.manhnv.capstonebakerai.warehouse.dto.SupplierDebtSummaryResponse;
 import com.manhnv.capstonebakerai.warehouse.dto.SupplierRequest;
 import com.manhnv.capstonebakerai.warehouse.dto.SupplierResponse;
 import com.manhnv.capstonebakerai.warehouse.entity.StockInNote;
@@ -15,4 +16,5 @@ public interface SupplierService {
     Page<SupplierResponse> list(String keyword, Pageable pageable);
     Page<StockInNote> getStockInHistory(UUID supplierId, NoteStatus status, Pageable pageable);
     void delete(UUID supplierId);
+    SupplierDebtSummaryResponse getDebtSummary();
 }
