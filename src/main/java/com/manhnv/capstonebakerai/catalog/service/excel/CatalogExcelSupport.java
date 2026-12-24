@@ -7,12 +7,13 @@ import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
 import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.ss.usermodel.FillPatternType;
-import org.apache.poi.ss.usermodel.Font;
 import org.apache.poi.ss.usermodel.FormulaEvaluator;
-import org.apache.poi.ss.usermodel.IndexedColors;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.xssf.usermodel.XSSFCellStyle;
+import org.apache.poi.xssf.usermodel.XSSFColor;
+import org.apache.poi.xssf.usermodel.XSSFFont;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -26,6 +27,7 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 
@@ -41,6 +43,10 @@ public final class CatalogExcelSupport {
     public static final String HEADER_STATUS = "Trạng thái";
     public static final String ALIAS_SEPARATOR = ";";
     public static final int MAX_ROWS = 1000;
+
+    // Same brown and white as the title bar of the recipe import template.
+    private static final String HEADER_FILL = "6B4423";
+    private static final String HEADER_TEXT = "FFFFFF";
 
     private static final MediaType XLSX = MediaType.parseMediaType(
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
@@ -197,14 +203,19 @@ public final class CatalogExcelSupport {
         }
     }
 
-    private static CellStyle headerStyle(Workbook workbook) {
-        Font font = workbook.createFont();
+    private static CellStyle headerStyle(XSSFWorkbook workbook) {
+        XSSFFont font = workbook.createFont();
         font.setBold(true);
-        CellStyle style = workbook.createCellStyle();
+        font.setColor(color(HEADER_TEXT));
+        XSSFCellStyle style = workbook.createCellStyle();
         style.setFont(font);
-        style.setFillForegroundColor(IndexedColors.LIGHT_CORNFLOWER_BLUE.getIndex());
+        style.setFillForegroundColor(color(HEADER_FILL));
         style.setFillPattern(FillPatternType.SOLID_FOREGROUND);
         return style;
+    }
+
+    private static XSSFColor color(String hex) {
+        return new XSSFColor(HexFormat.of().parseHex(hex));
     }
 
     private static String text(Row row, int column, DataFormatter formatter, FormulaEvaluator evaluator) {
