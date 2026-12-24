@@ -8,6 +8,7 @@ import com.manhnv.capstonebakerai.loyalty.repository.LoyaltyWalletRepository;
 import com.manhnv.capstonebakerai.loyalty.service.LoyaltyServiceImpl;
 import com.manhnv.capstonebakerai.order.repository.OrderRepository;
 import com.manhnv.capstonebakerai.videoextraction.entity.RecipeVideoExtractionJob;
+import com.manhnv.capstonebakerai.videoextraction.enums.RecipeVideoExtractionJobStatus;
 import com.manhnv.capstonebakerai.videoextraction.exception.RecipeVideoExtractionErrorCode;
 import com.manhnv.capstonebakerai.videoextraction.repository.RecipeVideoExtractionJobRepository;
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
@@ -158,11 +159,50 @@ class RecipeVideoExtractionJobBillingPostgresTest {
     }
 
     @Test
+    void staleQueries_shouldCountWaitingFromCreationAndRunningFromStart() {
+        givenBalance(10);
+        UUID jobId = open().getId();
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime limit = now.minusMinutes(30);
+        jdbc.update("UPDATE recipe_video_extraction_job SET created_at = ?", now.minusMinutes(50));
+        assertThat(jobRepository.findPendingIdsCreatedBefore(limit)).containsExactly(jobId);
+        assertThat(jobRepository.findProcessingIdsStartedBefore(limit)).isEmpty();
+
+        jobRepository.markProcessing(jobId, now);
+        assertThat(jobRepository.existsByIdAndStatus(jobId, RecipeVideoExtractionJobStatus.PROCESSING)).isTrue();
+        assertThat(jobRepository.findPendingIdsCreatedBefore(limit)).isEmpty();
+        assertThat(jobRepository.findProcessingIdsStartedBefore(limit)).isEmpty();
+
+        jdbc.update("UPDATE recipe_video_extraction_job SET started_at = ?", now.minusMinutes(31));
+        assertThat(jobRepository.findProcessingIdsStartedBefore(limit)).containsExactly(jobId);
+
+        // Started before the start time was stored.
+        jdbc.update("UPDATE recipe_video_extraction_job SET started_at = NULL");
+        assertThat(jobRepository.findProcessingIdsStartedBefore(limit)).containsExactly(jobId);
+    }
+
+    @Test
+    void failStale_shouldOnlyCloseJobStillInThatStatusAndRefundOnce() {
+        givenBalance(10);
+        UUID jobId = open().getId();
+        jobRepository.markProcessing(jobId, LocalDateTime.now());
+
+        billing.failStale(jobId, RecipeVideoExtractionJobStatus.PENDING, RecipeVideoExtractionErrorCode.EXTRACTION_BUSY);
+        assertThat(status(jobId)).isEqualTo("PROCESSING");
+        assertThat(balance()).isEqualTo(5);
+
+        billing.failStale(jobId, RecipeVideoExtractionJobStatus.PROCESSING, RecipeVideoExtractionErrorCode.AI_TIMEOUT);
+        billing.failStale(jobId, RecipeVideoExtractionJobStatus.PROCESSING, RecipeVideoExtractionErrorCode.AI_TIMEOUT);
+        assertThat(status(jobId)).isEqualTo("FAILED");
+        assertThat(balance()).isEqualTo(10);
+    }
+
+    @Test
     void quality_savedWithJob_shouldBeFoundByRecipeAndCleared() {
         givenBalance(10);
         UUID jobId = open().getId();
         UUID recipeId = UUID.randomUUID();
-        jobRepository.markProcessing(jobId);
+        jobRepository.markProcessing(jobId, LocalDateTime.now());
         jobRepository.markSucceeded(jobId, recipeId, "{}", LocalDateTime.now());
         assertThat(jobRepository.findFirstByRecipeId(recipeId).orElseThrow().getQuality()).isEqualTo("{}");
 
@@ -234,6 +274,7 @@ class RecipeVideoExtractionJobBillingPostgresTest {
                     error_code VARCHAR(60),
                     error_message TEXT,
                     created_at TIMESTAMP(6) NOT NULL,
+                    started_at TIMESTAMP(6),
                     finished_at TIMESTAMP(6),
                     quality TEXT
                 );

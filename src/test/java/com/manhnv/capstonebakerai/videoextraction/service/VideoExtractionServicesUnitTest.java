@@ -178,7 +178,7 @@ class VideoExtractionServicesUnitTest {
     }
 
     private void geminiReturns(RawExtractedRecipe raw) {
-        when(gemini.extractRecipe(any(), anyString(), anyString())).thenReturn(raw);
+        when(gemini.extractRecipe(any(), anyString(), anyString(), any())).thenReturn(raw);
     }
 
     private void assertNotCharged() {
@@ -285,7 +285,7 @@ class VideoExtractionServicesUnitTest {
     // UTCID12
     @Test
     void extractAndSaveRecipeFromVideo_aiRefused_shouldKeepChargeAndThrowAiRefused() {
-        when(gemini.extractRecipe(any(), anyString(), anyString())).thenThrow(new AppException(RecipeVideoExtractionErrorCode.AI_REFUSED));
+        when(gemini.extractRecipe(any(), anyString(), anyString(), any())).thenThrow(new AppException(RecipeVideoExtractionErrorCode.AI_REFUSED));
         assertCode(() -> RecipeVideoExtractionJobFixture.extractAndSave(service, video.getId()), RecipeVideoExtractionErrorCode.AI_REFUSED);
         verify(loyaltyService, never()).refundAiError(any(), any());
         verify(mockPersister, never()).save(any(), any(), any());
@@ -294,7 +294,7 @@ class VideoExtractionServicesUnitTest {
     // UTCID13
     @Test
     void extractAndSaveRecipeFromVideo_aiTimeout_shouldRefundAndThrowAiTimeout() {
-        when(gemini.extractRecipe(any(), anyString(), anyString())).thenThrow(new AppException(RecipeVideoExtractionErrorCode.AI_TIMEOUT));
+        when(gemini.extractRecipe(any(), anyString(), anyString(), any())).thenThrow(new AppException(RecipeVideoExtractionErrorCode.AI_TIMEOUT));
         assertCode(() -> RecipeVideoExtractionJobFixture.extractAndSave(service, video.getId()), RecipeVideoExtractionErrorCode.AI_TIMEOUT);
         verify(loyaltyService).refundAiError(usageId, "AI gặp lỗi");
         verify(mockPersister, never()).save(any(), any(), any());
@@ -445,7 +445,7 @@ class VideoExtractionServicesUnitTest {
     // UTCID07
     @Test
     void previewRecipeFromVideo_aiQuotaExceeded_shouldThrowQuotaExceeded() {
-        when(gemini.extractRecipe(any(), anyString(), anyString())).thenThrow(new AppException(RecipeVideoExtractionErrorCode.AI_QUOTA_EXCEEDED));
+        when(gemini.extractRecipe(any(), anyString(), anyString(), any())).thenThrow(new AppException(RecipeVideoExtractionErrorCode.AI_QUOTA_EXCEEDED));
         assertCode(() -> service.preview(video.getId()), RecipeVideoExtractionErrorCode.AI_QUOTA_EXCEEDED);
         assertPreviewHasNoSideEffects();
     }
@@ -468,7 +468,7 @@ class VideoExtractionServicesUnitTest {
         TrackedStream r2 = new TrackedStream(new byte[]{1, 2, 3, 4, 5});
         when(storage.openStream(R2BucketType.PUBLIC, "media/videos/a.mp4")).thenReturn(R2Objects.stream(r2, 5));
         org.mockito.ArgumentCaptor<R2SourceStream> sent = org.mockito.ArgumentCaptor.forClass(R2SourceStream.class);
-        when(gemini.extractRecipe(sent.capture(), eq("video/mp4"), anyString())).thenReturn(raw(true));
+        when(gemini.extractRecipe(sent.capture(), eq("video/mp4"), anyString(), any())).thenReturn(raw(true));
 
         service.preview(video.getId());
 
@@ -480,7 +480,7 @@ class VideoExtractionServicesUnitTest {
     void previewRecipeFromVideo_geminiFails_shouldCloseR2Stream() {
         TrackedStream r2 = new TrackedStream(new byte[]{1, 2, 3});
         when(storage.openStream(R2BucketType.PUBLIC, "media/videos/a.mp4")).thenReturn(R2Objects.stream(r2, 3));
-        when(gemini.extractRecipe(any(), anyString(), anyString())).thenThrow(new AppException(RecipeVideoExtractionErrorCode.AI_UNAVAILABLE));
+        when(gemini.extractRecipe(any(), anyString(), anyString(), any())).thenThrow(new AppException(RecipeVideoExtractionErrorCode.AI_UNAVAILABLE));
 
         assertCode(() -> service.preview(video.getId()), RecipeVideoExtractionErrorCode.AI_UNAVAILABLE);
         assertThat(r2.closed).isTrue();

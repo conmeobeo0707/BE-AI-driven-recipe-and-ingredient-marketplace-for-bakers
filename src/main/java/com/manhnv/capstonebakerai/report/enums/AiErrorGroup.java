@@ -14,7 +14,7 @@ public enum AiErrorGroup {
     /** The AI service or our own processing failed: check the service and the logs. */
     SYSTEM(AI_TIMEOUT, AI_UNAVAILABLE, AI_INVALID_RESPONSE, EXTRACTION_FAILED),
     /** The customer's file is unsuitable: guide customers to choose a better one. */
-    INPUT(NOT_A_RECIPE, AI_REFUSED, VIDEO_NOT_READABLE, VIDEO_TOO_LARGE),
+    INPUT(NOT_A_RECIPE, AI_REFUSED, VIDEO_NOT_READABLE, VIDEO_TOO_LARGE, VIDEO_TOO_LONG),
     /** No cause recorded, or one that is not classified yet. */
     UNKNOWN;
 
