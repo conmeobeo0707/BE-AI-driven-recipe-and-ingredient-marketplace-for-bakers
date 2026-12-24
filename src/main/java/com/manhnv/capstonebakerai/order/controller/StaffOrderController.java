@@ -17,10 +17,12 @@ import com.manhnv.capstonebakerai.order.enums.RevenuePeriodType;
 import com.manhnv.capstonebakerai.order.service.OrderService;
 import com.manhnv.capstonebakerai.shipment.dto.response.ShippingRateResponse;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import com.manhnv.capstonebakerai.common.helper.PageRequests;
@@ -42,6 +44,9 @@ import java.util.UUID;
 @Tag(name = "Đơn hàng của Staff, Manager", description = "Yêu cầu quyền MANAGER, STAFF")
 public class StaffOrderController {
 
+    private static final String DEFAULT_ORDER_SORT = "createdAt,desc";
+    private static final String ORDER_SORT_PATTERN = "createdAt,(asc|desc)";
+
     private final OrderService service;
 
     @Operation(summary = "Tạo đơn hàng cho khách", description = "Với requestQuoteId, gửi priceToken từ bản xem trước và giữ nguyên các dòng của Quote. Đơn tạo thành công sẽ liên kết với Quote.")
@@ -61,14 +66,18 @@ public class StaffOrderController {
                 .anyMatch(a -> a.getAuthority().equals("ROLE_MANAGER"));
     }
 
-    @Operation(summary = "API lấy tất cả đơn hàng", description = "Có thể filter theo status(cho phép null -> lấy tất cả),  và paymentMethod(cho phép null -> lấy tất cả) và có phân trang(mặc định page là 0 và size là 20")
+    @Operation(summary = "API lấy tất cả đơn hàng", description = "Có thể filter theo status(cho phép null -> lấy tất cả),  và paymentMethod(cho phép null -> lấy tất cả) và có phân trang(mặc định page là 0 và size là 20). sort=createdAt,asc để lấy đơn cũ nhất trước")
     @GetMapping
     public ResponseEntity<ApiResponse<Page<OrderSummaryResponse>>> getAll(
             @RequestParam(required = false) OrderStatus status,
             @RequestParam(required = false) PaymentMethod paymentMethod,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
-        var pageable = PageRequests.of(page, size, Sort.by(Sort.Direction.DESC, "createdAt"));
+            @RequestParam(defaultValue = "20") int size,
+            @Parameter(description = "Chỉ nhận createdAt,asc hoặc createdAt,desc. Mặc định createdAt,desc (mới nhất trước).",
+                    example = "createdAt,asc")
+            @RequestParam(defaultValue = DEFAULT_ORDER_SORT) @Pattern(regexp = ORDER_SORT_PATTERN) String sort) {
+        var direction = sort.endsWith(",asc") ? Sort.Direction.ASC : Sort.Direction.DESC;
+        var pageable = PageRequests.of(page, size, Sort.by(direction, "createdAt"));
         return ResponseEntity.ok(ApiResponse.success(service.getAllForStaff(status, paymentMethod, pageable)));
     }
 

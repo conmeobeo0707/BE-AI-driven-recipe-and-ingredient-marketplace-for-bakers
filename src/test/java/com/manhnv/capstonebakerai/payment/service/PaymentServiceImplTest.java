@@ -399,7 +399,7 @@ class PaymentServiceImplTest {
 
         assertThat(result).isEqualTo(new PayosLinkResponse(PAYMENT_ID, null));
         verifyMarkedPaid(payment, ReceiptCategoryType.SALE, null,
-                "Thanh toán PayOS (đồng bộ), orderCode=" + EXTERNAL_ID);
+                "Thanh toán PayOS (đồng bộ), mã giao dịch: " + EXTERNAL_ID);
         verify(eventPublisher).publishEvent(new PaymentPaidEvent(ORDER_ID));
         verifyNoCreateLink();
     }

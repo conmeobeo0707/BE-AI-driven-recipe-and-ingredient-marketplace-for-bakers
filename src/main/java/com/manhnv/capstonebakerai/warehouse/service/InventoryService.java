@@ -1,5 +1,6 @@
 package com.manhnv.capstonebakerai.warehouse.service;
 
+import com.manhnv.capstonebakerai.warehouse.dto.ExpiringLotResponse;
 import com.manhnv.capstonebakerai.warehouse.dto.StockLine;
 import com.manhnv.capstonebakerai.warehouse.entity.StockLot;
 
@@ -23,6 +24,7 @@ public interface InventoryService {
     void deductForOrder(UUID orderId, List<StockLine> lines);
 
     void restockForOrder(UUID orderId);
-    List<StockLot> getExpiringLots(int withinDays);
+    /** {@code limit} null returns every expiring lot. */
+    List<ExpiringLotResponse> getExpiringLots(int withinDays, Integer limit);
     List<StockLot> getExpiredLots();
 }
