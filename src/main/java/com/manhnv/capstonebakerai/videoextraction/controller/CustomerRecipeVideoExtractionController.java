@@ -41,7 +41,8 @@ public class CustomerRecipeVideoExtractionController {
                     Response của POST là job, không chứa recipe. Khi job SUCCEEDED, GET job trả result gồm
                     recipe (giống GET /api/v1/recipes/{id}) và quality (summary, warnings).
                     FAILED: errorCode/errorMessage là các mã lỗi AI (AI_TIMEOUT, AI_UNAVAILABLE, AI_QUOTA_EXCEEDED,
-                    AI_INVALID_RESPONSE, AI_REFUSED, NOT_A_RECIPE, VIDEO_NOT_READABLE, EXTRACTION_FAILED).
+                    AI_INVALID_RESPONSE, AI_REFUSED, NOT_A_RECIPE, VIDEO_NOT_READABLE, VIDEO_TOO_LONG,
+                    EXTRACTION_BUSY, EXTRACTION_FAILED).
                     Các lỗi này chỉ xuất hiện trong job, POST vẫn trả 202.
                     Idempotent theo mediaId: gửi lại cùng mediaId khi job đang chạy hoặc đã SUCCEEDED (recipe còn tồn tại)
                     trả lại đúng job đó với reused = true, vẫn HTTP 202, không trừ điểm lần hai.
@@ -52,7 +53,12 @@ public class CustomerRecipeVideoExtractionController {
                     VIDEO_TOO_LARGE (413, quá app.recipe-video-extraction.max-video-bytes, mặc định 100MB), VIDEO_NOT_READABLE (422).
                     Tạo job và trừ điểm cùng một transaction. Không đủ điểm: INSUFFICIENT_POINTS (402), không có job.
                     Hàng đợi đầy: EXTRACTION_BUSY (503) kèm header Retry-After (giây, mặc định 120); điểm được hoàn.
-                    Job quá app.recipe-video-extraction.job-timeout (mặc định 30 phút) bị đánh FAILED với AI_TIMEOUT và hoàn điểm.
+                    Job chờ trong hàng đợi quá app.recipe-video-extraction.queue-timeout (mặc định 30 phút, tính từ lúc tạo job)
+                    bị đánh FAILED với EXTRACTION_BUSY và hoàn điểm.
+                    Job chạy quá app.recipe-video-extraction.job-timeout (mặc định 30 phút, tính từ lúc bắt đầu chạy, không gồm
+                    thời gian chờ) bị đánh FAILED với AI_TIMEOUT và hoàn điểm.
+                    Video dài quá app.recipe-video-extraction.max-video-duration (mặc định 10 phút): job FAILED với VIDEO_TOO_LONG
+                    và hoàn điểm. Thời lượng chỉ biết sau khi AI nhận file, nên POST vẫn trả 202; client nên tự chặn trước khi upload.
                     FAILED và hoàn điểm cùng một transaction: hoàn lỗi thì job chưa FAILED và được thử lại ở mốc trên.
                     Lưu recipe (status PERSONAL), recipe_steps, recipe_ingredients, recipe_tools.
                     Recipe xuất hiện trong GET /api/v1/recipes/search?recipeStatus=PERSONAL của chính customer đó.

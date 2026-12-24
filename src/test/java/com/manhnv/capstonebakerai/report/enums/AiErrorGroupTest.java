@@ -16,6 +16,7 @@ class AiErrorGroupTest {
             "NOT_A_RECIPE, INPUT",
             "AI_REFUSED, INPUT",
             "VIDEO_TOO_LARGE, INPUT",
+            "VIDEO_TOO_LONG, INPUT",
             "SOMETHING_NEW, UNKNOWN",
             ", UNKNOWN"
     })

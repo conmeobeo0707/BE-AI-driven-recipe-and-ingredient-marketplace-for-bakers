@@ -36,4 +36,5 @@ jobs:
             --project project-7f99c68a-e1a1-41cd-b7f \
             --no-use-http2 \
             --timeout 1200 \
+            --memory 2Gi \
             --quiet

@@ -12,6 +12,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -24,6 +25,8 @@ import java.util.UUID;
 public class RecipeVideoExtractionJobBilling {
 
     private static final String REFUND_REASON = "AI gặp lỗi";
+    private static final Set<RecipeVideoExtractionJobStatus> UNFINISHED =
+            Set.of(RecipeVideoExtractionJobStatus.PENDING, RecipeVideoExtractionJobStatus.PROCESSING);
 
     private final RecipeVideoExtractionJobRepository jobRepository;
     private final LoyaltyService loyaltyService;
@@ -53,7 +56,20 @@ public class RecipeVideoExtractionJobBilling {
      */
     @Transactional
     public void fail(UUID jobId, ErrorCode errorCode, boolean refund) {
-        if (jobRepository.markFailed(jobId, errorCode.getCode(), errorCode.getMessage(), LocalDateTime.now()) == 0
+        close(jobId, UNFINISHED, errorCode, refund);
+    }
+
+    /**
+     * Closes and refunds a job that took too long, but only while it is still in the status it was found in:
+     * a job that left the queue in the meantime keeps running.
+     */
+    @Transactional
+    public void failStale(UUID jobId, RecipeVideoExtractionJobStatus status, ErrorCode errorCode) {
+        close(jobId, Set.of(status), errorCode, true);
+    }
+
+    private void close(UUID jobId, Set<RecipeVideoExtractionJobStatus> from, ErrorCode errorCode, boolean refund) {
+        if (jobRepository.markFailed(jobId, from, errorCode.getCode(), errorCode.getMessage(), LocalDateTime.now()) == 0
                 || !refund) {
             return;
         }

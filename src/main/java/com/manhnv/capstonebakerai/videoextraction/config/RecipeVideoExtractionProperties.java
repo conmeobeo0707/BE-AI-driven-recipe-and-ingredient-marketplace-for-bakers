@@ -34,10 +34,17 @@ public class RecipeVideoExtractionProperties {
 
     private long maxVideoBytes = 100L * 1024 * 1024;
 
+    /** Longest video Gemini is asked to analyze. */
+    private Duration maxVideoDuration = Duration.ofMinutes(10);
+
     private int jobConcurrency = 2;
 
     private int jobQueueCapacity = 10;
 
+    /** Longest a job may wait in the queue, counted from its creation. */
+    private Duration queueTimeout = Duration.ofMinutes(30);
+
+    /** Longest a job may run, counted from when it left the queue. */
     private Duration jobTimeout = Duration.ofMinutes(30);
 
     private Duration busyRetryAfter = Duration.ofMinutes(2);

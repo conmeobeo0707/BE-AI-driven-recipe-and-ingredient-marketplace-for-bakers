@@ -12,7 +12,7 @@ import org.springframework.stereotype.Component;
 public class VideoRenderJobDispatcher {
 
     private static final int THREADS = 2;
-    private static final int QUEUE_CAPACITY = 20;
+    private static final int QUEUE_CAPACITY = 10;
 
     private final ThreadPoolTaskExecutor executor;
 

@@ -15,6 +15,7 @@ import com.manhnv.capstonebakerai.recipe.entity.Recipe;
 import com.manhnv.capstonebakerai.recipe.exception.RecipeErrorCode;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeRepository;
 import com.manhnv.capstonebakerai.recipe.service.RecipeService;
+import com.manhnv.capstonebakerai.videoextraction.client.ExtractionCancelledException;
 import com.manhnv.capstonebakerai.videoextraction.client.GeminiVideoClient;
 import com.manhnv.capstonebakerai.videoextraction.client.R2SourceStream;
 import com.manhnv.capstonebakerai.videoextraction.client.RawExtractedRecipe;
@@ -52,6 +53,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.function.BooleanSupplier;
 
 @Slf4j
 @Service
@@ -116,23 +118,32 @@ public class RecipeVideoExtractionServiceImpl implements RecipeVideoExtractionSe
 
     @Override
     public void failStaleJobs() {
-        LocalDateTime before = LocalDateTime.now().minus(properties.getJobTimeout());
-        for (UUID jobId : jobRepository.findUnfinishedIdsCreatedBefore(before)) {
-            log.warn("Recipe video extraction job {} exceeded {}, marking it failed", jobId, properties.getJobTimeout());
-            fail(jobId, RecipeVideoExtractionErrorCode.AI_TIMEOUT, true);
+        LocalDateTime now = LocalDateTime.now();
+        for (UUID jobId : jobRepository.findPendingIdsCreatedBefore(now.minus(properties.getQueueTimeout()))) {
+            log.warn("Recipe video extraction job {} waited longer than {}, marking it failed",
+                    jobId, properties.getQueueTimeout());
+            failStale(jobId, RecipeVideoExtractionJobStatus.PENDING, RecipeVideoExtractionErrorCode.EXTRACTION_BUSY);
+        }
+        for (UUID jobId : jobRepository.findProcessingIdsStartedBefore(now.minus(properties.getJobTimeout()))) {
+            log.warn("Recipe video extraction job {} ran longer than {}, marking it failed",
+                    jobId, properties.getJobTimeout());
+            failStale(jobId, RecipeVideoExtractionJobStatus.PROCESSING, RecipeVideoExtractionErrorCode.AI_TIMEOUT);
         }
     }
 
     void process(UUID jobId, UUID userId, VideoSource source) {
-        if (jobRepository.markProcessing(jobId) == 0) {
+        if (jobRepository.markProcessing(jobId, LocalDateTime.now()) == 0) {
             return;
         }
         try {
-            ExtractedRecipe extracted = extract(source);
+            ExtractedRecipe extracted = extract(source,
+                    () -> jobRepository.existsByIdAndStatus(jobId, RecipeVideoExtractionJobStatus.PROCESSING));
             if (!extracted.isBakingRecipe()) {
                 throw new AppException(RecipeVideoExtractionErrorCode.NOT_A_RECIPE);
             }
             jobCompleter.complete(jobId, source.mediaId(), userId, extracted);
+        } catch (ExtractionCancelledException exception) {
+            log.warn("Recipe video extraction job {} was closed while it was running, stopped calling AI", jobId);
         } catch (RecipeVideoExtractionJobCompleter.JobNoLongerActiveException exception) {
             log.warn("Recipe video extraction job {} finished after it was closed, recipe discarded", jobId);
         } catch (AppException exception) {
@@ -144,8 +155,16 @@ public class RecipeVideoExtractionServiceImpl implements RecipeVideoExtractionSe
     }
 
     private void fail(UUID jobId, ErrorCode errorCode, boolean refund) {
+        close(jobId, errorCode, () -> jobBilling.fail(jobId, errorCode, refund));
+    }
+
+    private void failStale(UUID jobId, RecipeVideoExtractionJobStatus status, ErrorCode errorCode) {
+        close(jobId, errorCode, () -> jobBilling.failStale(jobId, status, errorCode));
+    }
+
+    private void close(UUID jobId, ErrorCode errorCode, Runnable closing) {
         try {
-            jobBilling.fail(jobId, errorCode, refund);
+            closing.run();
         } catch (RuntimeException exception) {
             log.error("Could not close recipe video extraction job {} with {}, the sweeper will retry",
                     jobId, errorCode.getCode(), exception);
@@ -178,7 +197,7 @@ public class RecipeVideoExtractionServiceImpl implements RecipeVideoExtractionSe
 
     @Override
     public RecipeVideoExtractionResponse preview(UUID mediaId) {
-        return matcher.match(mediaId, extract(prepare(mediaId)), false);
+        return matcher.match(mediaId, extract(prepare(mediaId), () -> true), false);
     }
 
     @Override
@@ -232,7 +251,7 @@ public class RecipeVideoExtractionServiceImpl implements RecipeVideoExtractionSe
         return new VideoSource(mediaId, objectKey, mimeType);
     }
 
-    private ExtractedRecipe extract(VideoSource source) {
+    private ExtractedRecipe extract(VideoSource source, BooleanSupplier stillWanted) {
         String prompt = RecipeExtractionPrompt.build(matcher.categoryNameHints());
         RawExtractedRecipe raw = null;
         // The video is streamed from R2 to Gemini instead of being loaded into memory. Once the upload has read
@@ -248,7 +267,7 @@ public class RecipeVideoExtractionServiceImpl implements RecipeVideoExtractionSe
                 throw new AppException(RecipeVideoExtractionErrorCode.VIDEO_TOO_LARGE);
             }
             raw = geminiClient.extractRecipe(
-                    new R2SourceStream(object, contentLength), source.mimeType(), prompt);
+                    new R2SourceStream(object, contentLength), source.mimeType(), prompt, stillWanted);
         } catch (SdkException exception) {
             log.warn("Could not read video {} from R2: {}", source.objectKey(), exception.getMessage());
             throw new AppException(RecipeVideoExtractionErrorCode.VIDEO_NOT_READABLE);
