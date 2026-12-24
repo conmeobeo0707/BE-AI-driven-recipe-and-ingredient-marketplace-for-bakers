@@ -1,6 +1,6 @@
 package com.manhnv.capstonebakerai.warehouse.repository;
 
-import com.manhnv.capstonebakerai.warehouse.dto.ExpiringLotResponse;
+import com.manhnv.capstonebakerai.warehouse.dto.StockLotResponse;
 import com.manhnv.capstonebakerai.warehouse.dto.ExpiryDiscountAvailability;
 import com.manhnv.capstonebakerai.warehouse.entity.StockLot;
 import com.manhnv.capstonebakerai.warehouse.enums.LotStatus;
@@ -119,7 +119,7 @@ public interface StockLotRepository extends JpaRepository<StockLot, UUID>, JpaSp
             @Param("statuses") Collection<LotStatus> statuses);
 
     @Query("""
-            select new com.manhnv.capstonebakerai.warehouse.dto.ExpiringLotResponse(
+            select new com.manhnv.capstonebakerai.warehouse.dto.StockLotResponse(
                 l.lotId, l.productId, p.name, l.stockInNoteId, l.lotCode, l.initialQuantity,
                 l.currentQuantity, l.unitCost, l.expiryDate, l.status, l.createdAt)
             from StockLot l left join Product p on p.productId = l.productId
@@ -127,11 +127,26 @@ public interface StockLotRepository extends JpaRepository<StockLot, UUID>, JpaSp
                 and l.expiryDate between :today and :until
             order by l.expiryDate asc, l.createdAt asc, l.lotId asc
             """)
-    List<ExpiringLotResponse> findExpiringLots(@Param("status") LotStatus status,
+    List<StockLotResponse> findExpiringLots(@Param("status") LotStatus status,
             @Param("today") LocalDate today, @Param("until") LocalDate until, Limit limit);
 
-    @Query("select l from StockLot l where l.status in :statuses and l.currentQuantity > 0 " +
-            "and l.expiryDate < :today order by l.expiryDate asc, l.createdAt asc, l.lotId asc")
-    List<StockLot> findExpiredLots(@Param("statuses") Collection<LotStatus> statuses,
+    @Query("""
+            select new com.manhnv.capstonebakerai.warehouse.dto.StockLotResponse(
+                l.lotId, l.productId, p.name, l.stockInNoteId, l.lotCode, l.initialQuantity,
+                l.currentQuantity, l.unitCost, l.expiryDate, l.status, l.createdAt)
+            from StockLot l left join Product p on p.productId = l.productId
+            where l.status in :statuses and l.currentQuantity > 0 and l.expiryDate < :today
+            order by l.expiryDate asc, l.createdAt asc, l.lotId asc
+            """)
+    List<StockLotResponse> findExpiredLots(@Param("statuses") Collection<LotStatus> statuses,
             @Param("today") LocalDate today);
+
+    /** Product id and name for each of {@code productIds} whose product row still exists. */
+    @Query("select p.productId as productId, p.name as name from Product p where p.productId in :productIds")
+    List<ProductNameView> findProductNames(@Param("productIds") Collection<UUID> productIds);
+
+    interface ProductNameView {
+        UUID getProductId();
+        String getName();
+    }
 }

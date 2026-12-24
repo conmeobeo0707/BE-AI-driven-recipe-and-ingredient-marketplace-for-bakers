@@ -1,8 +1,10 @@
 package com.manhnv.capstonebakerai.warehouse.service;
 
-import com.manhnv.capstonebakerai.warehouse.dto.ExpiringLotResponse;
+import com.manhnv.capstonebakerai.warehouse.dto.StockLotResponse;
 import com.manhnv.capstonebakerai.warehouse.dto.StockLine;
 import com.manhnv.capstonebakerai.warehouse.entity.StockLot;
+
+import org.springframework.data.domain.Page;
 
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -25,6 +27,8 @@ public interface InventoryService {
 
     void restockForOrder(UUID orderId);
     /** {@code limit} null returns every expiring lot. */
-    List<ExpiringLotResponse> getExpiringLots(int withinDays, Integer limit);
-    List<StockLot> getExpiredLots();
+    List<StockLotResponse> getExpiringLots(int withinDays, Integer limit);
+    List<StockLotResponse> getExpiredLots();
+    /** Adds each lot's productName, looked up once for the whole page. Keeps the page's paging data. */
+    Page<StockLotResponse> withProductNames(Page<StockLot> lots);
 }
