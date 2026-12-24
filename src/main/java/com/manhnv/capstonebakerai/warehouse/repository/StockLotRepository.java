@@ -1,9 +1,11 @@
 package com.manhnv.capstonebakerai.warehouse.repository;
 
+import com.manhnv.capstonebakerai.warehouse.dto.ExpiringLotResponse;
 import com.manhnv.capstonebakerai.warehouse.dto.ExpiryDiscountAvailability;
 import com.manhnv.capstonebakerai.warehouse.entity.StockLot;
 import com.manhnv.capstonebakerai.warehouse.enums.LotStatus;
 import com.manhnv.capstonebakerai.warehouse.enums.StockReservationStatus;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
@@ -116,10 +118,17 @@ public interface StockLotRepository extends JpaRepository<StockLot, UUID>, JpaSp
     List<StockLot> findPositiveLotsByProduct(@Param("productId") UUID productId,
             @Param("statuses") Collection<LotStatus> statuses);
 
-    @Query("select l from StockLot l where l.status = :status and l.currentQuantity > 0 " +
-            "and l.expiryDate between :today and :until order by l.expiryDate asc")
-    List<StockLot> findExpiringLots(@Param("status") LotStatus status,
-            @Param("today") LocalDate today, @Param("until") LocalDate until);
+    @Query("""
+            select new com.manhnv.capstonebakerai.warehouse.dto.ExpiringLotResponse(
+                l.lotId, l.productId, p.name, l.stockInNoteId, l.lotCode, l.initialQuantity,
+                l.currentQuantity, l.unitCost, l.expiryDate, l.status, l.createdAt)
+            from StockLot l left join Product p on p.productId = l.productId
+            where l.status = :status and l.currentQuantity > 0
+                and l.expiryDate between :today and :until
+            order by l.expiryDate asc, l.createdAt asc, l.lotId asc
+            """)
+    List<ExpiringLotResponse> findExpiringLots(@Param("status") LotStatus status,
+            @Param("today") LocalDate today, @Param("until") LocalDate until, Limit limit);
 
     @Query("select l from StockLot l where l.status in :statuses and l.currentQuantity > 0 " +
             "and l.expiryDate < :today order by l.expiryDate asc, l.createdAt asc, l.lotId asc")

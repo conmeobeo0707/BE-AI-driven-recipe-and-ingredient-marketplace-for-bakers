@@ -2,10 +2,12 @@ package com.manhnv.capstonebakerai.warehouse.service;
 
 import com.manhnv.capstonebakerai.common.helper.VnTime;
 
+import com.manhnv.capstonebakerai.warehouse.dto.ExpiringLotResponse;
 import com.manhnv.capstonebakerai.warehouse.dto.StockLine;
 import com.manhnv.capstonebakerai.warehouse.entity.StockLot;
 import com.manhnv.capstonebakerai.warehouse.enums.LotStatus;
 import com.manhnv.capstonebakerai.warehouse.repository.StockLotRepository;
+import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,9 +35,10 @@ public class InventoryServiceImpl implements InventoryService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<StockLot> getExpiringLots(int withinDays) {
+    public List<ExpiringLotResponse> getExpiringLots(int withinDays, Integer limit) {
         LocalDate today = VnTime.today();
-        return stockLots.findExpiringLots(LotStatus.STORAGE, today, today.plusDays(withinDays));
+        return stockLots.findExpiringLots(LotStatus.STORAGE, today, today.plusDays(withinDays),
+                limit == null ? Limit.unlimited() : Limit.of(limit));
     }
 
     @Override
