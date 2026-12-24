@@ -152,7 +152,7 @@ class StocktakeDisposalTest {
         stocktakeService.count(stocktakeId, request);
         assertEquals(StocktakeStatus.ASSIGNED, stocktake.getStatus());
         var submitted = stocktakeService.complete(stocktakeId, request);
-        assertEquals(StocktakeStatus.PENDING_REVIEW, submitted.note().getStatus());
+        assertEquals(StocktakeStatus.PENDING_REVIEW, submitted.note().note().getStatus());
         assertEquals(actual.subtract(damage), count.getGoodQuantity());
         assertNull(submitted.pendingDisposalCode());
         assertEquals(initial, surplusLot.getCurrentQuantity());
@@ -172,7 +172,7 @@ class StocktakeDisposalTest {
             authenticate(staffId, "STAFF");
             stocktakeService.complete(stocktakeId, request);
             authenticate(managerId, "MANAGER");
-            assertEquals(StocktakeStatus.PENDING_DISPOSAL, stocktakeService.approve(stocktakeId).note().getStatus());
+            assertEquals(StocktakeStatus.PENDING_DISPOSAL, stocktakeService.approve(stocktakeId).note().note().getStatus());
             assertThrows(AppException.class, () -> stocktakeService.approve(stocktakeId));
             beforeDisposal = actual;
             assertEquals(actual, lot.getCurrentQuantity());
@@ -292,11 +292,11 @@ class StocktakeDisposalTest {
         authenticate(staffId, "STAFF");
         var request = new StocktakeCountRequest(List.of(new StocktakeCountRequest.CountedProduct(lot.getProductId(),
                 List.of(new StocktakeCountRequest.CountedLot(count.getItemId(), actual, "Surplus", null)))));
-        assertEquals(StocktakeStatus.PENDING_REVIEW, service.complete(note.getNoteId(), request).note().getStatus());
+        assertEquals(StocktakeStatus.PENDING_REVIEW, service.complete(note.getNoteId(), request).note().note().getStatus());
         assertEquals(new BigDecimal("10.00"), lot.getCurrentQuantity());
         verifyNoInteractions(transactions);
         authenticate(UUID.randomUUID(), "MANAGER");
-        assertEquals(StocktakeStatus.COMPLETED, service.approve(note.getNoteId()).note().getStatus());
+        assertEquals(StocktakeStatus.COMPLETED, service.approve(note.getNoteId()).note().note().getStatus());
         assertEquals(actual, lot.getCurrentQuantity());
         assertEquals(LotStatus.EXPIRED, lot.getStatus());
         assertThrows(AppException.class, () -> service.approve(note.getNoteId()));
@@ -336,7 +336,7 @@ class StocktakeDisposalTest {
         var request = new tools.jackson.databind.json.JsonMapper().readValue(json, StocktakeCountRequest.class);
 
         service.count(note.getNoteId(), request);
-        StocktakeItem saved = service.get(note.getNoteId()).products().getFirst().lots().getFirst();
+        StocktakeItem saved = service.get(note.getNoteId()).products().getFirst().lots().getFirst().item();
         assertEquals(BigDecimal.ONE, saved.getDamagedQuantity());
         assertEquals(new BigDecimal("7"), saved.getGoodQuantity());
         assertEquals("Torn packaging", saved.getDamageReason());

@@ -6,6 +6,7 @@ import com.manhnv.capstonebakerai.user.enums.Role;
 import com.manhnv.capstonebakerai.user.enums.UserStatus;
 import com.manhnv.capstonebakerai.user.repository.UserRepository;
 import com.manhnv.capstonebakerai.warehouse.dto.StocktakeCreateRequest;
+import com.manhnv.capstonebakerai.warehouse.dto.StocktakeItemResponse;
 import com.manhnv.capstonebakerai.warehouse.entity.StockLot;
 import com.manhnv.capstonebakerai.warehouse.entity.StocktakeItem;
 import com.manhnv.capstonebakerai.warehouse.entity.StocktakeNote;
@@ -75,12 +76,12 @@ class StocktakeCreateTest {
 
         var result = service.create(new StocktakeCreateRequest(List.of(productId), null));
 
-        assertEquals(StocktakeStatus.DRAFT, result.note().getStatus());
-        assertEquals(managerId, result.note().getCreatedBy());
-        assertNull(result.note().getHandleBy());
+        assertEquals(StocktakeStatus.DRAFT, result.note().note().getStatus());
+        assertEquals(managerId, result.note().note().getCreatedBy());
+        assertNull(result.note().note().getHandleBy());
         assertEquals(1, result.products().size());
         assertEquals(productId, result.products().getFirst().productId());
-        List<StocktakeItem> counts = result.products().getFirst().lots();
+        List<StocktakeItem> counts = result.products().getFirst().lots().stream().map(StocktakeItemResponse::item).toList();
         assertEquals(2, counts.size());
         assertSnapshot(first, counts);
         assertSnapshot(second, counts);
@@ -98,8 +99,8 @@ class StocktakeCreateTest {
 
         var result = service.create(new StocktakeCreateRequest(List.of(productId), staffId));
 
-        assertEquals(StocktakeStatus.ASSIGNED, result.note().getStatus());
-        assertEquals(staffId, result.note().getHandleBy());
+        assertEquals(StocktakeStatus.ASSIGNED, result.note().note().getStatus());
+        assertEquals(staffId, result.note().note().getHandleBy());
     }
 
     @Test

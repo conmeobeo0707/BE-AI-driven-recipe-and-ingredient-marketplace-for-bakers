@@ -5,6 +5,7 @@ import com.manhnv.capstonebakerai.common.helper.VnTime;
 import com.manhnv.capstonebakerai.common.exception.AppException;
 import com.manhnv.capstonebakerai.common.security.SecurityUtils;
 import com.manhnv.capstonebakerai.warehouse.dto.*;
+import com.manhnv.capstonebakerai.user.entity.User;
 import com.manhnv.capstonebakerai.user.enums.Role;
 import com.manhnv.capstonebakerai.user.enums.UserStatus;
 import com.manhnv.capstonebakerai.user.repository.UserRepository;
@@ -41,7 +42,7 @@ public class StocktakeServiceImpl implements StocktakeService {
     }
 
     @Override @Transactional(readOnly = true)
-    public Page<StocktakeNote> list(StocktakeStatus status, String keyword, Pageable pageable) {
+    public Page<StocktakeNoteResponse> list(StocktakeStatus status, String keyword, Pageable pageable) {
         WarehouseSupport.requireWarehouseUser();
         String searchTerm = keyword == null ? "" : keyword.strip().toLowerCase(Locale.ROOT);
         if (searchTerm.length() > 100) throw new AppException(WarehouseErrorCode.KEYWORD_TOO_LONG);
@@ -52,8 +53,10 @@ public class StocktakeServiceImpl implements StocktakeService {
             stablePage = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
                     pageable.getSort().and(Sort.by("noteId")));
         }
-        return notes.findVisible(WarehouseSupport.hasRole("MANAGER"), SecurityUtils.getCurrentUserId(),
+        Page<StocktakeNote> page = notes.findVisible(WarehouseSupport.hasRole("MANAGER"), SecurityUtils.getCurrentUserId(),
                 status == null ? "" : status.name(), pattern, stablePage);
+        Map<UUID, String> names = userNames(page.getContent());
+        return page.map(note -> StocktakeNoteResponse.of(note, names));
     }
 
     @Override @Transactional(readOnly = true)
@@ -114,8 +117,14 @@ public class StocktakeServiceImpl implements StocktakeService {
     @Override @Transactional(readOnly = true)
     public List<StaffAssignee> assignees() {
         WarehouseSupport.requireRole("MANAGER");
-        return users.findByRoleInAndStatusOrderByCreatedAtDescUserIdAsc(List.of(Role.STAFF), UserStatus.ACTIVE)
-                .stream().map(user -> new StaffAssignee(user.getUserId(), user.getFullName())).toList();
+        List<User> staff = users.findByRoleInAndStatusOrderByCreatedAtDescUserIdAsc(List.of(Role.STAFF), UserStatus.ACTIVE);
+        Map<UUID, Long> openCounts = new HashMap<>();
+        if (!staff.isEmpty()) {
+            notes.countOpenByHandler(staff.stream().map(User::getUserId).toList())
+                    .forEach(row -> openCounts.put(row.getUserId(), row.getTotal()));
+        }
+        return staff.stream().map(user -> new StaffAssignee(user.getUserId(), user.getFullName(), user.getEmail(),
+                user.getPhone(), openCounts.getOrDefault(user.getUserId(), 0L))).toList();
     }
 
     @Override @Transactional
@@ -280,7 +289,7 @@ public class StocktakeServiceImpl implements StocktakeService {
     }
 
     @Override @Transactional
-    public StocktakeNote cancel(UUID noteId) {
+    public StocktakeNoteResponse cancel(UUID noteId) {
         StocktakeNote stocktakeNote = notes.lockById(noteId).orElseThrow(() -> new AppException(WarehouseErrorCode.STOCKTAKE_NOT_FOUND));
         WarehouseSupport.requireRole("MANAGER");
         if (stocktakeNote.getStatus() == StocktakeStatus.COMPLETED || stocktakeNote.getStatus() == StocktakeStatus.CANCELLED || stocktakeNote.getReviewedAt() != null) {
@@ -299,19 +308,41 @@ public class StocktakeServiceImpl implements StocktakeService {
         stocktakeNote.setStatus(StocktakeStatus.CANCELLED);
         stocktakeNote.setUpdatedAt(VnTime.nowUtc());
         support.refreshProductStatuses(productIds);
-        return notes.save(stocktakeNote);
+        StocktakeNote saved = notes.save(stocktakeNote);
+        return StocktakeNoteResponse.of(saved, userNames(List.of(saved)));
+    }
+
+    /** Full names of every handler, creator and reviewer of the given notes, loaded in one query. */
+    private Map<UUID, String> userNames(Collection<StocktakeNote> stocktakeNotes) {
+        List<UUID> userIds = stocktakeNotes.stream()
+                .flatMap(note -> java.util.stream.Stream.of(note.getHandleBy(), note.getCreatedBy(), note.getReviewedBy()))
+                .filter(Objects::nonNull).distinct().toList();
+        Map<UUID, String> names = new HashMap<>();
+        if (!userIds.isEmpty()) users.findAllById(userIds).forEach(user -> names.put(user.getUserId(), user.getFullName()));
+        return names;
     }
 
     private StocktakeDetailResponse detail(StocktakeNote stocktakeNote, List<StocktakeItem> stocktakeItems) {
-        Map<UUID, List<StocktakeItem>> itemsByProductId = new LinkedHashMap<>();
+        Map<UUID, String> lotCodes = new HashMap<>();
+        Map<UUID, String> productNames = new HashMap<>();
+        if (!stocktakeItems.isEmpty()) {
+            lots.findAllById(stocktakeItems.stream().map(StocktakeItem::getLotId).distinct().toList())
+                    .forEach(lot -> lotCodes.put(lot.getLotId(), lot.getLotCode()));
+            lots.findProductNames(stocktakeItems.stream().map(StocktakeItem::getProductId).distinct().toList())
+                    .forEach(product -> productNames.put(product.getProductId(), product.getName()));
+        }
+        Map<UUID, List<StocktakeItemResponse>> itemsByProductId = new LinkedHashMap<>();
         stocktakeItems.stream().sorted(Comparator.comparing(StocktakeItem::getProductId).thenComparing(StocktakeItem::getLotId))
-                .forEach(stocktakeItem -> itemsByProductId.computeIfAbsent(stocktakeItem.getProductId(), productId -> new ArrayList<>()).add(stocktakeItem));
+                .forEach(stocktakeItem -> itemsByProductId.computeIfAbsent(stocktakeItem.getProductId(), productId -> new ArrayList<>())
+                        .add(new StocktakeItemResponse(stocktakeItem, lotCodes.get(stocktakeItem.getLotId()),
+                                productNames.get(stocktakeItem.getProductId()))));
         List<StocktakeDetailResponse.ProductLots> products = itemsByProductId.entrySet().stream()
                 .map(entry -> new StocktakeDetailResponse.ProductLots(entry.getKey(), List.copyOf(entry.getValue()))).toList();
         String pendingDisposalCode = stocktakeNote.getStatus() == StocktakeStatus.PENDING_DISPOSAL
                 ? stockOutNotes.findByStocktakeNoteIdAndStatus(stocktakeNote.getNoteId(), NoteStatus.PENDING)
                     .map(StockOutNote::getCode).orElse(null)
                 : null;
-        return new StocktakeDetailResponse(stocktakeNote, products, pendingDisposalCode);
+        return new StocktakeDetailResponse(StocktakeNoteResponse.of(stocktakeNote, userNames(List.of(stocktakeNote))),
+                products, pendingDisposalCode);
     }
 }

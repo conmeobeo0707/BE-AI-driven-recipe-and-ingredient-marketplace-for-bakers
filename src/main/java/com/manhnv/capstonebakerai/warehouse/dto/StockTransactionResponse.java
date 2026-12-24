@@ -24,5 +24,9 @@ public record StockTransactionResponse(
         UUID createdBy,
         @JsonSerialize(converter = VnTime.UtcToVn.class) LocalDateTime createdAt,
         String refCode,
-        String createdByName) {
+        String createdByName,
+        /** Null when the product row no longer exists. */
+        String productName,
+        /** Null when the stock lot row no longer exists. */
+        String lotCode) {
 }
