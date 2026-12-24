@@ -19,11 +19,13 @@ import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -48,13 +50,18 @@ public class GeminiVideoClient {
 
     /**
      * Streams the video to Gemini and extracts the recipe. The caller owns the stream and must close it.
+     *
+     * @param stillWanted asked before every model call
+     * @throws ExtractionCancelledException when {@code stillWanted} says no
      */
-    public RawExtractedRecipe extractRecipe(R2SourceStream video, String mimeType, String prompt) {
+    public RawExtractedRecipe extractRecipe(R2SourceStream video, String mimeType, String prompt,
+                                            BooleanSupplier stillWanted) {
         GeminiFile file = null;
         try {
             file = upload(video, mimeType);
             file = waitUntilActive(file);
-            String json = generateWithRetry(file, prompt);
+            requireAllowedDuration(file);
+            String json = generateWithRetry(file, prompt, stillWanted);
             return objectMapper.readValue(json, RawExtractedRecipe.class);
         } catch (RetryableStatusException exception) {
             throw new AppException(exception.status == 429
@@ -159,7 +166,33 @@ public class GeminiVideoClient {
         return current;
     }
 
-    private String generateWithRetry(GeminiFile file, String prompt) throws IOException, InterruptedException {
+    // Part of a second over the limit is accepted: a video cut to 10 minutes is often a few frames longer.
+    private void requireAllowedDuration(GeminiFile file) {
+        Duration duration = durationOf(file);
+        if (duration == null) {
+            log.warn("Gemini gave no usable duration for video {}, analyzing it anyway", file.name());
+            return;
+        }
+        if (duration.toSeconds() > properties.getMaxVideoDuration().toSeconds()) {
+            log.info("Video of {} is longer than {}, not analyzing it", duration, properties.getMaxVideoDuration());
+            throw new AppException(RecipeVideoExtractionErrorCode.VIDEO_TOO_LONG);
+        }
+    }
+
+    /** Gemini writes a duration as seconds, for example "600.5s". */
+    private static Duration durationOf(GeminiFile file) {
+        if (file.videoMetadata() == null || file.videoMetadata().videoDuration() == null) {
+            return null;
+        }
+        try {
+            return Duration.parse("PT" + file.videoMetadata().videoDuration().strip());
+        } catch (DateTimeParseException exception) {
+            return null;
+        }
+    }
+
+    private String generateWithRetry(GeminiFile file, String prompt, BooleanSupplier stillWanted)
+            throws IOException, InterruptedException {
         List<String> models = new ArrayList<>();
         models.add(properties.getModel());
         if (properties.getFallbackModels() != null) {
@@ -173,6 +206,9 @@ public class GeminiVideoClient {
         Exception last = null;
         for (String model : models) {
             for (int attempt = 1; attempt <= attemptsPerModel; attempt++) {
+                if (!stillWanted.getAsBoolean()) {
+                    throw new ExtractionCancelledException();
+                }
                 try {
                     return generate(file, prompt, model);
                 } catch (HttpTimeoutException exception) {
@@ -322,7 +358,11 @@ public class GeminiVideoClient {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record GeminiFile(String name, String uri, String mimeType, String state) {
+    record GeminiFile(String name, String uri, String mimeType, String state, VideoMetadata videoMetadata) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record VideoMetadata(String videoDuration) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

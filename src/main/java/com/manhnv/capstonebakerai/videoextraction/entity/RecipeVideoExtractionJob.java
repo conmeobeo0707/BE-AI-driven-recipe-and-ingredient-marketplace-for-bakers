@@ -73,6 +73,10 @@ public class RecipeVideoExtractionJob {
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
+    /** When the job left the queue; null while it waits and for jobs that started before this was stored. */
+    @Column(name = "started_at")
+    private LocalDateTime startedAt;
+
     @Column(name = "finished_at")
     private LocalDateTime finishedAt;
 

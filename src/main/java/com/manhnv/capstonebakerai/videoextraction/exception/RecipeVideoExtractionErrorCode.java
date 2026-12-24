@@ -39,6 +39,11 @@ public enum RecipeVideoExtractionErrorCode implements ErrorCode {
             HttpStatus.PAYLOAD_TOO_LARGE
     ),
 
+    VIDEO_TOO_LONG(
+            "Video is too long to analyze. Please use a shorter video",
+            HttpStatus.UNPROCESSABLE_ENTITY
+    ),
+
     VIDEO_NOT_READABLE(
             "Video file cannot be read",
             HttpStatus.UNPROCESSABLE_ENTITY

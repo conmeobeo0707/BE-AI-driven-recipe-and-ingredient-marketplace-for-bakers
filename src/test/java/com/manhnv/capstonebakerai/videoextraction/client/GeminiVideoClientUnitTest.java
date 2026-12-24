@@ -7,6 +7,8 @@ import com.manhnv.capstonebakerai.videoextraction.exception.RecipeVideoExtractio
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.util.ReflectionTestUtils;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -21,6 +23,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Flow;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import java.net.http.HttpClient;
 import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
@@ -41,7 +44,7 @@ import static org.mockito.Mockito.when;
 @SuppressWarnings("unchecked")
 class GeminiVideoClientUnitTest {
 
-    private static final String FILE = "{\"file\":{\"name\":\"files/f1\",\"uri\":\"https://gen/files/f1\",\"mimeType\":\"video/mp4\",\"state\":\"%s\"}}";
+    private static final String FILE = "{\"file\":{\"name\":\"files/f1\",\"uri\":\"https://gen/files/f1\",\"mimeType\":\"video/mp4\",\"state\":\"%s\"%s}}";
     private static final String RECIPE_TEXT = "{\\\"isBakingRecipe\\\":true,\\\"title\\\":\\\"Bánh flan\\\"}";
 
     private final RecipeVideoExtractionProperties properties = new RecipeVideoExtractionProperties();
@@ -50,6 +53,8 @@ class GeminiVideoClientUnitTest {
     private final List<HttpRequest> requests = new ArrayList<>();
     private String uploadState = "ACTIVE";
     private int uploadStartStatus = 200;
+    private String videoMetadata = "";
+    private BooleanSupplier stillWanted = () -> true;
     private final Map<String, List<Object>> generateReplies = new HashMap<>();
     private boolean readUploadBody = true;
     private boolean dropUploadCause;
@@ -100,7 +105,7 @@ class GeminiVideoClientUnitTest {
             if (uploadFailure != null) {
                 throw uploadFailure;
             }
-            return response(200, String.format(FILE, uploadState), Map.of());
+            return response(200, String.format(FILE, uploadState, videoMetadata), Map.of());
         }
         if (request.method().equals("DELETE")) {
             return response(200, "{}", Map.of());
@@ -116,7 +121,7 @@ class GeminiVideoClientUnitTest {
             return response(200, (String) reply, Map.of());
         }
         if (uri.contains("/v1beta/files/")) {
-            return response(200, String.format(FILE, uploadState).replace("{\"file\":", "").replaceAll("}$", ""), Map.of());
+            return response(200, String.format(FILE, uploadState, videoMetadata).replace("{\"file\":", "").replaceAll("}$", ""), Map.of());
         }
         throw new IllegalStateException("Unexpected request " + uri);
     }
@@ -167,7 +172,7 @@ class GeminiVideoClientUnitTest {
     }
 
     private RawExtractedRecipe extract() {
-        return client.extractRecipe(video(new byte[]{1, 2, 3}), "video/mp4", "prompt");
+        return client.extractRecipe(video(new byte[]{1, 2, 3}), "video/mp4", "prompt", stillWanted);
     }
 
     private HttpRequest uploadRequest() {
@@ -191,7 +196,7 @@ class GeminiVideoClientUnitTest {
                 throw new IOException("Connection reset by R2");
             }
         };
-        assertCode(() -> client.extractRecipe(new R2SourceStream(broken, 3), "video/mp4", "prompt"),
+        assertCode(() -> client.extractRecipe(new R2SourceStream(broken, 3), "video/mp4", "prompt", () -> true),
                 RecipeVideoExtractionErrorCode.VIDEO_NOT_READABLE);
         assertThat(deletedUploadedFile()).isFalse();
     }
@@ -205,7 +210,7 @@ class GeminiVideoClientUnitTest {
                 throw new IOException("Connection reset by R2");
             }
         };
-        assertCode(() -> client.extractRecipe(new R2SourceStream(broken, 3), "video/mp4", "prompt"),
+        assertCode(() -> client.extractRecipe(new R2SourceStream(broken, 3), "video/mp4", "prompt", () -> true),
                 RecipeVideoExtractionErrorCode.VIDEO_NOT_READABLE);
     }
 
@@ -217,14 +222,14 @@ class GeminiVideoClientUnitTest {
                 throw SdkClientException.create("checksum mismatch");
             }
         };
-        assertCode(() -> client.extractRecipe(new R2SourceStream(broken, 3), "video/mp4", "prompt"),
+        assertCode(() -> client.extractRecipe(new R2SourceStream(broken, 3), "video/mp4", "prompt", () -> true),
                 RecipeVideoExtractionErrorCode.VIDEO_NOT_READABLE);
     }
 
     @Test
     void extractRecipeWithGemini_r2EndsEarly_shouldThrowVideoNotReadable() {
         R2SourceStream shortStream = new R2SourceStream(new ByteArrayInputStream(new byte[]{1, 2, 3}), 10);
-        assertCode(() -> client.extractRecipe(shortStream, "video/mp4", "prompt"),
+        assertCode(() -> client.extractRecipe(shortStream, "video/mp4", "prompt", () -> true),
                 RecipeVideoExtractionErrorCode.VIDEO_NOT_READABLE);
     }
 
@@ -470,5 +475,39 @@ class GeminiVideoClientUnitTest {
         assertThat(result.steps().getFirst().instructionSource())
                 .isEqualTo(new RawExtractedRecipe.InstructionSource(List.of("SPEECH", "VISUAL"), "05:55", "07:44"));
         assertThat(result.steps().getFirst().ingredients().getFirst().unit()).isEqualTo("g");
+    }
+
+    private void givenDuration(String duration) {
+        videoMetadata = ",\"videoMetadata\":{\"videoDuration\":\"" + duration + "\"}";
+    }
+
+    private long modelCalls() {
+        return requests.stream().filter(r -> r.uri().toString().contains(":generateContent")).count();
+    }
+
+    @ParameterizedTest
+    // The last two have no usable duration, which must not block the customer.
+    @ValueSource(strings = {"300s", "600s", "600.4s", "unknown", ""})
+    void extractRecipeWithGemini_videoWithinLimitOrUnknownDuration_shouldBeAnalyzed(String duration) {
+        givenDuration(duration);
+        assertThat(extract().title()).isEqualTo("Bánh flan");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"601s", "1620.250s"})
+    void extractRecipeWithGemini_videoOver10Minutes_shouldStopBeforeAnyModelCall(String duration) {
+        givenDuration(duration);
+        assertCode(this::extract, RecipeVideoExtractionErrorCode.VIDEO_TOO_LONG);
+        assertThat(modelCalls()).isZero();
+        assertThat(deletedUploadedFile()).isTrue();
+    }
+
+    @Test
+    void extractRecipeWithGemini_noLongerWantedAfterFirstCall_shouldNotCallAgainAndDeleteUpload() {
+        generate("m1", 503);
+        stillWanted = () -> modelCalls() == 0;
+        assertThatThrownBy(this::extract).isInstanceOf(ExtractionCancelledException.class);
+        assertThat(modelCalls()).isEqualTo(1);
+        assertThat(deletedUploadedFile()).isTrue();
     }
 }

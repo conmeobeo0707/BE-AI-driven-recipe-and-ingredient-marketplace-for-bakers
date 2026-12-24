@@ -20,6 +20,7 @@ import com.manhnv.capstonebakerai.recipe.dto.response.RecipeResponse;
 import com.manhnv.capstonebakerai.recipe.repository.RecipeRepository;
 import com.manhnv.capstonebakerai.recipe.service.RecipeService;
 import com.manhnv.capstonebakerai.testsupport.R2Objects;
+import com.manhnv.capstonebakerai.videoextraction.client.ExtractionCancelledException;
 import com.manhnv.capstonebakerai.videoextraction.client.GeminiVideoClient;
 import com.manhnv.capstonebakerai.videoextraction.client.RawExtractedRecipe;
 import com.manhnv.capstonebakerai.videoextraction.config.RecipeVideoExtractionProperties;
@@ -38,6 +39,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.function.BooleanSupplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -101,7 +103,7 @@ class RecipeVideoExtractionChargeTest {
     @Test
     void submit_bakingVideo_shouldChargeAndReturnSavedRecipe() {
         UUID recipeId = givenSavedRecipe();
-        when(geminiClient.extractRecipe(any(), eq("video/mp4"), anyString())).thenReturn(recipe(true));
+        when(geminiClient.extractRecipe(any(), eq("video/mp4"), anyString(), any())).thenReturn(recipe(true));
 
         assertThat(RecipeVideoExtractionJobFixture.extractAndSave(service, mediaId).recipe().getId()).isEqualTo(recipeId);
 
@@ -142,7 +144,7 @@ class RecipeVideoExtractionChargeTest {
     @Test
     void submit_afterSuccess_shouldReturnSameRecipe() {
         UUID recipeId = givenSavedRecipe();
-        when(geminiClient.extractRecipe(any(), any(), any())).thenReturn(recipe(true));
+        when(geminiClient.extractRecipe(any(), any(), any(), any())).thenReturn(recipe(true));
 
         RecipeVideoExtractionJobResponse first = service.submit(mediaId);
         RecipeVideoExtractionJobResponse second = service.submit(mediaId);
@@ -157,7 +159,7 @@ class RecipeVideoExtractionChargeTest {
     @Test
     void submit_afterRecipeWasDeleted_shouldStartNewJob() {
         UUID recipeId = givenSavedRecipe();
-        when(geminiClient.extractRecipe(any(), any(), any())).thenReturn(recipe(true));
+        when(geminiClient.extractRecipe(any(), any(), any(), any())).thenReturn(recipe(true));
         RecipeVideoExtractionJobResponse first = service.submit(mediaId);
         when(recipeRepository.existsById(recipeId)).thenReturn(false);
 
@@ -169,7 +171,7 @@ class RecipeVideoExtractionChargeTest {
 
     @Test
     void submit_afterFailure_shouldStartNewJob() {
-        when(geminiClient.extractRecipe(any(), any(), any()))
+        when(geminiClient.extractRecipe(any(), any(), any(), any()))
                 .thenThrow(new AppException(RecipeVideoExtractionErrorCode.AI_TIMEOUT));
 
         RecipeVideoExtractionJobResponse first = service.submit(mediaId);
@@ -182,7 +184,7 @@ class RecipeVideoExtractionChargeTest {
 
     @Test
     void submit_aiFails_shouldRefund() {
-        when(geminiClient.extractRecipe(any(), any(), any()))
+        when(geminiClient.extractRecipe(any(), any(), any(), any()))
                 .thenThrow(new AppException(RecipeVideoExtractionErrorCode.AI_UNAVAILABLE));
 
         RecipeVideoExtractionJobResponse job = service.getJob(service.submit(mediaId).jobId());
@@ -197,7 +199,7 @@ class RecipeVideoExtractionChargeTest {
     @Test
     void submit_recipeWithoutIngredients_shouldFailAndRefund() {
         RawExtractedRecipe full = recipe(true);
-        when(geminiClient.extractRecipe(any(), any(), any())).thenReturn(new RawExtractedRecipe(null, null, true, null, full.title(),
+        when(geminiClient.extractRecipe(any(), any(), any(), any())).thenReturn(new RawExtractedRecipe(null, null, true, null, full.title(),
                 null, null, null, null, null, null, null, null, List.of(), List.of(), full.steps()));
 
         RecipeVideoExtractionJobResponse job = service.getJob(service.submit(mediaId).jobId());
@@ -209,7 +211,7 @@ class RecipeVideoExtractionChargeTest {
 
     @Test
     void submit_videoNotARecipe_shouldKeepPoints() {
-        when(geminiClient.extractRecipe(any(), any(), any())).thenReturn(recipe(false));
+        when(geminiClient.extractRecipe(any(), any(), any(), any())).thenReturn(recipe(false));
 
         assertThatThrownBy(() -> RecipeVideoExtractionJobFixture.extractAndSave(service, mediaId))
                 .isInstanceOfSatisfying(AppException.class, error ->
@@ -245,7 +247,7 @@ class RecipeVideoExtractionChargeTest {
 
     @Test
     void submit_savingFails_shouldRefund() {
-        when(geminiClient.extractRecipe(any(), any(), any())).thenReturn(recipe(true));
+        when(geminiClient.extractRecipe(any(), any(), any(), any())).thenReturn(recipe(true));
         when(persister.save(any(), any(), any())).thenThrow(new IllegalStateException("db down"));
 
         RecipeVideoExtractionJobResponse job = service.getJob(service.submit(mediaId).jobId());
@@ -281,9 +283,9 @@ class RecipeVideoExtractionChargeTest {
     }
 
     @Test
-    void failStaleJobs_staleJob_shouldFailAndRefundOnce() {
+    void failStaleJobs_waitedTooLong_shouldFailAsBusyAndRefundOnce() {
         jobs.runImmediately = false;
-        properties.setJobTimeout(Duration.ofMinutes(30));
+        properties.setQueueTimeout(Duration.ofMinutes(30));
         service.submit(mediaId);
         RecipeVideoExtractionJob job = jobs.only();
         job.setCreatedAt(LocalDateTime.now().minusMinutes(31));
@@ -292,8 +294,71 @@ class RecipeVideoExtractionChargeTest {
         service.failStaleJobs();
 
         assertThat(job.getStatus()).isEqualTo(RecipeVideoExtractionJobStatus.FAILED);
+        assertThat(job.getErrorCode()).isEqualTo("EXTRACTION_BUSY");
+        verify(loyaltyService, times(1)).refundAiError(eq(usageId), any());
+    }
+
+    @Test
+    void failStaleJobs_ranTooLong_shouldFailAsTimeoutAndRefundOnce() {
+        RecipeVideoExtractionJob job = givenProcessingJob(LocalDateTime.now().minusMinutes(40), LocalDateTime.now().minusMinutes(31));
+
+        service.failStaleJobs();
+        service.failStaleJobs();
+
+        assertThat(job.getStatus()).isEqualTo(RecipeVideoExtractionJobStatus.FAILED);
         assertThat(job.getErrorCode()).isEqualTo("AI_TIMEOUT");
         verify(loyaltyService, times(1)).refundAiError(eq(usageId), any());
+    }
+
+    @Test
+    void failStaleJobs_waitedLongButJustStarted_shouldKeepRunning() {
+        RecipeVideoExtractionJob job = givenProcessingJob(LocalDateTime.now().minusMinutes(50), LocalDateTime.now().minusMinutes(1));
+
+        service.failStaleJobs();
+
+        assertThat(job.getStatus()).isEqualTo(RecipeVideoExtractionJobStatus.PROCESSING);
+        verify(loyaltyService, never()).refundAiError(any(), any());
+    }
+
+    @Test
+    void failStaleJobs_jobLeavesQueueDuringSweep_shouldKeepRunning() {
+        RecipeVideoExtractionJob job = givenProcessingJob(LocalDateTime.now().minusMinutes(31), LocalDateTime.now());
+        // The sweep read the job just before it left the queue.
+        when(jobs.repository.findPendingIdsCreatedBefore(any())).thenReturn(List.of(job.getId()));
+
+        service.failStaleJobs();
+
+        assertThat(job.getStatus()).isEqualTo(RecipeVideoExtractionJobStatus.PROCESSING);
+        verify(loyaltyService, never()).refundAiError(any(), any());
+    }
+
+    @Test
+    void submit_videoTooLong_shouldFailAndRefund() {
+        when(geminiClient.extractRecipe(any(), any(), any(), any()))
+                .thenThrow(new AppException(RecipeVideoExtractionErrorCode.VIDEO_TOO_LONG));
+
+        RecipeVideoExtractionJobResponse job = service.getJob(service.submit(mediaId).jobId());
+
+        assertThat(job.errorCode()).isEqualTo("VIDEO_TOO_LONG");
+        verify(loyaltyService).refundAiError(eq(usageId), any());
+    }
+
+    @Test
+    void process_jobClosedWhileRunning_shouldTellClientToStopAndRefundOnce() {
+        when(geminiClient.extractRecipe(any(), any(), any(), any())).thenAnswer(inv -> {
+            BooleanSupplier stillWanted = inv.getArgument(3);
+            assertThat(stillWanted.getAsBoolean()).isTrue();
+            jobs.only().setStartedAt(LocalDateTime.now().minusMinutes(31));
+            service.failStaleJobs();
+            assertThat(stillWanted.getAsBoolean()).isFalse();
+            throw new ExtractionCancelledException();
+        });
+
+        service.submit(mediaId);
+
+        assertThat(jobs.only().getErrorCode()).isEqualTo("AI_TIMEOUT");
+        verify(loyaltyService, times(1)).refundAiError(eq(usageId), any());
+        verifyNoInteractions(persister);
     }
 
     @Test
@@ -330,12 +395,12 @@ class RecipeVideoExtractionChargeTest {
     @Test
     void failStaleJobs_lateWorkerAfterSweep_shouldNotSaveRecipe() {
         jobs.runImmediately = false;
-        when(geminiClient.extractRecipe(any(), any(), any())).thenReturn(recipe(true));
+        when(geminiClient.extractRecipe(any(), any(), any(), any())).thenReturn(recipe(true));
         when(persister.save(any(), any(), any())).thenReturn(new ExtractedRecipePersister.SavedRecipe(UUID.randomUUID(), Map.of()));
         service.submit(mediaId);
         RecipeVideoExtractionJob job = jobs.only();
         job.setStatus(RecipeVideoExtractionJobStatus.PROCESSING);
-        when(jobs.repository.markProcessing(job.getId())).thenReturn(1);
+        when(jobs.repository.markProcessing(eq(job.getId()), any())).thenReturn(1);
         job.setCreatedAt(LocalDateTime.now().minusHours(1));
         service.failStaleJobs();
 
@@ -344,6 +409,16 @@ class RecipeVideoExtractionChargeTest {
         assertThat(job.getStatus()).isEqualTo(RecipeVideoExtractionJobStatus.FAILED);
         assertThat(job.getRecipeId()).isNull();
         verify(loyaltyService, times(1)).refundAiError(eq(usageId), any());
+    }
+
+    private RecipeVideoExtractionJob givenProcessingJob(LocalDateTime createdAt, LocalDateTime startedAt) {
+        jobs.runImmediately = false;
+        service.submit(mediaId);
+        RecipeVideoExtractionJob job = jobs.only();
+        job.setStatus(RecipeVideoExtractionJobStatus.PROCESSING);
+        job.setCreatedAt(createdAt);
+        job.setStartedAt(startedAt);
+        return job;
     }
 
     private UUID givenSavedRecipe() {
