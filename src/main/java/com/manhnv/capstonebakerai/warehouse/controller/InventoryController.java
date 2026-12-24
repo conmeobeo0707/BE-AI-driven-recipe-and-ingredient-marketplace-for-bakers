@@ -4,7 +4,7 @@ import com.manhnv.capstonebakerai.common.helper.VnTime;
 
 import com.manhnv.capstonebakerai.common.response.ApiResponse;
 import com.manhnv.capstonebakerai.product.service.ProductService;
-import com.manhnv.capstonebakerai.warehouse.dto.ExpiringLotResponse;
+import com.manhnv.capstonebakerai.warehouse.dto.StockLotResponse;
 import com.manhnv.capstonebakerai.warehouse.entity.StockLot;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -31,8 +31,12 @@ public class InventoryController {
     private final ProductService products; private final StockLotRepository lots;
     private final InventoryService inventory;
     public InventoryController(ProductService products, StockLotRepository lots, InventoryService inventory){this.products=products;this.lots=lots;this.inventory=inventory;}
+    @Operation(summary = "Tìm lô còn hàng (STORAGE/EXPIRED), có phân trang",
+            description = "Lọc theo productId, keyword (lotCode) và expiry (ALL|EXPIRED|EXPIRING trong 30 ngày). "
+                    + "Mặc định sắp theo expiryDate rồi lotId, 20 lô mỗi trang. Mỗi lô có thêm productName "
+                    + "(null khi sản phẩm không còn tồn tại).")
     @GetMapping("/lots/search")
-    public ApiResponse<Page<StockLot>> searchLots(
+    public ApiResponse<Page<StockLotResponse>> searchLots(
             @RequestParam(required=false) UUID productId,
             @RequestParam(defaultValue="") @Size(max=100) String keyword,
             @RequestParam(defaultValue="ALL") @Pattern(regexp="ALL|EXPIRED|EXPIRING") String expiry,
@@ -51,7 +55,7 @@ public class InventoryController {
             if ("EXPIRING".equals(expiry)) filters.add(cb.between(root.get("expiryDate"), today, today.plusDays(30)));
             return cb.and(filters.toArray(Predicate[]::new));
         };
-        return ApiResponse.success(lots.findAll(specification, pageable));
+        return ApiResponse.success(inventory.withProductNames(lots.findAll(specification, pageable)));
     }
     @GetMapping("/lots")
     public ApiResponse<List<StockLot>> lots(@RequestParam UUID productId, @RequestParam(defaultValue = "false") boolean includeHistorical) {
@@ -63,17 +67,21 @@ public class InventoryController {
     private static final int MIN_EXPIRING_LOT_LIMIT = 1;
     private static final int MAX_EXPIRING_LOT_LIMIT = 100;
     @Operation(summary = "Lô STORAGE còn hàng sắp hết hạn",
-            description = "Sắp theo expiryDate tăng dần, rồi createdAt, rồi lotId. Mỗi lô có thêm productName.")
+            description = "Sắp theo expiryDate tăng dần, rồi createdAt, rồi lotId. Mỗi lô có thêm productName "
+                    + "(null khi sản phẩm không còn tồn tại).")
     @GetMapping("/expiring-lots")
-    public ApiResponse<List<ExpiringLotResponse>> expiring(
+    public ApiResponse<List<StockLotResponse>> expiring(
             @Parameter(description = "Số ngày tính từ hôm nay (0–3650)")
             @RequestParam(defaultValue="30") @Min(0) @Max(3650) int withinDays,
             @Parameter(description = "Số lô tối đa trả về (1–100). Không truyền thì trả đủ.")
             @RequestParam(required=false) @Min(MIN_EXPIRING_LOT_LIMIT) @Max(MAX_EXPIRING_LOT_LIMIT) Integer limit){
         return ApiResponse.success(inventory.getExpiringLots(withinDays, limit));
     }
+    @Operation(summary = "Lô còn hàng đã quá hạn",
+            description = "Lô STORAGE/EXPIRED còn hàng có expiryDate trước hôm nay, sắp theo expiryDate tăng dần, "
+                    + "rồi createdAt, rồi lotId. Mỗi lô có thêm productName (null khi sản phẩm không còn tồn tại).")
     @GetMapping("/expired-lots")
-    public ApiResponse<List<StockLot>> expired(){
+    public ApiResponse<List<StockLotResponse>> expired(){
         return ApiResponse.success(inventory.getExpiredLots());
     }
 }

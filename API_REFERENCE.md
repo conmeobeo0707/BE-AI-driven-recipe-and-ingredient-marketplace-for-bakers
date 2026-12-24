@@ -655,8 +655,9 @@ No `@PreAuthorize` — Global default (authenticated, any role).
 | Method | Path | Request Body / Query | Response Body | Auth | Purpose |
 |---|---|---|---|---|---|
 | GET | `/lots` | query `productId`(required) | `List<StockLot>` — **raw JPA entity**: `{lotId, productId, stockInNoteId, lotCode, initialQuantity, currentQuantity, unitCost, expiryDate, status(STORAGE\|EXPIRED\|CANCELED\|EMPTY), createdAt}` | Global default | List stock lots for a product, ordered by expiry then created date |
-| GET | `/expiring-lots` | query `withinDays=30(0-3650)` | `List<StockLot>` (raw) | Global default | Lots with status `STORAGE` expiring within N days |
-| GET | `/expired-lots` | — | `List<StockLot>` (raw) | Global default | Expired lots with positive remaining quantity |
+| GET | `/lots/search` | query `productId?`, `keyword=""`(≤100, matches `lotCode`), `expiry=ALL\|EXPIRED\|EXPIRING`, `page`, `size=20`, `sort=expiryDate,lotId` | `Page<StockLotResponse>` — every `StockLot` field plus `productName` (null if the product row no longer exists) | Global default | Paged search of `STORAGE`/`EXPIRED` lots with positive quantity |
+| GET | `/expiring-lots` | query `withinDays=30(0-3650)`, `limit?(1-100)` | `List<StockLotResponse>` (`StockLot` fields + `productName`) | Global default | Lots with status `STORAGE` expiring within N days |
+| GET | `/expired-lots` | — | `List<StockLotResponse>` (`StockLot` fields + `productName`) | Global default | Expired lots with positive remaining quantity |
 
 ## 55. Warehouse — `warehouse/controller/StockInController.java`
 Base path: `/api/warehouse/stock-in` (note: **no `/v1` prefix**)
