@@ -25,6 +25,25 @@ public interface StocktakeNoteRepository extends JpaRepository<StocktakeNote, UU
             """)
     Page<StocktakeNote> findVisible(@Param("manager") boolean manager, @Param("userId") UUID userId,
             @Param("status") String status, @Param("pattern") String pattern, Pageable pageable);
+    /**
+     * Open stocktakes per assignee, i.e. notes whose derived status is ASSIGNED or PENDING_DISPOSAL
+     * (see {@link StocktakeNote#getStatus()}): still DRAFT in the database and not waiting for manager review.
+     */
+    @Query("""
+            select n.handleBy as userId, count(n) as total from StocktakeNote n
+            where n.handleBy in :userIds
+              and cast(n.status as String) = 'DRAFT'
+              and (n.countsSubmittedAt is null or n.reviewedAt is not null
+                   or n.reviewRequired is null or n.reviewRequired = false)
+            group by n.handleBy
+            """)
+    java.util.List<OpenCount> countOpenByHandler(@Param("userIds") java.util.Collection<UUID> userIds);
+
+    interface OpenCount {
+        UUID getUserId();
+        long getTotal();
+    }
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select n from StocktakeNote n where n.noteId=:id")
     java.util.Optional<StocktakeNote> lockById(@org.springframework.data.repository.query.Param("id") UUID id);

@@ -695,16 +695,24 @@ Base path: `/api/warehouse/stock-transactions` (note: **no `/v1` prefix**)
 
 ## 58. Warehouse — `warehouse/controller/StocktakeController.java`
 Base path: `/api/warehouse/stocktakes` (note: **no `/v1` prefix**)
-No `@PreAuthorize` — Global default (authenticated, any role).
+No `@PreAuthorize`; roles are checked in `StocktakeServiceImpl`.
 
 | Method | Path | Request Body / Query | Response Body | Auth | Purpose |
 |---|---|---|---|---|---|
-| POST | `` | `StocktakeCreateRequest{productIds: UUID[](NotEmpty), handleBy?}` (201) | `StocktakeDetailResponse{note: StocktakeNote(raw: {noteId, code, stocktakeDate, handleBy?, createdBy, status(DRAFT\|COMPLETED\|CANCELLED), updatedAt, createdAt}), products: ProductLots[]{productId, lots: List<StocktakeItem>(raw)}}` | Global default | Start a stocktake (DRAFT), snapshotting current lots for the given products |
-| PUT | `/{noteId}/counts` | `StocktakeCountRequest{products: [{productId(NotNull), lots: [{itemId(NotNull), actualQuantity(NotNull, ≥0.00, 8int/2frac), reason?(max 255), note?(max 5000)}](NotEmpty)}](NotEmpty)}` | `StocktakeDetailResponse` | Global default | Record counted quantities per lot |
-| POST | `/{noteId}/complete` | path `noteId` | `StocktakeDetailResponse` | Global default | Complete stocktake; applies quantity adjustments |
-| POST | `/{noteId}/cancel` | path `noteId` | `StocktakeNote` (raw entity) | Global default | Cancel stocktake |
-| GET | `` | query `status?(DRAFT\|COMPLETED\|CANCELLED)`, `Pageable` (default `size=20, sort=createdAt DESC`) | `Page<StocktakeNote>` (raw) | Global default | List stocktakes |
-| GET | `/{noteId}` | path `noteId` | `StocktakeDetailResponse` | Global default | Get stocktake detail |
+| POST | `` | `StocktakeCreateRequest{productIds: UUID[](NotEmpty), handleBy?}` (201) | `StocktakeDetailResponse{note: StocktakeNoteResponse, products: ProductLots[]{productId, lots: StocktakeItemResponse[]}, pendingDisposalCode?}` | MANAGER (service check) | Start a stocktake (DRAFT, or ASSIGNED when `handleBy` is given), snapshotting current lots for the given products |
+| GET | `/assignees` | — | `StaffAssignee[]{userId, fullName, email?, phoneNumber?, openStocktakeCount}` | MANAGER (service check) | ACTIVE staff to assign, newest first. `email`/`phoneNumber` are null when the account has none. `openStocktakeCount` = notes with `handleBy = userId` whose status is ASSIGNED or PENDING_DISPOSAL (one grouped query for all staff) |
+| PUT | `/{noteId}/assignee/{staffId}` | path `noteId`, `staffId` | `StocktakeDetailResponse` | MANAGER (service check) | Assign an ACTIVE staff to a DRAFT note |
+| PUT | `/{noteId}/counts` | `StocktakeCountRequest{products: [{productId(NotNull), lots: [{itemId(NotNull), actualQuantity(NotNull, ≥0.00, 8int/2frac), reason?(max 255), note?(max 5000)}](NotEmpty)}](NotEmpty)}` | `StocktakeDetailResponse` | Assigned STAFF | Record counted quantities per lot |
+| POST | `/{noteId}/complete` | path `noteId`, optional `StocktakeCountRequest` | `StocktakeDetailResponse` | Assigned STAFF | Submit counts; COMPLETED when nothing differs, otherwise PENDING_REVIEW |
+| POST | `/{noteId}/approve` | path `noteId` | `StocktakeDetailResponse` | MANAGER (service check) | Approve a PENDING_REVIEW note |
+| POST | `/{noteId}/return` | `{reason}` (1–1000 chars) | `StocktakeDetailResponse` | MANAGER (service check) | Send a PENDING_REVIEW note back to the staff |
+| POST | `/{noteId}/cancel` | path `noteId` | `StocktakeNoteResponse` | MANAGER (service check) | Cancel stocktake |
+| GET | `` | query `status?`, `keyword?`, `Pageable` (default `size=20, sort=createdAt DESC`) | `Page<StocktakeNoteResponse>` | MANAGER sees all, STAFF sees own | List stocktakes (user names for the whole page loaded in one query) |
+| GET | `/{noteId}` | path `noteId` | `StocktakeDetailResponse` | MANAGER or assigned STAFF | Get stocktake detail |
+
+Response shapes (fields added 2026-12-25; every existing field keeps its name, type and format):
+- `StocktakeNoteResponse` = every field of the `StocktakeNote` entity at the top level (`noteId, code, stocktakeDate, handleBy?, createdBy, status(DRAFT\|ASSIGNED\|PENDING_REVIEW\|PENDING_DISPOSAL\|COMPLETED\|CANCELLED), countsSubmittedAt?, reviewRequired?, reviewedBy?, reviewedAt?, reviewReturnReason?, updatedAt, createdAt`; times in VN time as before) **plus** `handleByName`, `createdByName`, `reviewedByName`: the user's `full_name`, or null when the id is null or the user no longer exists.
+- `StocktakeItemResponse` = every field of the `StocktakeItem` entity at the top level (`itemId, noteId, productId, lotId, systemQuantity, actualQuantity?, damagedQuantity?, damageReason?, goodQuantity?, diffQuantity?, unitCost, costAmount?, reason?, note?, createdAt`) **plus** `lotCode` and `productName`, null when the lot or product no longer exists. Loaded for the whole note in two queries.
 
 ---
 

@@ -7,10 +7,12 @@ import com.manhnv.capstonebakerai.warehouse.exception.WarehouseErrorCode;
 import com.manhnv.capstonebakerai.warehouse.dto.StockTransactionFilter;
 import com.manhnv.capstonebakerai.warehouse.dto.StockTransactionResponse;
 import com.manhnv.capstonebakerai.user.repository.UserRepository;
+import com.manhnv.capstonebakerai.warehouse.entity.StockLot;
 import com.manhnv.capstonebakerai.warehouse.entity.StockTransaction;
 import com.manhnv.capstonebakerai.warehouse.enums.StockTransactionRefType;
 import com.manhnv.capstonebakerai.warehouse.enums.StockTransactionType;
 import com.manhnv.capstonebakerai.warehouse.repository.StockInNoteRepository;
+import com.manhnv.capstonebakerai.warehouse.repository.StockLotRepository;
 import com.manhnv.capstonebakerai.warehouse.repository.StockOutNoteRepository;
 import com.manhnv.capstonebakerai.warehouse.repository.StocktakeNoteRepository;
 import com.manhnv.capstonebakerai.warehouse.repository.StockTransactionRepository;
@@ -41,15 +43,17 @@ public class StockTransactionServiceImpl implements StockTransactionService {
     private final StockOutNoteRepository stockOutNotes;
     private final StocktakeNoteRepository stocktakes;
     private final UserRepository users;
+    private final StockLotRepository stockLots;
 
     public StockTransactionServiceImpl(StockTransactionRepository transactions, StockInNoteRepository stockInNotes,
                                        StockOutNoteRepository stockOutNotes, StocktakeNoteRepository stocktakes,
-                                       UserRepository users) {
+                                       UserRepository users, StockLotRepository stockLots) {
         this.transactions = transactions;
         this.stockInNotes = stockInNotes;
         this.stockOutNotes = stockOutNotes;
         this.stocktakes = stocktakes;
         this.users = users;
+        this.stockLots = stockLots;
     }
 
     @Override
@@ -104,9 +108,33 @@ public class StockTransactionServiceImpl implements StockTransactionService {
         List<UUID> userIds = results.stream().map(StockTransaction::getCreatedBy)
                 .filter(Objects::nonNull).distinct().toList();
         users.findAllById(userIds).forEach(user -> names.put(user.getUserId(), user.getFullName()));
+        Map<UUID, String> productNames = productNames(results.getContent());
+        Map<UUID, String> lotCodes = lotCodes(results.getContent());
         return results.map(transaction -> toResponse(transaction,
                 codes.getOrDefault(transaction.getRefType(), Map.of()).get(transaction.getRefId()),
-                names.get(transaction.getCreatedBy())));
+                names.get(transaction.getCreatedBy()),
+                productNames.get(transaction.getProductId()),
+                lotCodes.get(transaction.getStockLotId())));
+    }
+
+    /** One query for the whole page; products whose row is gone are simply absent from the map. */
+    private Map<UUID, String> productNames(List<StockTransaction> page) {
+        List<UUID> productIds = page.stream().map(StockTransaction::getProductId)
+                .filter(Objects::nonNull).distinct().toList();
+        if (productIds.isEmpty()) return Map.of();
+        Map<UUID, String> names = new HashMap<>();
+        stockLots.findProductNames(productIds).forEach(view -> names.put(view.getProductId(), view.getName()));
+        return names;
+    }
+
+    /** One query for the whole page; lots whose row is gone are simply absent from the map. */
+    private Map<UUID, String> lotCodes(List<StockTransaction> page) {
+        List<UUID> lotIds = page.stream().map(StockTransaction::getStockLotId)
+                .filter(Objects::nonNull).distinct().toList();
+        if (lotIds.isEmpty()) return Map.of();
+        Map<UUID, String> codes = new HashMap<>();
+        for (StockLot lot : stockLots.findAllById(lotIds)) codes.put(lot.getLotId(), lot.getLotCode());
+        return codes;
     }
 
     private Map<StockTransactionRefType, UUID> findReferences(StockTransactionRefType type, String code) {
@@ -176,11 +204,13 @@ public class StockTransactionServiceImpl implements StockTransactionService {
         }
     }
 
-    private StockTransactionResponse toResponse(StockTransaction stockTransaction, String refCode, String createdByName) {
+    private StockTransactionResponse toResponse(StockTransaction stockTransaction, String refCode, String createdByName,
+                                                String productName, String lotCode) {
         return new StockTransactionResponse(stockTransaction.getId(), stockTransaction.getStockLotId(),
                 stockTransaction.getProductId(), stockTransaction.getTransactionType(),
                 stockTransaction.getQuantityChange(), stockTransaction.getBalanceAfter(),
                 stockTransaction.getRefType(), stockTransaction.getRefId(),
-                stockTransaction.getCreatedBy(), stockTransaction.getCreatedAt(), refCode, createdByName);
+                stockTransaction.getCreatedBy(), stockTransaction.getCreatedAt(), refCode, createdByName,
+                productName, lotCode);
     }
 }
