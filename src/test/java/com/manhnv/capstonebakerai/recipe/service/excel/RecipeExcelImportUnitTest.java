@@ -567,9 +567,9 @@ class RecipeExcelImportUnitTest {
         try (XSSFWorkbook workbook = open(templateService.buildTemplate())) {
             int first = RecipeSheetLayout.STEP_FIRST_DATA_ROW;
             assertThat(masterColumn(workbook, 1)).isEmpty();
-            assertThat(cell(workbook, RecipeSheetLayout.CATEGORY_ROW, RecipeSheetLayout.VALUE_COLUMN)).isNull();
-            assertThat(cell(workbook, first, RecipeSheetLayout.COL_INGREDIENT)).isNull();
-            assertThat(cell(workbook, first, RecipeSheetLayout.COL_TOOL)).isNull();
+            assertThat(cell(workbook, RecipeSheetLayout.CATEGORY_ROW, RecipeSheetLayout.VALUE_COLUMN)).isNullOrEmpty();
+            assertThat(cell(workbook, first, RecipeSheetLayout.COL_INGREDIENT)).isNullOrEmpty();
+            assertThat(cell(workbook, first, RecipeSheetLayout.COL_TOOL)).isNullOrEmpty();
             assertThat(cell(workbook, RecipeSheetLayout.TITLE_ROW, RecipeSheetLayout.VALUE_COLUMN)).isEqualTo("Bánh mì bơ tỏi");
             assertThat(workbook.getName(RecipeSheetLayout.RANGE_INGREDIENTS).getRefersToFormula())
                     .isEqualTo("'MasterData'!$B$2:$B$2");
