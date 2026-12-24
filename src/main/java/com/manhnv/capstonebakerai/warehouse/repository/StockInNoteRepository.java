@@ -24,6 +24,23 @@ public interface StockInNoteRepository extends JpaRepository<StockInNote, UUID>,
     long countByStatus(NoteStatus status);
     @Query("select coalesce(sum(n.debtAmount), 0) from StockInNote n where n.status <> :excludedStatus")
     BigDecimal sumDebtAmountExcludingStatus(@Param("excludedStatus") NoteStatus excludedStatus);
+
+    // Same filter as ManagerDashboardRepository.findSupplierDebts (status = 'COMPLETED'). debt_amount is never
+    // negative, so summing it here equals the sum of that query's rows that keep debt_amount > 0.
+    @Query(value = """
+            select coalesce(sum(n.total_amount), 0) as totalAmount,
+                   coalesce(sum(n.paid_amount), 0) as paidAmount,
+                   coalesce(sum(n.debt_amount), 0) as debtAmount
+            from stock_in_notes n
+            where n.status = 'COMPLETED'
+            """, nativeQuery = true)
+    CompletedDebtTotals sumCompletedDebtTotals();
+
+    interface CompletedDebtTotals {
+        BigDecimal getTotalAmount();
+        BigDecimal getPaidAmount();
+        BigDecimal getDebtAmount();
+    }
     @Lock(LockModeType.PESSIMISTIC_WRITE) @Query("select n from StockInNote n where n.noteId=:id")
     Optional<StockInNote> lockById(@Param("id") UUID id);
 
