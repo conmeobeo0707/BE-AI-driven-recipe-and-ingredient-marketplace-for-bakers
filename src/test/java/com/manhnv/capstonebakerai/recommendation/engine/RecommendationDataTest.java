@@ -252,7 +252,40 @@ public class RecommendationDataTest {
         }
     }
 
-    /** Sheet "BuildRecommendationSnapshot": Snapshot.of and customer. */
+    /** Sheet "CustomerSignalsWithout": CustomerData.without. */
+    @Nested
+    class CustomerSignalsWithout {
+
+        // UTCID01
+        @Test
+        void touchedRecipe_shouldDropEveryOneOfItsSignals() {
+            CustomerData result = HISTORY.without(CAKE_RECIPE);
+
+            assertThat(result.signals()).containsExactly(view(CUSTOMER, BREAD_RECIPE, daysAgo(1)));
+            assertThat(result.id()).isEqualTo(CUSTOMER);
+            assertThat(result.skillLevel()).isEqualTo(SkillLevel.BEGINNER);
+            assertThat(result.hobbyIds()).containsExactly(id(500));
+        }
+
+        // UTCID02
+        @Test
+        void recipeNeverTouched_shouldKeepAllSignals() {
+            assertThat(HISTORY.without(id(99)).signals()).isEqualTo(HISTORY.signals());
+        }
+
+        // UTCID03
+        @Test
+        void allergensAndDiet_shouldBeKept() {
+            CustomerData customer = new CustomerData(CUSTOMER, null, Set.of(), HISTORY.signals(), Set.of(id(200)), true);
+
+            CustomerData result = customer.without(CAKE_RECIPE);
+
+            assertThat(result.allergenIds()).containsExactly(id(200));
+            assertThat(result.vegetarian()).isTrue();
+        }
+    }
+
+    /** Sheet "BuildRecommendationSnapshot": Snapshot.of, rarity and customer. */
     @Nested
     class BuildRecommendationSnapshot {
 
@@ -297,6 +330,16 @@ public class RecommendationDataTest {
             assertThat(snapshot.customer(cuong).signals()).hasSize(1);
         }
 
+        // UTCID03
+        @Test
+        void rarity_shouldBeLnOfOnePlusRecipesOverRecipesUsingIt() {
+            Snapshot snapshot = snapshot(recipes, List.of());
+
+            assertThat(snapshot.rarity(flour)).isCloseTo(Math.log(2), within(1e-12));   // used by 4 of 4
+            assertThat(snapshot.rarity(matcha)).isCloseTo(Math.log(5), within(1e-12));  // used by 1 of 4
+            assertThat(snapshot.rarity(id(999))).isEqualTo(1.0);                         // not used any more
+        }
+
         // UTCID04
         @Test
         void unknownCustomer_shouldGetAnEmptyProfile() {
@@ -316,6 +359,7 @@ public class RecommendationDataTest {
             assertThat(snapshot.recipes()).isEmpty();
             assertThat(snapshot.customers()).isEmpty();
             assertThat(snapshot.recipesById()).isEmpty();
+            assertThat(snapshot.ingredientRarity()).isEmpty();
         }
 
         // UTCID06
@@ -395,6 +439,20 @@ public class RecommendationDataTest {
             assertThat(current.recipesById()).isEmpty();
             assertThat(current.customers()).containsOnlyKeys(an, cuong);
             assertThat(current.customer(an).signals()).hasSize(2);
+        }
+
+        // UTCID04
+        @Test
+        void newCatalog_shouldRecomputeIngredientRarity() {
+            UUID matcha = id(101);
+            RecipeItem first = recipe(id(10), CAKE, DifficultyEnum.EASY, Map.of(matcha, "Bột matcha"));
+            RecipeItem second = recipe(id(11), CAKE, DifficultyEnum.EASY, Map.of(matcha, "Bột matcha"));
+            Snapshot rare = loaded.withRecipes(List.of(first, recipe(id(12), BREAD)));
+
+            Snapshot common = rare.withRecipes(List.of(first, second));
+
+            assertThat(rare.rarity(matcha)).isCloseTo(Math.log(3), within(1e-12));     // 1 of 2 recipes
+            assertThat(common.rarity(matcha)).isCloseTo(Math.log(2), within(1e-12));   // 2 of 2 recipes
         }
     }
 

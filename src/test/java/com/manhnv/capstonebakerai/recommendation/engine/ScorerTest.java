@@ -40,11 +40,13 @@ public class ScorerTest {
         return taste(Map.of(), Map.of(), Map.of(), Set.of(), false);
     }
 
-    // Bare snapshot with only recipes, the skill-fit table and hobby names.
+    // Snapshot with every ingredient rarity = 1, so cosine values are easy to check by hand.
     private static Snapshot flatSnapshot(List<RecipeItem> recipes, Map<UUID, String> hobbyNames) {
         Map<UUID, RecipeItem> byId = new LinkedHashMap<>();
         recipes.forEach(recipe -> byId.put(recipe.id(), recipe));
-        return new Snapshot(recipes, byId, List.of(), Map.of(), skillFit(), hobbyNames, NOW);
+        Map<UUID, Double> rarity = new HashMap<>();
+        recipes.forEach(recipe -> recipe.ingredients().keySet().forEach(i -> rarity.put(i, 1.0)));
+        return new Snapshot(recipes, byId, List.of(), Map.of(), skillFit(), hobbyNames, rarity, NOW);
     }
 
     private static Scorer.Context context(Snapshot snapshot, CommunityStats stats, CustomerData customer,
@@ -70,7 +72,7 @@ public class ScorerTest {
             TasteProfile taste = taste(Map.of(MATCHA, 2.0, FLOUR, 1.0), Map.of(CAKE, 4.0), Map.of(), Set.of(), true);
 
             // cosine = 3 / (sqrt 2 x sqrt 5) = 0.9487; category 4 / 4 = 1
-            assertThat(Scorer.content(matchaCake, taste)).isCloseTo(0.969210, within(1e-6));
+            assertThat(Scorer.content(matchaCake, taste, snapshot)).isCloseTo(0.969210, within(1e-6));
         }
 
         // UTCID02
@@ -78,13 +80,13 @@ public class ScorerTest {
         void content_dislikedIngredientAndCategory_shouldNotGoNegative() {
             TasteProfile taste = taste(Map.of(MATCHA, -4.0, id(102), 2.0), Map.of(CAKE, -4.0, BREAD, 2.0), Map.of(), Set.of(), true);
 
-            assertThat(Scorer.content(matchaCake, taste)).isZero();
+            assertThat(Scorer.content(matchaCake, taste, snapshot)).isZero();
         }
 
         // UTCID03
         @Test
         void content_noTaste_shouldBeZero() {
-            assertThat(Scorer.content(matchaCake, noTaste())).isZero();
+            assertThat(Scorer.content(matchaCake, noTaste(), snapshot)).isZero();
         }
 
         // UTCID04
@@ -93,7 +95,21 @@ public class ScorerTest {
             RecipeItem plain = recipe(id(11), CAKE);
             TasteProfile taste = taste(Map.of(MATCHA, 2.0), Map.of(CAKE, 2.0, BREAD, 4.0), Map.of(), Set.of(), true);
 
-            assertThat(Scorer.content(plain, taste)).isCloseTo(0.4 * 0.5, within(1e-9));
+            assertThat(Scorer.content(plain, taste, snapshot)).isCloseTo(0.4 * 0.5, within(1e-9));
+        }
+
+        // UTCID04b
+        @Test
+        void content_sharingARareIngredient_shouldBeatSharingACommonOne() {
+            RecipeItem liked = recipe(id(20), CAKE, DifficultyEnum.EASY, Map.of(FLOUR, "Bột mì", MATCHA, "Bột matcha"));
+            RecipeItem sharesFlour = recipe(id(21), BREAD, DifficultyEnum.EASY, Map.of(FLOUR, "Bột mì", id(102), "Men nở"));
+            RecipeItem sharesMatcha = recipe(id(22), BREAD, DifficultyEnum.EASY, Map.of(MATCHA, "Bột matcha", id(103), "Kem"));
+            RecipeItem plainBread = recipe(id(23), BREAD, DifficultyEnum.EASY, Map.of(FLOUR, "Bột mì"));
+            Snapshot snap = snapshot(List.of(liked, sharesFlour, sharesMatcha, plainBread),
+                    List.of(bookmark(AN, liked.id(), daysAgo(1))));
+            TasteProfile taste = TasteProfile.build(snap.customer(AN), snap, NOW);
+
+            assertThat(Scorer.content(sharesMatcha, taste, snap)).isGreaterThan(Scorer.content(sharesFlour, taste, snap));
         }
 
         // UTCID05
@@ -553,7 +569,7 @@ public class ScorerTest {
             }
             Snapshot snap = snapshot(recipes, signals, Map.of(), Map.of(id(2), Set.of(id(500))));
             Snapshot named = new Snapshot(snap.recipes(), snap.recipesById(), snap.signals(), snap.customers(), snap.skillFit(),
-                    Map.of(id(500), "Làm bánh Nhật"), NOW);
+                    Map.of(id(500), "Làm bánh Nhật"), snap.ingredientRarity(), NOW);
             Scorer.Context context = context(named, CommunityStats.compute(snap, NOW), customer(null, Set.of(id(500))),
                     noTaste(), Map.of(), Map.of());
 

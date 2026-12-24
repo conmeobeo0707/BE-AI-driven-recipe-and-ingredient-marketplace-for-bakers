@@ -29,7 +29,8 @@ import java.util.*;
 // Training in 4 steps:
 // 1. Split: for each customer with 3+ likes, hide the LAST like as the test case; the other likes are for learning.
 // 2. Samples: each learning like is a positive (label 1) paired with 4 random recipes the customer never liked
-//    (label 0). Features are computed only from data that existed just before that like (no peeking ahead).
+//    and had not touched yet (label 0). Features are computed only from data that existed just before that like
+//    (no peeking ahead), and without the customer's own views of the liked recipe.
 // 3. Learn: logistic regression gives one weight per feature (negatives cut to 0, scaled to sum to 1).
 // 4. Evaluate on the hidden likes: is the liked recipe in the top k? (Hit@k, MRR, coverage), for
 //    baseline (rating + popularity only), the default weights and the learned weights.
@@ -170,11 +171,14 @@ public class RecommendationAdminService {
                 continue;
             }
             samples.add(new LogisticRegression.Sample(scorer.features(target, context).toArray(), 1));
-            Set<UUID> everLiked = new HashSet<>();
+            // Negatives: recipes the customer never liked AND had not touched yet at that moment. The positive
+            // is scored without its own views (see contextBefore), so the negatives must be unseen too.
+            Set<UUID> unusable = new HashSet<>();
             snapshot.customer(like.customerId()).signals().stream()
-                    .filter(Signal::liked).forEach(signal -> everLiked.add(signal.recipeId()));
+                    .filter(Signal::liked).forEach(signal -> unusable.add(signal.recipeId()));
+            context.customer().signals().forEach(signal -> unusable.add(signal.recipeId()));
             List<RecipeItem> pool = new ArrayList<>(candidates.stream()
-                    .filter(recipe -> !everLiked.contains(recipe.id())).toList());
+                    .filter(recipe -> !unusable.contains(recipe.id()) && !recipe.id().equals(like.recipeId())).toList());
             for (int i = 0; i < NEGATIVES_PER_POSITIVE && !pool.isEmpty(); i++) {
                 RecipeItem negative = pool.remove(random.nextInt(pool.size()));
                 samples.add(new LogisticRegression.Sample(scorer.features(negative, context).toArray(), 0));
@@ -215,10 +219,12 @@ public class RecommendationAdminService {
         return metrics;
     }
 
-    // The customer and the whole community exactly as they were just before the like.
+    // The customer and the whole community exactly as they were just before the like, minus the customer's own
+    // signals on the liked recipe: people open a recipe before saving it, and counting that view would let the
+    // model "predict" the like from the recipe itself.
     private Scorer.Context contextBefore(Snapshot snapshot, Like like) {
         return scorer.prepare(snapshot, CommunityStats.compute(snapshot, like.at()),
-                snapshot.customer(like.customerId()).before(like.at()), like.at());
+                snapshot.customer(like.customerId()).before(like.at()).without(like.recipeId()), like.at());
     }
 
     // ---------- knowledge base overview ----------
