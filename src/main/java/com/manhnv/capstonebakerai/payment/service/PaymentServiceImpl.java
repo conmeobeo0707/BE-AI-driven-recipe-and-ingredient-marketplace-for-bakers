@@ -108,7 +108,7 @@ public class PaymentServiceImpl implements PaymentService {
                 }
                 case PAID -> {
                     markPaid(payment, ReceiptCategoryType.SALE,
-                            null, "Thanh toán PayOS (đồng bộ), orderCode=" + payment.getExternalId());
+                            null, "Thanh toán PayOS (đồng bộ), mã giao dịch: " + payment.getExternalId());
                     eventPublisher.publishEvent(new PaymentPaidEvent(payment.getOrderId()));
                     return new PayosLinkResponse(payment.getId(), null);   // null = đã thanh toán rồi
                 }
