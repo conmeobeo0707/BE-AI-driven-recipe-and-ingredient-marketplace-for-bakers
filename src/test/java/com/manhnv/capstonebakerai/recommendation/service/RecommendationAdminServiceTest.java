@@ -346,7 +346,7 @@ public class RecommendationAdminServiceTest {
             assertThat(response.testCustomers()).isEqualTo(8);
             assertThat(response.positiveSamples()).isEqualTo(24);
             assertThat(response.modelVersion()).isEqualTo(1);          // first model ever
-            assertThat(response.finalLoss()).isEqualTo(0.361115);       // rounded to 6 decimals
+            assertThat(response.finalLoss()).isEqualTo(0.354832);       // rounded to 6 decimals
         }
 
         // UTCID10
@@ -409,9 +409,9 @@ public class RecommendationAdminServiceTest {
 
         // UTCID13
         @Test
-        void recipeOnlyViewedBeforeTheLike_canStillBeANegative() {
-            // Same 6 recipes as UTCID12, but an viewed binh's cookie 401 before liking 302.
-            // Only liked recipes are kept out of the negatives, so a view changes nothing -> still 16 samples.
+        void recipeViewedBeforeTheLike_shouldNotBeANegative() {
+            // Same 6 recipes as UTCID12, but an viewed binh's cookie 401 before liking 302:
+            // that like only has 402 and 403 left as negatives -> 15 samples instead of 16.
             properties.getTraining().setMinTestCustomers(2);
             properties.getTraining().setMinPositiveSamples(4);
             List<RecipeItem> recipes = trainingRecipes().stream()
@@ -427,7 +427,7 @@ public class RecommendationAdminServiceTest {
             TrainingResponse response = service.train(3, admin);
 
             assertThat(response.positiveSamples()).isEqualTo(4);
-            assertThat(response.trainingSamples()).isEqualTo(16);
+            assertThat(response.trainingSamples()).isEqualTo(15);
         }
 
         // UTCID14

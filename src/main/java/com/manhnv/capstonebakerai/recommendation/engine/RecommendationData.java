@@ -76,6 +76,13 @@ public final class RecommendationData {
                     signals.stream().filter(signal -> signal.at().isBefore(cutoff)).toList(), allergenIds, vegetarian);
         }
 
+        // The same customer as if they had never touched this recipe. Used by training and evaluation: a recipe is
+        // usually viewed just before it is liked, and that view must not help predict the like.
+        public CustomerData without(UUID recipeId) {
+            return new CustomerData(id, skillLevel, hobbyIds,
+                    signals.stream().filter(signal -> !signal.recipeId().equals(recipeId)).toList(), allergenIds, vegetarian);
+        }
+
         // Recipes with one of the customer's allergens are never recommended, nor, to a vegetarian,
         // recipes that are not vegetarian (an ingredient not yet tagged counts as not vegetarian).
         public boolean canEat(RecipeItem recipe) {
@@ -92,6 +99,7 @@ public final class RecommendationData {
             Map<UUID, CustomerData> customers,
             Map<SkillLevel, Map<DifficultyEnum, Double>> skillFit,
             Map<UUID, String> hobbyNames,
+            Map<UUID, Double> ingredientRarity,
             Instant loadedAt
     ) {
         public static Snapshot of(
@@ -148,14 +156,31 @@ public final class RecommendationData {
                         byCustomer.getOrDefault(id, List.of()), allergens.getOrDefault(id, Set.of()),
                         vegetarianCustomers.contains(id)));
             }
-            return new Snapshot(List.copyOf(recipes), byId, List.copyOf(sorted), customers, skillFit, hobbyNames, loadedAt);
+            return new Snapshot(List.copyOf(recipes), byId, List.copyOf(sorted), customers, skillFit, hobbyNames,
+                    rarityOf(recipes), loadedAt);
         }
 
         // The same signals and customers with a newer list of published recipes (staff edited the catalog).
         public Snapshot withRecipes(List<RecipeItem> current) {
             Map<UUID, RecipeItem> byId = new LinkedHashMap<>();
             current.forEach(recipe -> byId.put(recipe.id(), recipe));
-            return new Snapshot(List.copyOf(current), byId, signals, customers, skillFit, hobbyNames, loadedAt);
+            return new Snapshot(List.copyOf(current), byId, signals, customers, skillFit, hobbyNames,
+                    rarityOf(current), loadedAt);
+        }
+
+        // Rarity of an ingredient = ln(1 + recipes / recipes that use it): about 0.7 for one used everywhere
+        // (flour, sugar), higher for a distinctive one (matcha), so common ingredients do not dominate taste.
+        private static Map<UUID, Double> rarityOf(List<RecipeItem> recipes) {
+            Map<UUID, Integer> usedIn = new HashMap<>();
+            recipes.forEach(recipe -> recipe.ingredients().keySet().forEach(id -> usedIn.merge(id, 1, Integer::sum)));
+            Map<UUID, Double> rarity = new HashMap<>();
+            usedIn.forEach((id, count) -> rarity.put(id, Math.log(1 + (double) recipes.size() / count)));
+            return rarity;
+        }
+
+        // 1 (neutral) for an ingredient no published recipe uses any more.
+        public double rarity(UUID ingredientId) {
+            return ingredientRarity.getOrDefault(ingredientId, 1.0);
         }
 
         public CustomerData customer(UUID id) {
